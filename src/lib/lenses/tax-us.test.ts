@@ -7,9 +7,11 @@ import type { Transaction } from '../types'
 vi.mock('@anthropic-ai/sdk', () => {
   const mockCreate = vi.fn()
   return {
-    default: vi.fn().mockImplementation(() => ({
-      messages: { create: mockCreate },
-    })),
+    // `function`, not an arrow: the SDK client is constructed with `new`,
+    // and Vitest 4 mocks only support `new` with function/class implementations.
+    default: vi.fn().mockImplementation(function () {
+      return { messages: { create: mockCreate } }
+    }),
     __mockCreate: mockCreate,
   }
 })

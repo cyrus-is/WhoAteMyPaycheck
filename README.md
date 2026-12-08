@@ -143,7 +143,7 @@ npm install
 npm run dev
 ```
 
-Requires Node 18+. There's no backend — `npm run dev` is the whole stack.
+Requires Node 20+ (CI runs 22). There's no backend — `npm run dev` is the whole stack.
 
 ```bash
 npm test      # unit tests (Vitest)
