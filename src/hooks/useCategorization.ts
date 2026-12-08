@@ -5,6 +5,7 @@ import { readCsvFile } from '../lib/readCsv'
 import { detectFormat, parseTransactions } from '../lib/parser'
 import { loadMerchantDict } from '../lib/merchantDict'
 import { classifyOffline } from '../lib/classifyOffline'
+import { defaultCategory } from '../lib/classification'
 
 let fileCounter = 0
 
@@ -187,7 +188,12 @@ export function useCategorization(apiKey: string): CategorizationState {
         prev.map((file) => ({
           ...file,
           transactions: file.transactions.map((tx) => {
-            if (tx.category === 'Transfer') return tx
+            // A held Transfer isn't re-sent. After a mode change, drop the old-mode answer it
+            // would get back on release, so a released row is categorized again in this mode.
+            if (tx.category === 'Transfer') {
+              if (!modeChangedRun || !tx.beforeTransfer) return tx
+              return { ...tx, beforeTransfer: { category: defaultCategory(tx.type), subcategory: '', source: undefined } }
+            }
             const result = resultMap.get(tx.id)
             if (!result) return tx
             return { ...tx, category: result.category, subcategory: result.subcategory, source: undefined }

@@ -25,8 +25,6 @@ const TRANSFER_PATTERNS = [
  * Phase 1, credits only — the line a card issuer writes on the card statement when a payment
  * arrives. It is never income. Issuers vary the punctuation: "PAYMENT THANK YOU", "ONLINE
  * PAYMENT - THANK YOU", "AUTOMATIC PAYMENT - THANK YOU", "THANK YOU FOR YOUR PAYMENT".
- * Card-side wording these miss ("MOBILE PYMT") can still pair with a bank-account debit
- * worded like a card payment (see pairStrength).
  *
  * The bank-account side of the same payment (a debit) is a transfer only when Phase 2 pairs it
  * with this line. Unpaired, it is the only record of that card's spending in the loaded files,
@@ -39,23 +37,35 @@ const CARD_PAYMENT_RECEIVED = [
   /credit\s+card\s+payment/i,
   /\bautopay\b.*\bcredit\b/i,          // "AUTOPAY CREDIT" variations
 ]
+/**
+ * Terser card-side wording ("MOBILE PYMT", "ONLINE PAYMENT"). A bank account can show the same
+ * words on real income, so these count only when paired with a debit worded like a card
+ * payment, never on their own in Phase 1.
+ */
+const CARD_SIDE_PAYMENT = /\b(?:mobile|online|web|internet|electronic|automatic)\s+(?:pymt|pmt|payment)\b(?!.*\b(?:from|refund|reversal)\b)/i
 
-// Phase 2 vocabulary. A pair needs a specific reason to be one transfer, not just two rows
-// that happen to share an amount (see pairStrength).
+// Phase 2 vocabulary. A pair needs specific evidence that two rows are one transfer: hiding two
+// real rows as a false pair is worse than leaving a true pair unmatched, which stays visible.
 const TRANSFER_WORD = /\b(?:transfer|xfer|trnsfr|trf|tfr)\b/i
 const P2P_WORD = /\bzelle\b|\bvenmo\b|cash\s*app/i
-const ACH_WORD = /\bach\b/i
-/** The other side of a transfer: not generic "payment" or "debit", which every bill has. */
-const MONEY_MOVEMENT_WORD = /\b(?:transfer|xfer|trnsfr|trf|tfr|deposit|dep|ach)\b/i
-const PAYMENT_WORD = /\b(?:payment|pymt|pmt)\b/i
+/** A plain incoming deposit, not a check, cash, a bonus, a refund or other income. */
+const PLAIN_DEPOSIT =
+  /^(?!.*\b(?:mobile|remote|check|cash|atm|bonus|rewards?|interest|dividend|refund|rebate|reimb\w*|claim|tax|irs|treas)\b).*\b(?:deposit|dep|ach)\b/i
+/** A plain outgoing withdrawal, not a purchase, a bill, a premium or a loan payment. */
+const PLAIN_WITHDRAWAL =
+  /^(?!.*\b(?:atm|cash|check|pos|purchase|card|ins|insurance|premium|loan|mortgage|mtg|tax|irs|bill|payment|pymt|pmt)\b).*\b(?:withdrawal|wd|ach|debit)\b/i
+
+const NOT_A_CARD = String.raw`(?!.*\b(?:mortgage|mtg|loan|heloc|lease|ins|insurance|auto\s+(?:loan|fin|finance|pmt|pymt|payment))\b)`
+const CARD_TOKEN = String.raw`\bcrd\s*(?:auto\s*pay|epay|pmt|pymt)\b|\bcrcardpmt\b|\bcc\s*(?:pmt|pymt|payment)\b|\bccpa?ymt\b|\bcardmember\s*serv|\bapplecard\b|\bbarclaycard\b|\bcredit\s*card\s*(?:auto\s*pay|pmt|pymt|payment|epay)\b|\bcreditcard\b|\bcard\s*(?:pmt|pymt|autopay|auto\s*pay)\b`
+const ISSUER = String.raw`\b(?:amex|american\s+express|discover|citi|capital\s+one|synchrony|chase|wells\s+fargo|bank\s+of\s+america|bk\s+of\s+amer|us\s+bank|usaa)\b`
+const PAY = String.raw`\b(?:autopay|auto\s*pay|pmt|pymt|payment|e-?payment|epay)\b`
 /**
  * How a bank account words a payment to a card issuer: card-specific tokens, or an issuer's
- * name with payment wording. Not a bare "EPAY", which utilities and billers use too, nor
- * "CARD PAYMENT", which UK banks write on every debit-card purchase.
+ * name with payment wording in either order ("CITI AUTOPAY", "ACH PMT AMEX"). Not a bare
+ * "EPAY", which utilities use too, nor "CARD PAYMENT", which UK banks write on every debit-card
+ * purchase; and not a bank's loan, lease or insurance payment ("WELLS FARGO AUTO PAYMENT").
  */
-const CARD_PAYMENT_SENT =
-  /\bcrd\s*(?:auto\s*pay|epay|pmt|pymt)\b|\bcrcardpmt\b|\bcardmember\s*serv|\bapplecard\b|\bcredit\s*card\s*(?:auto\s*pay|pmt|pymt|payment|epay)\b|\bcreditcard\b|\bcard\s*(?:pmt|pymt|autopay|auto\s*pay)\b|\b(?:amex|american\s+express|discover|citi|capital\s+one|barclaycard|synchrony|chase|wells\s+fargo|bank\s+of\s+america|bk\s+of\s+amer|us\s+bank|usaa)\b.*\b(?:autopay|auto\s*pay|pmt|pymt|payment|e-?payment|epay)\b/i
-const LOAN_WORD = /\bmortgage\b|\bmtg\b|\bloan\b/i
+const CARD_PAYMENT_SENT = new RegExp(`^${NOT_A_CARD}.*(?:${CARD_TOKEN}|${ISSUER}.*${PAY}|${PAY}.*${ISSUER})`, 'i')
 /** Paychecks are never one side of an internal transfer, even when the amount matches. */
 const PAYROLL = /\bpayroll\b|\bpayrl\b|\bpaycheck\b|\bdir(?:ect)?\s*dep(?:osit)?\b|\bsalary\b|\badp\b|\bgusto\b|\bpaychex\b/i
 
@@ -74,34 +84,27 @@ const isCardPaymentReceived = (tx: Transaction): boolean =>
 /**
  * How strongly a same-amount debit and credit read as two sides of one transfer; 0 if not.
  * Pairing takes stronger readings first, so a weak one never takes a partner from a strong one:
- *  3 — a card-side payment line, and a debit worded like a card payment;
- *  2 — a peer payment with a peer payment or a transfer; a transfer word on one side and
- *      transfer, deposit or ACH wording on the other; ACH on both; or a debit worded like a
- *      card payment with a payment-worded credit ("MOBILE PYMT");
- *  1 — a card-side payment line, and a debit with only a transfer or payment word
- *      ("PAYMENT TO NORTHWIND CARD"), so an issuer the list above doesn't know still pairs.
- * A peer payment never pairs with a bill or a card payment, and an ATM withdrawal never
- * pairs with a check deposit.
+ *  3 — a card-side payment line, and a debit worded like a card payment (CARD_PAYMENT_SENT);
+ *  2 — terser card-side wording and a card-payment debit; a card-side payment line and a
+ *      transfer-worded debit; a transfer word on both sides; or a peer payment on both sides;
+ *  1 — a transfer word on one side and a plain deposit or withdrawal on the other.
+ * Never: a peer payment with anything but a peer payment; a card-side payment with a bill;
+ * ACH alone, which most electronic bills and income carry; a check, cash or bonus deposit.
  */
 function pairStrength(debit: Transaction, credit: Transaction): number {
   const out = debit.description
   const into = credit.description
-  if (P2P_WORD.test(out) || P2P_WORD.test(into)) {
-    const outFits = P2P_WORD.test(out) || TRANSFER_WORD.test(out)
-    const intoFits = P2P_WORD.test(into) || TRANSFER_WORD.test(into)
-    return outFits && intoFits ? 2 : 0
-  }
-  const cardPaymentSent = CARD_PAYMENT_SENT.test(out) && !LOAN_WORD.test(out)
+  if (P2P_WORD.test(out) || P2P_WORD.test(into)) return P2P_WORD.test(out) && P2P_WORD.test(into) ? 2 : 0
   if (isCardPaymentReceived(credit)) {
-    if (cardPaymentSent) return 3
-    return TRANSFER_WORD.test(out) || PAYMENT_WORD.test(out) ? 1 : 0
+    if (CARD_PAYMENT_SENT.test(out)) return 3
+    return TRANSFER_WORD.test(out) ? 2 : 0
   }
-  if (cardPaymentSent && PAYMENT_WORD.test(into)) return 2
-  const transferWorded =
-    (TRANSFER_WORD.test(out) && MONEY_MOVEMENT_WORD.test(into)) ||
-    (TRANSFER_WORD.test(into) && MONEY_MOVEMENT_WORD.test(out)) ||
-    (ACH_WORD.test(out) && ACH_WORD.test(into))
-  return transferWorded ? 2 : 0
+  if (CARD_PAYMENT_SENT.test(out)) return CARD_SIDE_PAYMENT.test(into) ? 2 : 0
+  const outTransfer = TRANSFER_WORD.test(out)
+  const intoTransfer = TRANSFER_WORD.test(into)
+  if (outTransfer && intoTransfer) return 2
+  if ((outTransfer && PLAIN_DEPOSIT.test(into)) || (intoTransfer && PLAIN_WITHDRAWAL.test(out))) return 1
+  return 0
 }
 
 /**

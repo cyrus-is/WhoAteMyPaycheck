@@ -37,7 +37,7 @@ describe('useCategorization — transfer re-detection', () => {
     await act(async () => {
       await result.current.handleFiles([
         debitCreditFile('checking.csv', ['01/10/2024,EXT TRNSFR,500.00,']),
-        debitCreditFile('savings.csv', ['01/14/2024,REWARDS BONUS DEPOSIT,,500.00']),
+        debitCreditFile('savings.csv', ['01/14/2024,DEPOSIT,,500.00']),
       ])
     })
     expect(byFile('savings.csv')?.category).toBe('Transfer')
@@ -198,6 +198,44 @@ describe('useCategorization — offline-first classification', () => {
       expect(reCategorized?.category).toBe('Shopping')
       expect(reCategorized?.subcategory).toBe('Online shopping')
       expect(reCategorized?.source).toBeUndefined()
+    } finally {
+      vi.doUnmock('../lib/categorize')
+    }
+  })
+
+  it('after a mode change, a released transfer is categorized again instead of keeping the old answer', async () => {
+    vi.doMock('../lib/categorize', () => ({
+      categorizeTransactions: vi.fn(async (transactions: { id: string }[]) =>
+        transactions.map((tx) => ({ id: tx.id, category: 'Shopping', subcategory: 'Online shopping' })),
+      ),
+    }))
+    try {
+      const { result } = renderHook(() => useCategorization('sk-ant-test-key'))
+      const row = () => result.current.allTransactions.find((tx) => tx.description === 'NORTHWIND TRNSFR')
+
+      await act(async () => {
+        await result.current.handleFiles([
+          debitCreditFile('checking.csv', ['01/10/2024,NORTHWIND TRNSFR,500.00,', '01/12/2024,SOUTHWIND GADGETS,30.00,']),
+        ])
+      })
+      await act(async () => {
+        await result.current.handleCategorize()
+      })
+      expect(row()?.category).toBe('Shopping')
+
+      await act(async () => {
+        await result.current.handleFiles([debitCreditFile('savings.csv', ['01/11/2024,DEPOSIT,,500.00'])])
+      })
+      expect(row()?.category).toBe('Transfer')
+
+      act(() => result.current.setCategorizationMode('detailed'))
+      await act(async () => {
+        await result.current.handleCategorize()
+      })
+      const savings = result.current.files.find((f) => f.name === 'savings.csv')!
+      act(() => result.current.handleRemove(savings.id))
+
+      expect(row()).toMatchObject({ category: 'Other', subcategory: '' })
     } finally {
       vi.doUnmock('../lib/categorize')
     }

@@ -169,12 +169,35 @@ describe('detectTransfers — card payments', () => {
     expect([...detectTransfers(txns)].sort()).toEqual(['card', 'chk'])
   })
 
-  it('pairs a payment-worded debit with a card-side line when nothing stronger is there', () => {
+  it('does not pair a card-side payment with a bill that merely says payment', () => {
     const txns = [
-      makeTx({ id: 'chk', type: 'debit', amount: 640, sourceFile: 'checking.csv', date: new Date('2024-03-04'), description: 'ONLINE PAYMENT TO NORTHWIND CARD' }),
-      makeTx({ id: 'card', type: 'credit', amount: 640, sourceFile: 'card.csv', date: new Date('2024-03-05'), description: 'PAYMENT THANK YOU' }),
+      makeTx({ id: 'card', type: 'credit', amount: 200, sourceFile: 'card.csv', date: new Date('2024-04-02'), description: 'PAYMENT THANK YOU' }),
+      makeTx({ id: 'dentist', type: 'debit', amount: 200, sourceFile: 'checking.csv', date: new Date('2024-04-04'), description: 'PAYMENT TO DENTIST' }),
+    ]
+    expect(detectTransfers(txns).has('dentist')).toBe(false)
+  })
+
+  it('pairs a card payment that names the issuer after the payment word ("ACH PMT AMEX")', () => {
+    const txns = [
+      makeTx({ id: 'chk', type: 'debit', amount: 925.1, sourceFile: 'checking.csv', date: new Date('2024-04-02'), description: 'ACH PMT AMEX EPAYMENT' }),
+      makeTx({ id: 'card', type: 'credit', amount: 925.1, sourceFile: 'amex.csv', date: new Date('2024-04-03'), description: 'AUTOPAY PAYMENT - THANK YOU' }),
     ]
     expect([...detectTransfers(txns)].sort()).toEqual(['card', 'chk'])
+  })
+
+  it('does not treat a bank\'s car-loan or insurance payment as a card payment', () => {
+    for (const description of ['WELLS FARGO AUTO PAYMENT', 'USAA P&C INS PAYMENT']) {
+      const txns = [
+        makeTx({ id: 'loan', type: 'debit', amount: 350, sourceFile: 'checking.csv', date: new Date('2024-04-02'), description }),
+        makeTx({ id: 'card', type: 'credit', amount: 350, sourceFile: 'card.csv', date: new Date('2024-04-03'), description: 'PAYMENT RECEIVED - THANK YOU' }),
+      ]
+      expect(detectTransfers(txns).has('loan')).toBe(false)
+    }
+  })
+
+  it('does not flag a bank-account credit worded "ONLINE PAYMENT" on its own', () => {
+    const txns = [makeTx({ id: 'in', type: 'credit', amount: 75, description: 'ONLINE PAYMENT NORTHWIND CLIENT' })]
+    expect(detectTransfers(txns).size).toBe(0)
   })
 
   it('does not let a closer transfer take the card payment\'s partner', () => {
@@ -239,12 +262,38 @@ describe('detectTransfers — cross-file pairing', () => {
     expect([...detectTransfers(txns)].sort()).toEqual(['a', 'b', 'x', 'y'])
   })
 
-  it('pairs ACH on both sides between two institutions', () => {
+  it('does not pair a bill and income just because both say ACH', () => {
+    const txns = [
+      makeTx({ id: 'ins', type: 'debit', amount: 500, sourceFile: 'checking.csv', date: new Date('2024-02-01'), description: 'ACH DEBIT PROGRESSIVE INS' }),
+      makeTx({ id: 'refund', type: 'credit', amount: 500, sourceFile: 'joint.csv', date: new Date('2024-02-03'), description: 'ACH CREDIT IRS TREAS 310 TAX REF' }),
+    ]
+    expect(detectTransfers(txns).size).toBe(0)
+  })
+
+  it('pairs an ACH withdrawal with a transfer-worded credit at another bank', () => {
     const txns = [
       makeTx({ id: 'out', type: 'debit', amount: 500, sourceFile: 'joint.csv', date: new Date('2024-02-01'), description: 'ACH DEBIT NORTHWIND CU' }),
-      makeTx({ id: 'in', type: 'credit', amount: 500, sourceFile: 'personal.csv', date: new Date('2024-02-03'), description: 'ACH CREDIT SOUTHWIND FCU' }),
+      makeTx({ id: 'in', type: 'credit', amount: 500, sourceFile: 'personal.csv', date: new Date('2024-02-03'), description: 'TRANSFER FROM NORTHWIND CU' }),
     ]
     expect([...detectTransfers(txns)].sort()).toEqual(['in', 'out'])
+  })
+
+  it('does not let a transfer out absorb a check, cash or bonus deposit', () => {
+    for (const description of ['MOBILE DEPOSIT CHECK 1042', 'CASH DEPOSIT', 'REWARDS BONUS DEPOSIT']) {
+      const txns = [
+        makeTx({ id: 'out', type: 'debit', amount: 500, sourceFile: 'checking.csv', date: new Date('2024-02-01'), description: 'EXT TRNSFR TO BROKERAGE' }),
+        makeTx({ id: 'in', type: 'credit', amount: 500, sourceFile: 'savings.csv', date: new Date('2024-02-04'), description }),
+      ]
+      expect(detectTransfers(txns).has('in')).toBe(false)
+    }
+  })
+
+  it('does not let a peer payment take a transfer-worded credit', () => {
+    const txns = [
+      makeTx({ id: 'zelle', type: 'debit', amount: 1200, sourceFile: 'checking.csv', date: new Date('2024-02-01'), description: 'ZELLE TO LANDLORD' }),
+      makeTx({ id: 'tfr', type: 'credit', amount: 1200, sourceFile: 'joint.csv', date: new Date('2024-02-02'), description: 'TFR FROM PARTNER' }),
+    ]
+    expect(detectTransfers(txns).has('tfr')).toBe(false)
   })
 
   it('does not pair rows that share an amount when neither reads like a transfer', () => {
