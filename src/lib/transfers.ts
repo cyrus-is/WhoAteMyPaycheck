@@ -94,8 +94,8 @@ const PLAIN_WITHDRAWAL =
   /^(?!.*\b(?:atm|cash|check|pos|purchase|card|ins|insurance|premium|loan|mortgage|mtg|tax|irs|bill|payment|pymt|pmt)\b).*\b(?:withdrawal|withdrwl|wd)\b/i
 
 /** Peer-to-peer services. A self-transfer goes out and comes back on the same one. */
-const P2P_SERVICES = [/\bzelle\b/i, /\bvenmo\b/i, /\bcash\s*app\b|square\s*cash/i]
-const P2P_WORD = /\bzelle\b|\bvenmo\b|\bcash\s*app\b|square\s*cash/i
+const P2P_SERVICES = [/\bzelle\b/i, /\bvenmo\b/i, /\bcash\s*app\b|square\s*cash\b/i]
+const P2P_WORD = /\bzelle\b|\bvenmo\b|\bcash\s*app\b|square\s*cash\b/i
 const p2pService = (description: string): number => P2P_SERVICES.findIndex((p) => p.test(description))
 /** Words in a peer payment's description that aren't the counterparty's name. */
 const NOT_A_NAME = new Set([
@@ -276,9 +276,9 @@ const isReference = (token: string): boolean => /\d/.test(token) || /^(?:conf|re
 /**
  * A peer payment returned or reversed: a bank's return word before the payee, which starts at TO,
  * FROM, "*" or ";" ("WF ZELLE RETURNED TO JANE DOE"), or, on a line with none of those, among the
- * app's own words after its name ("ZELLE PMT RTN JANE DOE"); or as the line's last word, a
- * reference or date aside ("ZELLE PAYMENT TO JANE DOE RETURNED ON 01/10"), even after a memo ("ZELLE
- * TO JOHN DOE FOR RENT RETURNED"). Not elsewhere after a name,
+ * app's own words after its name ("ZELLE PMT RTN JANE DOE"); or a bank's word (RETURNED, not a bare
+ * RETURN) as the line's last word, a reference or date aside ("ZELLE PAYMENT TO JANE DOE RETURNED
+ * ON 01/10"), even after a memo ("ZELLE TO JOHN DOE FOR RENT RETURNED"). Not elsewhere after a name,
  * where it is a memo ("ZELLE TO JANE DOE RETURN TRIP", "CASH APP*JANE DOE RETURN TRIP"), nor
  * after FOR or a quote; not "REFUND" ("ZELLE REFUND FROM JOHN DOE" and "ZELLE FROM JOHN DOE
  * REFUND" are both someone paying the user back). Not a fee for a return ("ZELLE RETURNED
@@ -289,17 +289,23 @@ export function isPeerReturned(description: string): boolean {
   const memo = MEMO_START.exec(description)
   const text = memo ? description.slice(0, memo.index) : description
   if (RETURN_FEE.test(text)) return false
-  const payee = /\b(?:to|from)\b|[*;]/i.exec(text)
+  // Before the app's name ("RETURNED ZELLE ..."), or after it up to the payee: TO, FROM, "*" or ";"
+  // ("SP *ZELLE RETURNED TO JANE DOE"). A "*" or ";" right after the name only separates it
+  // ("CASH APP*RETURN JANE DOE").
+  const app = P2P_WORD.exec(text)
+  if (app && RETURN_WORD.test(text.slice(0, app.index))) return true
+  const rest = text.slice(app ? app.index + app[0].length : 0).replace(/^\s*[*;]/, '')
+  const payee = /\b(?:to|from)\b|[*;]/i.exec(rest)
   if (payee) {
-    if (RETURN_WORD.test(text.slice(0, payee.index))) return true
+    if (RETURN_WORD.test(rest.slice(0, payee.index))) return true
   } else {
-    const app = P2P_WORD.exec(text)
-    for (const word of text.slice(app ? app.index + app[0].length : 0).split(/[^a-z]+/i).filter(Boolean)) {
+    for (const word of rest.split(/[^a-z]+/i).filter(Boolean)) {
       if (!NOT_A_NAME.has(word.toUpperCase())) break
       if (RETURN_WORD.test(word)) return true
     }
   }
-  return RETURN_WORD.test(lastWord(text)) || (memo !== null && TRAILING_RETURN.test(lastWord(description)))
+  // At the end, even after a memo, only a bank's word: a memo can end in RETURN ("TAX RETURN").
+  return TRAILING_RETURN.test(lastWord(description))
 }
 
 /** The last word of a line, references and dates aside. */

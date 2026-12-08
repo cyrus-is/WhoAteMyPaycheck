@@ -718,4 +718,19 @@ describe('classifyByMerchant — bills, card payments and peer payments', () => 
   it('does not file a loan payment to a card issuer as a card payment', () => {
     expect(classifyByMerchant('DISCOVER BANK LN PMT', 'debit')?.subcategory).not.toBe('Card Payment')
   })
+
+  it('does not file a move to savings at a card issuer as a card payment', () => {
+    expect(classifyByMerchant('DISCOVER BANK SAVINGS ACH PMT', 'debit')?.subcategory).not.toBe('Card Payment')
+    expect(classifyByMerchant('ONLINE PAYMENT TO CHASE CARD FROM SAVINGS', 'debit')?.subcategory).toBe('Card Payment')
+  })
+
+  it('reads a memo ending in RETURN as a memo', () => {
+    expect(classifyByMerchant('ZELLE TO CPA JOHN DOE TAX RETURN', 'debit')?.subcategory).toBe('Peer Payment')
+    expect(classifyByMerchant('ZELLE FROM JOHN DOE TAX RETURN', 'credit')?.category).toBe('Transfer')
+  })
+
+  it('reads a payee named Charity, and Square cashiers, as what they are', () => {
+    expect(classifyByMerchant('ZELLE TO CHARITY JONES', 'debit')?.subcategory).toBe('Peer Payment')
+    expect(classifyByMerchant('SQUARE CASHIER', 'debit')?.subcategory).not.toBe('Peer Payment')
+  })
 })

@@ -695,7 +695,7 @@ const HOUSING: MerchantRule[] = [
 ]
 
 /** A peer-to-peer app's name. Money received by one is a Transfer; money sent is spending. */
-const PEER_APP = /\bVENMO\b|\bZELLE\b|\bCASH\s*APP\b|SQUARE\s*CASH/i
+const PEER_APP = /\bVENMO\b|\bZELLE\b|\bCASH\s*APP\b|SQUARE\s*CASH\b/i
 /** A peer payment received, not one sent and returned (that one is filed with the payments it undoes). */
 const notReturned = (text: string): boolean => !isPeerReturned(text)
 /**
@@ -704,6 +704,14 @@ const notReturned = (text: string): boolean => !isPeerReturned(text)
  * restaurant or a clinic, whose words are surnames too ("ZELLE TO JOHN ARENA").
  */
 const PEER_CATEGORIES: ReadonlySet<Category> = new Set<Category>(['Housing', 'Childcare', 'Education', 'Other', 'Transfer'])
+/**
+ * Not a move to savings at an issuer that is a bank too ("DISCOVER BANK SAVINGS ACH PMT"): savings
+ * wording with no card named. A card paid from savings names the card ("CHASE CARD FROM SAVINGS").
+ */
+const notSavingsMove = (text: string): boolean =>
+  !/\b(?:SAVINGS|SAV|MMKT|MONEY\s*(?:MARKET|MKT))\b/i.test(text) || /\b(?:CARD|CRD|CC)\b|CREDITCARD|BARCLAYCARD|APPLECARD/i.test(text)
+/** On a peer line, CHARITY is a first name ("ZELLE TO CHARITY JONES"): only DONATION or RED CROSS count there. */
+const notAPeerName = (text: string): boolean => !isPeerPayment(text) || /\bDONATION\b|\bRED\s*CROSS\b/i.test(text)
 /** Where a peer payment's keyword rules can send it, so its return goes there too. */
 const RETURN_LANDS_IN: ReadonlySet<Category> = new Set<Category>(['Housing', 'Childcare', 'Education'])
 /**
@@ -727,7 +735,7 @@ const TRANSFER: MerchantRule[] = [
   { name: 'Peer Receipt Reversed', pattern: PEER_APP, when: isPeerReturned, category: 'Transfer', subcategory: 'Transfer', generic: true, requiresDebit: true },
   { name: 'Venmo',                pattern: /\bVENMO\b/i,                                    when: notReturned, category: 'Transfer', subcategory: 'Transfer', generic: true, requiresCredit: true },
   { name: 'Zelle',                pattern: /\bZELLE\b/i,                                    when: notReturned, category: 'Transfer', subcategory: 'Transfer', generic: true, requiresCredit: true },
-  { name: 'Cash App',             pattern: /\bCASH\s*APP\b|SQUARE\s*CASH/i,                     when: notReturned, category: 'Transfer', subcategory: 'Transfer', generic: true, requiresCredit: true },
+  { name: 'Cash App',             pattern: /\bCASH\s*APP\b|SQUARE\s*CASH\b/i,                     when: notReturned, category: 'Transfer', subcategory: 'Transfer', generic: true, requiresCredit: true },
   { name: 'PayPal Transfer',      pattern: notPeerPayment(/PAYPAL\s*(?:TRANSFER|INST\s*XFER)/),  category: 'Transfer', subcategory: 'Transfer' },
   { name: 'Wise (TransferWise)',  pattern: /\bWISE\b.*(?:TRANSFER|PAYMENT)|TRANSFERWISE/i,  category: 'Transfer', subcategory: 'Transfer' },
   { name: 'Wire Transfer',        pattern: notPeerPayment(/WIRE\s*(?:TRANSFER|TRF|PAYMENT)/),    category: 'Transfer', subcategory: 'Transfer' },
@@ -751,7 +759,7 @@ const TRANSFER: MerchantRule[] = [
   // Same wording as the pairing, so a row reads as a card payment here exactly when it can pair.
   // A peer payment only with a card token before its memo: a payee can be named like an issuer
   // ("Zelle payment to Citi Garcia"), and a memo can say anything ("... FOR CARD PMT").
-  { name: 'Card Payment',         pattern: new RegExp(`^(?:(?!.*(?:${PEER_APP.source}))|(?=${PEER_CARD_PAYMENT.source}))${CARD_PAYMENT_SENT.source}`, 'i'), category: 'Other', subcategory: 'Card Payment', generic: true, requiresDebit: true },
+  { name: 'Card Payment',         pattern: new RegExp(`^(?:(?!.*(?:${PEER_APP.source}))|(?=${PEER_CARD_PAYMENT.source}))${CARD_PAYMENT_SENT.source}`, 'i'), when: notSavingsMove, category: 'Other', subcategory: 'Card Payment', generic: true, requiresDebit: true },
   // Money put into a brokerage or robo-advisor is saving, not spending. Debit-only: money
   // coming back (a sale, a dividend, RSU proceeds) is income the user should see. Names that
   // other businesses share (Fidelity & Guaranty Life, Merrill Gardens, Vanguard Cleaning) need
@@ -864,7 +872,7 @@ const EDUCATION: MerchantRule[] = [
 // (docs/classification-improvement-fable.md §1.4d / §5 flags Donations and Taxes as
 // follow-up taxonomy work) — mapped onto the existing 'Other' category for now.
 const OTHER: MerchantRule[] = [
-  { name: 'Donation',              pattern: /\bDONATION\b|\bCHARITY\b|\bRED\s*CROSS\b/i,       category: 'Other', subcategory: 'Donation', generic: true },
+  { name: 'Donation',              pattern: /\bDONATION\b|\bCHARITY\b|\bRED\s*CROSS\b/i,       when: notAPeerName, category: 'Other', subcategory: 'Donation', generic: true },
   { name: 'Property Tax',          pattern: /\bPROPERTY\s*TAX\b/i,                             category: 'Other', subcategory: 'Property Tax', generic: true },
   // A peer payment sent, returned, when no keyword rule above claimed it: filed with the payments
   // it undoes, so the two cancel. One whose payment went to Housing (rent) is claimed there too.

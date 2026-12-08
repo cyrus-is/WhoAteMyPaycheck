@@ -1002,4 +1002,17 @@ describe('detectTransfers — peer payments', () => {
       expect(detectTransfers([makeTx({ id: 'r', type: 'credit', amount: 100, description })]).size).toBe(0)
     },
   )
+
+  it.each(['SP *ZELLE RETURNED TO JANE DOE', 'CASH APP*RETURN JANE DOE'])('reads %j as a returned payment', (description) => {
+    expect(detectTransfers([makeTx({ id: 'r', type: 'credit', amount: 100, description })]).size).toBe(0)
+  })
+
+  it('reads a memo ending in RETURN as a memo, in either direction', () => {
+    const txns = [
+      makeTx({ id: 'cpa', type: 'debit', amount: 400, description: 'ZELLE TO CPA JOHN DOE TAX RETURN' }),
+      makeTx({ id: 'out', type: 'debit', amount: 50, description: 'ZELLE TO JANE DOE RETURN' }),
+      makeTx({ id: 'in', type: 'credit', amount: 75, description: 'ZELLE FROM JOHN DOE TAX RETURN' }),
+    ]
+    expect([...detectTransfers(txns)]).toEqual(['in'])
+  })
 })
