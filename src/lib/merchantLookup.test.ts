@@ -540,4 +540,16 @@ describe('classifyByMerchant — bills, card payments and peer payments', () => 
   it('keeps a USAA insurance autopay as auto insurance, not a card payment', () => {
     expect(classifyByMerchant('USAA P&C AUTOPAY', 'debit')).toMatchObject({ category: 'Transport', subcategory: 'Auto Insurance' })
   })
+
+  it.each(['ZELLE TO JOHN SMITH ACH TRANSFER', 'VENMO WIRE TRANSFER', 'ZELLE TRANSFER TO SAVINGS ALEX'])(
+    'keeps the transfer-worded peer payment %j sent as spending',
+    (description) => {
+      expect(classifyByMerchant(description, 'debit')).toMatchObject({ category: 'Other', subcategory: 'Peer Payment' })
+    },
+  )
+
+  it('does not read "CASH APPLIED" as Cash App', () => {
+    expect(classifyByMerchant('PAYMENT CASH APPLIED', 'credit')?.merchant).not.toBe('Cash App')
+    expect(classifyByMerchant('CASH APPLICATION FEE', 'debit')?.subcategory).not.toBe('Peer Payment')
+  })
 })
