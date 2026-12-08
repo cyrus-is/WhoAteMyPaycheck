@@ -6,6 +6,7 @@ import {
   ALL_RULES,
   PROCESSOR_PREFIXES,
 } from './merchantLookup'
+import { SUBCATEGORY_TAXONOMY } from './categorize'
 
 // ---------------------------------------------------------------------------
 // Processor prefix stripping
@@ -489,7 +490,7 @@ describe('classifyByMerchant — bills, card payments and peer payments', () => 
     'LOANCARE PAYMENT',
     'NORTHWIND MTG PYMT',
   ])('classifies the mortgage payment %j as Housing', (description) => {
-    expect(classifyByMerchant(description, 'debit')).toMatchObject({ category: 'Housing', subcategory: 'Mortgage' })
+    expect(classifyByMerchant(description, 'debit')).toMatchObject({ category: 'Housing', subcategory: 'Rent/Mortgage' })
   })
 
   it.each(['FACTS MGMT CO', 'SMART TUITION ACH DEBIT', 'NORTHWIND ACADEMY TUITION'])(
@@ -515,6 +516,9 @@ describe('classifyByMerchant — bills, card payments and peer payments', () => 
     'VANGUARD CLEANING SYSTEMS ACH PMT',
     'SCHWAB BANK MORTGAGE ACH',
     'B&E TRADE SUPPLY',
+    'FIDELITY CHARITABLE CONTRIBUTION',
+    'SCHWAB CHARITABLE CONTRIB',
+    'VANGUARD CHARITABLE TRANSFER',
   ])('does not mistake %j for a brokerage contribution', (description) => {
     expect(classifyByMerchant(description, 'debit')?.category).not.toBe('Transfer')
   })
@@ -527,13 +531,13 @@ describe('classifyByMerchant — bills, card payments and peer payments', () => 
   )
 
   it('lets a Housing rule claim a rent or mortgage paid by Zelle', () => {
-    expect(classifyByMerchant('ZELLE PAYMENT TO NORTHWIND MORTGAGE', 'debit')).toMatchObject({ category: 'Housing', subcategory: 'Mortgage' })
+    expect(classifyByMerchant('ZELLE PAYMENT TO NORTHWIND MORTGAGE', 'debit')).toMatchObject({ category: 'Housing', subcategory: 'Rent/Mortgage' })
     expect(classifyByMerchant('ZELLE TO OAKWOOD APTS RENT', 'debit')).toMatchObject({ category: 'Housing', subcategory: 'Rent' })
   })
 
   it('does not file money in from a mortgage servicer as a mortgage payment', () => {
     for (const description of ['MORTGAGE ESCROW REFUND', 'ROCKET MORTGAGE', 'MR COOPER ESCROW REFUND']) {
-      expect(classifyByMerchant(description, 'credit')?.subcategory).not.toBe('Mortgage')
+      expect(classifyByMerchant(description, 'credit')?.subcategory).not.toBe('Rent/Mortgage')
     }
   })
 
@@ -551,5 +555,11 @@ describe('classifyByMerchant — bills, card payments and peer payments', () => 
   it('does not read "CASH APPLIED" as Cash App', () => {
     expect(classifyByMerchant('PAYMENT CASH APPLIED', 'credit')?.merchant).not.toBe('Cash App')
     expect(classifyByMerchant('CASH APPLICATION FEE', 'debit')?.subcategory).not.toBe('Peer Payment')
+  })
+
+  it('uses the subcategory names Claude is given, so offline and Claude answers share a node', () => {
+    for (const rule of ALL_RULES.filter((r) => ['Peer Payment', 'Card Payment'].includes(r.name) || r.subcategory === 'Rent/Mortgage')) {
+      expect(SUBCATEGORY_TAXONOMY[rule.category]).toContain(rule.subcategory)
+    }
   })
 })

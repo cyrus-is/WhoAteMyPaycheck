@@ -679,13 +679,13 @@ const HOUSING: MerchantRule[] = [
 
   // --- Mortgage — servicers whose descriptors don't always say "mortgage" ---
   // Debit-only: money in from a servicer (an escrow refund, refinance proceeds) isn't a bill.
-  { name: 'Mr. Cooper',           pattern: /\bMR\.?\s*COOPER\b|\bNATIONSTAR\b/i,             category: 'Housing', subcategory: 'Mortgage', requiresDebit: true },
-  { name: 'PennyMac',             pattern: /\bPENNYMAC\b/i,                                 category: 'Housing', subcategory: 'Mortgage', requiresDebit: true },
-  { name: 'LoanCare',             pattern: /\bLOANCARE\b/i,                                 category: 'Housing', subcategory: 'Mortgage', requiresDebit: true },
-  { name: 'NewRez / Shellpoint',  pattern: /\bNEWREZ\b|\bSHELLPOINT\b/i,                    category: 'Housing', subcategory: 'Mortgage', requiresDebit: true },
-  { name: 'Cenlar',               pattern: /\bCENLAR\b/i,                                   category: 'Housing', subcategory: 'Mortgage', requiresDebit: true },
-  { name: 'Dovenmuehle',          pattern: /\bDOVENMUEHLE\b/i,                              category: 'Housing', subcategory: 'Mortgage', requiresDebit: true },
-  { name: 'Mortgage (generic)',   pattern: /\bMORTGAGE\b|\bMTG\s*(?:PMT|PYMT|PAYMENT|LOAN)\b|\bHOME\s*(?:MTG|LOAN)\b/i, category: 'Housing', subcategory: 'Mortgage', generic: true, requiresDebit: true },
+  { name: 'Mr. Cooper',           pattern: /\bMR\.?\s*COOPER\b|\bNATIONSTAR\b/i,             category: 'Housing', subcategory: 'Rent/Mortgage', requiresDebit: true },
+  { name: 'PennyMac',             pattern: /\bPENNYMAC\b/i,                                 category: 'Housing', subcategory: 'Rent/Mortgage', requiresDebit: true },
+  { name: 'LoanCare',             pattern: /\bLOANCARE\b/i,                                 category: 'Housing', subcategory: 'Rent/Mortgage', requiresDebit: true },
+  { name: 'NewRez / Shellpoint',  pattern: /\bNEWREZ\b|\bSHELLPOINT\b/i,                    category: 'Housing', subcategory: 'Rent/Mortgage', requiresDebit: true },
+  { name: 'Cenlar',               pattern: /\bCENLAR\b/i,                                   category: 'Housing', subcategory: 'Rent/Mortgage', requiresDebit: true },
+  { name: 'Dovenmuehle',          pattern: /\bDOVENMUEHLE\b/i,                              category: 'Housing', subcategory: 'Rent/Mortgage', requiresDebit: true },
+  { name: 'Mortgage (generic)',   pattern: /\bMORTGAGE\b|\bMTG\s*(?:PMT|PYMT|PAYMENT|LOAN)\b|\bHOME\s*(?:MTG|LOAN)\b/i, category: 'Housing', subcategory: 'Rent/Mortgage', generic: true, requiresDebit: true },
 
   // --- Generic keyword rule (PR-2 §2.A) — rent/lease is the single largest line item
   // in most budgets and previously had no generic fallback rule at all. ---
@@ -731,8 +731,9 @@ const TRANSFER: MerchantRule[] = [
   // coming back (a sale, a dividend, RSU proceeds) is income the user should see. Names that
   // other businesses share (Fidelity & Guaranty Life, Merrill Gardens, Vanguard Cleaning) need
   // brokerage wording next to them: not a bare ACH, which any bill paid electronically carries.
-  // A fee, subscription, insurance, loan or rent row is spending.
-  { name: 'Brokerage Contribution', pattern: /^(?!.*\b(?:FEE|FEES|SUBSCRIPTION|INS|INSURANCE|LIFE|TITLE|ANNUITY|MORTGAGE|MTG|LOAN|RENT)\b)(?:.*\b(?:WEALTHFRONT|BETTERMENT|M1\s*FINANCE|E\s*\*\s*TRADE|ETRADE)\b|.*\b(?:VANGUARD|FIDELITY|SCHWAB|MERRILL|ACORNS)\b.*\b(?:INVEST\w*|BROKERAGE|BROKER|CONTRIB\w*|MONEYLINK|BUY|IRA|ROTH|401K|529|TRANSFER|XFER|TFR)\b)/i, category: 'Transfer', subcategory: 'Transfer', generic: true, requiresDebit: true },
+  // A fee, subscription, insurance, loan or rent row is spending, and a donor-advised fund
+  // gift ("FIDELITY CHARITABLE") is a donation.
+  { name: 'Brokerage Contribution', pattern: /^(?!.*\b(?:FEE|FEES|SUBSCRIPTION|INS|INSURANCE|LIFE|TITLE|ANNUITY|MORTGAGE|MTG|LOAN|RENT|CHARITABLE|CHARITY|DONATION|DONOR|GIFT|GRANT)\b)(?:.*\b(?:WEALTHFRONT|BETTERMENT|M1\s*FINANCE|E\s*\*\s*TRADE|ETRADE)\b|.*\b(?:VANGUARD|FIDELITY|SCHWAB|MERRILL|ACORNS)\b.*\b(?:INVEST\w*|BROKERAGE|BROKER|CONTRIB\w*|MONEYLINK|BUY|IRA|ROTH|401K|529|TRANSFER|XFER|TFR)\b)/i, category: 'Transfer', subcategory: 'Transfer', generic: true, requiresDebit: true },
   // --- Generic keyword rule (PR-2 §2.A) ---
   { name: 'Account Transfer',     pattern: notPeerPayment(/\bTRANSFER\s*(?:TO|FROM)\s*(?:CHECKING|SAVINGS?|SAV|ACCT|ACCOUNT)\b/), category: 'Transfer', subcategory: 'Transfer', generic: true },
 ]

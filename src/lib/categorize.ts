@@ -27,7 +27,7 @@ export const SUBCATEGORY_TAXONOMY: Record<string, string[]> = {
   Health:        ['Pharmacy', 'Doctor/Medical', 'Dentist', 'Vision', 'Gym'],
   Subscriptions: ['Streaming', 'Software/SaaS', 'News/Media', 'Cloud Storage'],
   Income:        ['Payroll', 'Freelance', 'Interest', 'Tax Refund', 'Other Income'],
-  Other:         ['Other'],
+  Other:         ['Other', 'Peer Payment', 'Card Payment'],
   Transfer:      ['Transfer'],
 }
 
@@ -98,7 +98,7 @@ Health:        Pharmacy | Doctor/Medical | Dentist | Vision | Gym
 Subscriptions: Streaming | Software/SaaS | News/Media | Cloud Storage
 Income:        Payroll | Freelance | Interest | Tax Refund | Other Income
 Transfer:      Transfer
-Other:         Other
+Other:         Other | Peer Payment | Card Payment
 
 Category rules:
 - Income: salary, payroll, direct deposits, interest earned, tax refunds, side job payments, freelance deposits

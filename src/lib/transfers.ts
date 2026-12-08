@@ -102,6 +102,7 @@ const NOT_A_NAME = new Set([
   'ZELLE', 'VENMO', 'CASH', 'APP', 'SQUARE', 'PAYMENT', 'PAYMENTS', 'PMT', 'PYMT', 'TO', 'FROM', 'SENT',
   'RECEIVED', 'RECD', 'TRANSFER', 'XFER', 'WEB', 'ONLINE', 'MOBILE', 'INST', 'INSTANT', 'CONF', 'REF',
   'DEBIT', 'CREDIT', 'ACH', 'THE', 'AND', 'FOR', 'CASHOUT', 'ADDFUNDS', 'CASHAPP', 'SQUARECASH', 'INC', 'LLC',
+  'ID', 'OF', 'ON', 'AT', 'BY', 'IN', 'CO', 'NO', 'RE', 'PD', 'CR', 'DR',
 ])
 /** Name-like words: confirmation codes carry digits, so they are dropped. */
 const nameWords = (description: string): string[] =>
@@ -110,19 +111,33 @@ const nameWords = (description: string): string[] =>
     .split(/\s+/)
     .filter((w) => !/\d/.test(w))
     .map((w) => w.replace(/[^A-Z]/g, ''))
-    .filter((w) => w.length >= 3 && !NOT_A_NAME.has(w))
+    .filter((w) => w.length >= 2 && !NOT_A_NAME.has(w))
+/**
+ * The counterparty's name words: what follows TO or FROM, up to a bank field ("DES:", "ID:",
+ * "INDN:", which can carry the account holder's own name), a memo ("for ...", a quote) or a
+ * reference. Empty when the line names no counterparty.
+ */
+const counterparty = (description: string): string[] => {
+  const after = /\b(?:to|from)\s+(.*)$/i.exec(description)?.[1] ?? ''
+  return nameWords(after.split(/\b(?:des|id|indn|co\s*id|conf|ref|memo|for)\b|["'#:]/i)[0])
+}
 /**
  * A peer payment pairs only with one on the same service naming the same person: a transfer to
- * yourself ("ZELLE TO ALEX DOE" / "ZELLE FROM ALEX DOE"), so at least two name words in common.
- * Two payments to and from different people that happen to match in amount (round amounts are
- * common) are not one transfer, even when the people share a surname.
+ * yourself ("ZELLE TO ALEX DOE" / "ZELLE FROM ALEX DOE"). One side may shorten the name
+ * ("ZELLE TO ALEX"), so the shorter side's name words must all appear on the other. Two
+ * payments to and from different people that happen to match in amount (round amounts are
+ * common) are not one transfer, even when the people share a surname or a memo.
  */
 function samePeerTransfer(out: string, into: string): boolean {
   const service = p2pService(out)
   if (service === -1 || service !== p2pService(into)) return false
-  const names = new Set(nameWords(out))
-  return new Set(nameWords(into).filter((w) => names.has(w))).size >= 2
+  const [shorter, longer] = [new Set(counterparty(out)), new Set(counterparty(into))].sort((a, b) => a.size - b.size)
+  return shorter.size > 0 && [...shorter].every((w) => longer.has(w))
 }
+
+/** A peer-app payment, not a payment to a peer app's credit card ("VENMO CREDIT CARD PMT"). */
+const isPeerPayment = (description: string): boolean =>
+  P2P_WORD.test(description) && !CARD_PAYMENT_SENT.test(description)
 
 const NOT_A_CARD = String.raw`(?!.*\b(?:mortgage|mtg|loans?|lending|heloc|home\s+equity|escrow|lease|ins|insurance|p\s*&\s*c|auto\s+(?:loan|fin|finance)|purchase|pur|pos|dda|checkcard|check\s+card|debit\s+(?:card|crd|purchase)|dbt\s+(?:card|crd)|visa\s+debit|atm|fee)\b)`
 const CARD_TOKEN = String.raw`\bcrd\s*(?:des:\s*)?(?:auto\s*pay|epay|pmt|pymt)\b|\bto\s+crd\b|\bto\s+credit\s*card\b|\bcrcardpmt\b|\bcc\s*(?:pmt|pymt|payment)\b|\bccpa?ymt\b|\bcardmember\s*serv|\bcard\s*(?:srvc|svcs?|services?)\b|\bapplecard\b|\bbarclaycard\b|\bcredit\s*card\s*(?:auto\s*pay|pmt|pymt|payment|epay)\b|\bcreditcard\b|\bcard\s*(?:pmt|pymt|autopay|auto\s*pay)\b`
@@ -260,7 +275,7 @@ const isCardLine = (tx: Transaction): boolean => {
 function pairStrength(debit: Transaction, credit: Transaction): number {
   const out = debit.description
   const into = credit.description
-  if (P2P_WORD.test(out) || P2P_WORD.test(into)) return samePeerTransfer(out, into) ? 4 : 0
+  if (isPeerPayment(out) || isPeerPayment(into)) return samePeerTransfer(out, into) ? 4 : 0
   if (isCardPaymentReceived(credit)) {
     if (CARD_PAYMENT_SENT.test(out)) return 5
     // A bank's payment may be a car loan, and loose thank-you wording may be income: only a
@@ -306,7 +321,7 @@ export function detectTransfers(transactions: Transaction[]): Set<string> {
   for (const tx of transactions) {
     // A peer payment sent is spending however it's worded ("ZELLE TRANSFER TO ..."): only a
     // pair in Phase 2 makes it a transfer. One received is a transfer.
-    const flagged = P2P_WORD.test(tx.description)
+    const flagged = isPeerPayment(tx.description)
       ? tx.type === 'credit'
       : isCardLine(tx) || TRANSFER_PATTERNS.some((p) => p.test(tx.description))
     if (flagged) {

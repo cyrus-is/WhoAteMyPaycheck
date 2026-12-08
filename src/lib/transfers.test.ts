@@ -793,4 +793,33 @@ describe('detectTransfers — peer payments', () => {
     ]
     expect(detectTransfers(txns).size).toBe(0)
   })
+
+  it('pairs a peer transfer to yourself when one side shortens or the name is short', () => {
+    const paired = (out: string, into: string) =>
+      detectTransfers([
+        makeTx({ id: 'out', type: 'debit', amount: 2000, sourceFile: 'checking.csv', date: new Date('2024-02-01'), description: out }),
+        makeTx({ id: 'in', type: 'credit', amount: 2000, sourceFile: 'savings.csv', date: new Date('2024-02-01'), description: into }),
+      ]).has('out')
+    expect(paired('Zelle payment to Alex JPM99', 'ZELLE FROM ALEX DOE')).toBe(true)
+    expect(paired('ZELLE TO JOHN LI', 'ZELLE FROM JOHN LI')).toBe(true)
+  })
+
+  it('pairs a payment to a peer app\'s credit card with the card statement', () => {
+    const txns = [
+      makeTx({ id: 'chk', type: 'debit', amount: 1200, sourceFile: 'checking.csv', date: new Date('2024-02-01'), description: 'VENMO CREDIT CARD PMT' }),
+      makeTx({ id: 'card', type: 'credit', amount: 1200, sourceFile: 'venmo-card.csv', date: new Date('2024-02-02'), description: 'PAYMENT THANK YOU' }),
+    ]
+    expect([...detectTransfers(txns)].sort()).toEqual(['card', 'chk'])
+  })
+
+  it('reads the counterparty only after TO or FROM, not from bank fields or a shared memo', () => {
+    const paired = (out: string, into: string) =>
+      detectTransfers([
+        makeTx({ id: 'out', type: 'debit', amount: 50, sourceFile: 'checking.csv', date: new Date('2024-02-01'), description: out }),
+        makeTx({ id: 'in', type: 'credit', amount: 50, sourceFile: 'savings.csv', date: new Date('2024-02-03'), description: into }),
+      ]).has('out')
+    expect(paired('SQUARE CASH DES:PAYMENT ID:X1 INDN:ALEX DOE', 'SQUARE CASH DES:CASHOUT ID:Y2 INDN:ALEX DOE')).toBe(false)
+    expect(paired('ZELLE TO JOHN SMITH for "pizza night"', 'ZELLE FROM JANE DOE for "pizza night"')).toBe(false)
+    expect(paired('ZELLE TO ALEX DOE for "rent share"', 'ZELLE FROM ALEX DOE')).toBe(true)
+  })
 })
