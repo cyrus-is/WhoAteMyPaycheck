@@ -36,7 +36,7 @@ describe('useCategorization — transfer re-detection', () => {
 
     await act(async () => {
       await result.current.handleFiles([
-        debitCreditFile('checking.csv', ['01/10/2024,MOBILE PMT,500.00,']),
+        debitCreditFile('checking.csv', ['01/10/2024,EXT TRNSFR,500.00,']),
         debitCreditFile('savings.csv', ['01/14/2024,REWARDS BONUS DEPOSIT,,500.00']),
       ])
     })
@@ -56,7 +56,7 @@ describe('useCategorization — transfer re-detection', () => {
 
     await act(async () => {
       await result.current.handleFiles([
-        debitCreditFile('checking.csv', ['01/10/2024,MOBILE PMT,500.00,']),
+        debitCreditFile('checking.csv', ['01/10/2024,EXT TRNSFR,500.00,']),
         debitCreditFile('savings.csv', ['01/11/2024,DEPOSIT,,500.00']),
       ])
     })

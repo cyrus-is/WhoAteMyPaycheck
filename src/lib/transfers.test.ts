@@ -55,22 +55,8 @@ describe('detectTransfers', () => {
 
   it('matches cross-file debit/credit pairs by amount and date', () => {
     const txns = [
-      makeTx({
-        id: 'd1',
-        type: 'debit',
-        amount: 500,
-        sourceFile: 'checking.csv',
-        date: new Date('2024-01-15'),
-        description: 'ONLINE PAYMENT',
-      }),
-      makeTx({
-        id: 'c1',
-        type: 'credit',
-        amount: 500,
-        sourceFile: 'savings.csv',
-        date: new Date('2024-01-16'),
-        description: 'DEPOSIT',
-      }),
+      makeTx({ id: 'd1', type: 'debit', amount: 500, sourceFile: 'checking.csv', date: new Date('2024-01-15'), description: 'EXT TRNSFR TO SAV 4821' }),
+      makeTx({ id: 'c1', type: 'credit', amount: 500, sourceFile: 'savings.csv', date: new Date('2024-01-16'), description: 'DEPOSIT' }),
     ]
     const ids = detectTransfers(txns)
     expect(ids.has('d1')).toBe(true)
@@ -79,7 +65,7 @@ describe('detectTransfers', () => {
 
   it('does not match same-file pairs', () => {
     const txns = [
-      makeTx({ id: 's1', type: 'debit', amount: 500, sourceFile: 'same.csv', date: new Date('2024-01-15'), description: 'MOBILE PMT' }),
+      makeTx({ id: 's1', type: 'debit', amount: 500, sourceFile: 'same.csv', date: new Date('2024-01-15'), description: 'EXT TRNSFR' }),
       makeTx({ id: 's2', type: 'credit', amount: 500, sourceFile: 'same.csv', date: new Date('2024-01-15'), description: 'DEPOSIT' }),
     ]
     const ids = detectTransfers(txns)
@@ -110,7 +96,13 @@ describe('detectTransfers — card payments', () => {
     },
   )
 
-  it('pairs a checking-side payment that no Phase 1 pattern knows with the card-side credit', () => {
+  it('keeps an unpaired card payment from a bank account as spending', () => {
+    // Without the card's own statement loaded, this debit is the only record of that spending.
+    const ids = detectTransfers([makeTx({ id: 'chk', type: 'debit', amount: 1834.27, description: 'CREDIT CARD PAYMENT' })])
+    expect(ids.has('chk')).toBe(false)
+  })
+
+  it('pairs a checking-side card payment with the card-side credit', () => {
     // The card-side line is a Phase 1 match; it must still be eligible as a Phase 2 partner,
     // or the checking-side debit counts as spending on top of the charges it paid.
     const txns = [
@@ -121,44 +113,14 @@ describe('detectTransfers — card payments', () => {
     expect(ids.has('chk')).toBe(true)
     expect(ids.has('card')).toBe(true)
   })
-})
 
-describe('detectTransfers — cross-file pairing', () => {
-  it('requires the exact amount, so a card payment cannot cancel a similar-sized row', () => {
+  it('pairs the card payment, not a closer same-amount bill', () => {
     const txns = [
-      makeTx({ id: 'pay', type: 'debit', amount: 2300, sourceFile: 'checking.csv', date: new Date('2024-01-15'), description: 'CARD SVCS EPAYMENT' }),
-      makeTx({ id: 'near', type: 'credit', amount: 2310, sourceFile: 'other.csv', date: new Date('2024-01-15'), description: 'DEPOSIT' }),
+      makeTx({ id: 'bill', type: 'debit', amount: 200, sourceFile: 'checking.csv', date: new Date('2024-04-02'), description: 'PAYMENT TO DENTIST' }),
+      makeTx({ id: 'autopay', type: 'debit', amount: 200, sourceFile: 'checking.csv', date: new Date('2024-04-04'), description: 'NORTHWIND CREDIT CRD AUTOPAY' }),
+      makeTx({ id: 'card', type: 'credit', amount: 200, sourceFile: 'card.csv', date: new Date('2024-04-02'), description: 'PAYMENT THANK YOU' }),
     ]
-    const ids = detectTransfers(txns)
-    expect(ids.has('pay')).toBe(false)
-    expect(ids.has('near')).toBe(false)
-  })
-
-  it('never pairs a paycheck, even at the exact amount', () => {
-    const txns = [
-      makeTx({ id: 'pay', type: 'debit', amount: 2300, sourceFile: 'checking.csv', date: new Date('2024-01-15'), description: 'CARD SVCS EPAYMENT' }),
-      makeTx({ id: 'salary', type: 'credit', amount: 2300, sourceFile: 'joint.csv', date: new Date('2024-01-16'), description: 'ACH DEP ACME CORP PAYROLL' }),
-    ]
-    const ids = detectTransfers(txns)
-    expect(ids.has('salary')).toBe(false)
-  })
-
-  it('pairs one-to-one, closest date first', () => {
-    const txns = [
-      makeTx({ id: 'out', type: 'debit', amount: 500, sourceFile: 'checking.csv', date: new Date('2024-01-10'), description: 'MOBILE PMT' }),
-      makeTx({ id: 'far', type: 'credit', amount: 500, sourceFile: 'savings.csv', date: new Date('2024-01-12'), description: 'DEPOSIT' }),
-      makeTx({ id: 'near', type: 'credit', amount: 500, sourceFile: 'brokerage.csv', date: new Date('2024-01-11'), description: 'DEPOSIT' }),
-    ]
-    const ids = detectTransfers(txns)
-    expect([...ids].sort()).toEqual(['near', 'out'])
-  })
-
-  it('does not pair rows that share an amount when neither reads like a transfer', () => {
-    const txns = [
-      makeTx({ id: 'shop', type: 'debit', amount: 42.17, sourceFile: 'checking.csv', date: new Date('2024-02-01'), description: 'GROCERY OUTLET 112' }),
-      makeTx({ id: 'refund', type: 'credit', amount: 42.17, sourceFile: 'card.csv', date: new Date('2024-02-02'), description: 'GADGET NOOK RETURN' }),
-    ]
-    expect(detectTransfers(txns).size).toBe(0)
+    expect([...detectTransfers(txns)].sort()).toEqual(['autopay', 'card'])
   })
 
   it('does not let a card-side payment claim a same-amount purchase on another card', () => {
@@ -170,6 +132,63 @@ describe('detectTransfers — cross-file pairing', () => {
     expect(ids.has('pay')).toBe(true)
     expect(ids.has('buy')).toBe(false)
   })
+})
+
+describe('detectTransfers — cross-file pairing', () => {
+  it('requires the exact amount, so a payment cannot cancel a similar-sized row', () => {
+    const txns = [
+      makeTx({ id: 'out', type: 'debit', amount: 2300, sourceFile: 'checking.csv', date: new Date('2024-01-15'), description: 'EXT TRNSFR' }),
+      makeTx({ id: 'near', type: 'credit', amount: 2310, sourceFile: 'other.csv', date: new Date('2024-01-15'), description: 'DEPOSIT' }),
+    ]
+    const ids = detectTransfers(txns)
+    expect(ids.has('out')).toBe(false)
+    expect(ids.has('near')).toBe(false)
+  })
+
+  it.each(['ACME CORP DIRECT DEPOSIT', 'ACH DEP ACME CORP PAYROLL', 'ACME CORP PAYCHECK ACH'])(
+    'never pairs a paycheck (%j), even at the exact amount',
+    (description) => {
+      const txns = [
+        makeTx({ id: 'out', type: 'debit', amount: 2300, sourceFile: 'checking.csv', date: new Date('2024-01-15'), description: 'EXT TRNSFR ACH' }),
+        makeTx({ id: 'salary', type: 'credit', amount: 2300, sourceFile: 'joint.csv', date: new Date('2024-01-16'), description }),
+      ]
+      expect(detectTransfers(txns).has('salary')).toBe(false)
+    },
+  )
+
+  it('pairs one-to-one, closest date first', () => {
+    const txns = [
+      makeTx({ id: 'out', type: 'debit', amount: 500, sourceFile: 'checking.csv', date: new Date('2024-01-10'), description: 'EXT TRNSFR' }),
+      makeTx({ id: 'far', type: 'credit', amount: 500, sourceFile: 'savings.csv', date: new Date('2024-01-12'), description: 'DEPOSIT' }),
+      makeTx({ id: 'near', type: 'credit', amount: 500, sourceFile: 'brokerage.csv', date: new Date('2024-01-11'), description: 'DEPOSIT' }),
+    ]
+    const ids = detectTransfers(txns)
+    expect([...ids].sort()).toEqual(['near', 'out'])
+  })
+
+  it('pairs ACH on both sides between two institutions', () => {
+    const txns = [
+      makeTx({ id: 'out', type: 'debit', amount: 500, sourceFile: 'joint.csv', date: new Date('2024-02-01'), description: 'ACH DEBIT NORTHWIND CU' }),
+      makeTx({ id: 'in', type: 'credit', amount: 500, sourceFile: 'personal.csv', date: new Date('2024-02-03'), description: 'ACH CREDIT SOUTHWIND FCU' }),
+    ]
+    expect([...detectTransfers(txns)].sort()).toEqual(['in', 'out'])
+  })
+
+  it('does not pair rows that share an amount when neither reads like a transfer', () => {
+    const txns = [
+      makeTx({ id: 'shop', type: 'debit', amount: 42.17, sourceFile: 'checking.csv', date: new Date('2024-02-01'), description: 'GROCERY OUTLET 112' }),
+      makeTx({ id: 'refund', type: 'credit', amount: 42.17, sourceFile: 'card.csv', date: new Date('2024-02-02'), description: 'GADGET NOOK RETURN' }),
+    ]
+    expect(detectTransfers(txns).size).toBe(0)
+  })
+
+  it('does not pair an ATM withdrawal with a check deposit', () => {
+    const txns = [
+      makeTx({ id: 'atm', type: 'debit', amount: 200, sourceFile: 'checking.csv', date: new Date('2024-05-01'), description: 'ATM WITHDRAWAL 0042' }),
+      makeTx({ id: 'check', type: 'credit', amount: 200, sourceFile: 'savings.csv', date: new Date('2024-05-06'), description: 'MOBILE DEPOSIT' }),
+    ]
+    expect(detectTransfers(txns).size).toBe(0)
+  })
 
   it('does not pair a bill payment with an unrelated reimbursement', () => {
     const txns = [
@@ -177,6 +196,14 @@ describe('detectTransfers — cross-file pairing', () => {
       makeTx({ id: 'reimb', type: 'credit', amount: 200, sourceFile: 'checking.csv', date: new Date('2024-04-04'), description: 'DELTA DENTAL REIMB' }),
     ]
     expect(detectTransfers(txns).size).toBe(0)
+  })
+
+  it("does not let a friend's peer payment claim a same-amount bill", () => {
+    const txns = [
+      makeTx({ id: 'friend', type: 'credit', amount: 50, sourceFile: 'checking.csv', date: new Date('2024-03-01'), description: 'ZELLE FROM SAM' }),
+      makeTx({ id: 'phone', type: 'debit', amount: 50, sourceFile: 'card.csv', date: new Date('2024-03-03'), description: 'VERIZON AUTOPAY' }),
+    ]
+    expect(detectTransfers(txns).has('phone')).toBe(false)
   })
 
   it('counts calendar days, so a week that spans a clock change still pairs', () => {
@@ -188,10 +215,18 @@ describe('detectTransfers — cross-file pairing', () => {
     expect(detectTransfers(txns).has('in')).toBe(true)
   })
 
+  it('counts calendar days, not hours, when dates carry a time of day', () => {
+    const txns = [
+      makeTx({ id: 'out', type: 'debit', amount: 750, sourceFile: 'joint.csv', date: new Date(2024, 4, 1, 20), description: 'EXT TRNSFR' }),
+      makeTx({ id: 'in', type: 'credit', amount: 750, sourceFile: 'personal.csv', date: new Date(2024, 4, 9, 7), description: 'DEPOSIT' }),
+    ]
+    expect(detectTransfers(txns).has('in')).toBe(false)
+  })
+
   it('pairs up to seven days apart and no further', () => {
-    const debit = makeTx({ id: 'out', type: 'debit', amount: 750, sourceFile: 'joint.csv', date: new Date('2024-05-01'), description: 'EXT TRNSFR' })
-    const within = makeTx({ id: 'in', type: 'credit', amount: 750, sourceFile: 'personal.csv', date: new Date('2024-05-08'), description: 'DEPOSIT' })
-    const beyond = { ...within, date: new Date('2024-05-09') }
+    const debit = makeTx({ id: 'out', type: 'debit', amount: 750, sourceFile: 'joint.csv', date: new Date(2024, 4, 1), description: 'EXT TRNSFR' })
+    const within = makeTx({ id: 'in', type: 'credit', amount: 750, sourceFile: 'personal.csv', date: new Date(2024, 4, 8), description: 'DEPOSIT' })
+    const beyond = { ...within, date: new Date(2024, 4, 9) }
     expect(detectTransfers([debit, within]).has('in')).toBe(true)
     expect(detectTransfers([debit, beyond]).has('in')).toBe(false)
   })
