@@ -3,9 +3,11 @@ import type { LoadedFile } from '../lib/types'
 interface RawTableProps {
   files: LoadedFile[]
   onRemove: (id: string) => void
+  /** Files can't be removed while a categorization run is in flight. */
+  disabled?: boolean
 }
 
-export function RawTable({ files, onRemove }: RawTableProps) {
+export function RawTable({ files, onRemove, disabled }: RawTableProps) {
   // Only show files that have raw rows (parse failed) or have been successfully parsed
   const visible = files.filter((f) => (f.rawRows?.length ?? 0) > 0 || f.transactions.length > 0)
   if (visible.length === 0) return null
@@ -30,6 +32,7 @@ export function RawTable({ files, onRemove }: RawTableProps) {
               <button
                 className="raw-table-card__remove"
                 onClick={() => onRemove(file.id)}
+                disabled={disabled}
                 aria-label={`Remove ${file.name}`}
               >
                 ✕

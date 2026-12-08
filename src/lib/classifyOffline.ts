@@ -27,7 +27,7 @@ export function classifyOffline(files: LoadedFile[]): LoadedFile[] {
       if (transferIds.has(current.id)) {
         if (current.beforeTransfer) return current
         const { category, subcategory, source } = current
-        return { ...current, category: 'Transfer', subcategory: 'Transfer', source: undefined, beforeTransfer: { category, subcategory, source } }
+        return { ...current, category: 'Transfer', subcategory: '', source: undefined, beforeTransfer: { category, subcategory, source } }
       }
       const tx = released(current)
       if (tx.category === 'Transfer' || tx.subcategory !== '') return tx

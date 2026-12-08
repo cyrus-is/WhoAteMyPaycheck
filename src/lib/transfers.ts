@@ -32,7 +32,7 @@ const TRANSFER_PATTERNS = [
  */
 const CARD_PAYMENT_RECEIVED = [
   /autopay\s+payment/i,                // "AUTOPAY PAYMENT - THANK YOU" (Amex)
-  /\bpayment\b.*\bthank\s*you\b/i,     // "PAYMENT THANK YOU", "PAYMENT RECEIVED - THANK YOU"
+  /^(?!.*\bfrom\b).*\bpayment\b.*\bthank\s*you\b/i, // "PAYMENT THANK YOU", "PAYMENT RECEIVED - THANK YOU"; not "PAYMENT FROM ACME - THANK YOU"
   /thank\s*you\s+for\s+(?:your\s+)?payment/i,
   /credit\s+card\s+payment/i,
   /\bautopay\b.*\bcredit\b/i,          // "AUTOPAY CREDIT" variations
@@ -47,16 +47,16 @@ const CARD_SIDE_PAYMENT = /\b(?:mobile|online|web|internet|electronic|automatic)
 // Phase 2 vocabulary. A pair needs specific evidence that two rows are one transfer: hiding two
 // real rows as a false pair is worse than leaving a true pair unmatched, which stays visible.
 const TRANSFER_WORD = /\b(?:transfer|xfer|trnsfr|trf|tfr)\b/i
-/** A plain incoming deposit: not a check, cash, a bonus, a refund or other income. */
+/** A plain incoming deposit: not a check, cash, a bonus, a refund, or ACH income from a payer. */
 const PLAIN_DEPOSIT =
-  /^(?!.*\b(?:mobile|remote|check|cash|atm|bonus|rewards?|interest|dividend|refund|rebate|reimb\w*|claim|tax|irs|treas)\b).*\b(?:deposit|dep)\b/i
+  /^(?!.*\b(?:mobile|remote|check|cash|atm|bonus|rewards?|interest|dividend|refund|rebate|reimb\w*|claim|tax|irs|treas|ach|ppd|ccd)\b).*\b(?:deposit|dep)\b/i
 /** A plain outgoing withdrawal: not a purchase, a bill, a premium or a loan payment. */
 const PLAIN_WITHDRAWAL =
   /^(?!.*\b(?:atm|cash|check|pos|purchase|card|ins|insurance|premium|loan|mortgage|mtg|tax|irs|bill|payment|pymt|pmt)\b).*\b(?:withdrawal|withdrwl|wd)\b/i
 
 /** Peer-to-peer services. A self-transfer goes out and comes back on the same one. */
 const P2P_SERVICES = [/\bzelle\b/i, /\bvenmo\b/i, /cash\s*app|square\s*cash/i]
-export const P2P_WORD = /\bzelle\b|\bvenmo\b|cash\s*app|square\s*cash/i
+const P2P_WORD = /\bzelle\b|\bvenmo\b|cash\s*app|square\s*cash/i
 const p2pService = (description: string): number => P2P_SERVICES.findIndex((p) => p.test(description))
 /** Words in a peer payment's description that aren't the counterparty's name. */
 const NOT_A_NAME = new Set([
@@ -84,22 +84,22 @@ function samePeerTransfer(out: string, into: string): boolean {
   return nameWords(into).some((w) => names.has(w))
 }
 
-const NOT_A_CARD = String.raw`(?!.*\b(?:mortgage|mtg|loan|heloc|lease|ins|insurance|p\s*&\s*c|auto\s+(?:loan|fin|finance))\b)`
+const NOT_A_CARD = String.raw`(?!.*\b(?:mortgage|mtg|loan|lending|heloc|home\s+equity|escrow|lease|ins|insurance|p\s*&\s*c|auto\s+(?:loan|fin|finance))\b)`
 const CARD_TOKEN = String.raw`\bcrd\s*(?:auto\s*pay|epay|pmt|pymt)\b|\bcrcardpmt\b|\bcc\s*(?:pmt|pymt|payment)\b|\bccpa?ymt\b|\bcardmember\s*serv|\bcard\s*(?:srvc|svcs?|services?)\b|\bapplecard\b|\bbarclaycard\b|\bcredit\s*card\s*(?:auto\s*pay|pmt|pymt|payment|epay)\b|\bcreditcard\b|\bcard\s*(?:pmt|pymt|autopay|auto\s*pay)\b`
-/** Issuers that don't make car loans, so "AUTO PAYMENT" from them is a card autopay. */
+/** Issuers that don't make car or home loans: their name with payment wording is a card payment. */
 const CARD_ISSUER = String.raw`\b(?:amex|american\s+express|discover|citi|barclays|synchrony)\b`
-/** Banks that also make car loans: "WELLS FARGO AUTO PAYMENT" may be either, so it isn't read as a card. */
+/** Banks that also lend for cars and homes: their name counts only next to the word "card". */
 const BANK_ISSUER = String.raw`\b(?:chase|wells\s+fargo|bank\s+of\s+america|bk\s+of\s+amer|us\s+bank|capital\s+one)\b`
-const NOT_AUTO_PAYMENT = String.raw`(?!.*\bauto\s+(?:pmt|pymt|payment)\b)`
 const PAY = String.raw`\b(?:autopay|auto\s*pay|pmt|pymt|payment|e-?payment|epay)\b`
 /**
- * How a bank account words a payment to a card issuer: card-specific tokens, or an issuer's
- * name with payment wording in either order ("CITI AUTOPAY", "ACH PMT AMEX"). Not a bare
- * "EPAY", which utilities use too, nor "CARD PAYMENT", which UK banks write on every debit-card
- * purchase; and not a loan, lease or insurance payment ("WELLS FARGO AUTO PAYMENT").
+ * How a bank account words a payment to a card issuer: card-specific tokens; a card-only
+ * issuer's name with payment wording in either order ("CITI AUTOPAY", "ACH PMT AMEX"); or a
+ * bank's name next to "card" ("Payment to Chase card ending in 1234"). Not a bare "EPAY",
+ * which utilities use too, nor "CARD PAYMENT", which UK banks write on every debit-card
+ * purchase; and not a loan, lease or insurance payment ("WELLS FARGO AUTOPAY" may be a car loan).
  */
-export const CARD_PAYMENT_SENT = new RegExp(
-  `^${NOT_A_CARD}(?:.*(?:${CARD_TOKEN}|${CARD_ISSUER}.*${PAY}|${PAY}.*${CARD_ISSUER})|${NOT_AUTO_PAYMENT}.*(?:${BANK_ISSUER}.*${PAY}|${PAY}.*${BANK_ISSUER}))`,
+const CARD_PAYMENT_SENT = new RegExp(
+  `^${NOT_A_CARD}.*(?:${CARD_TOKEN}|${CARD_ISSUER}.*${PAY}|${PAY}.*${CARD_ISSUER}|${BANK_ISSUER}.*\\bcard\\b|\\bcard\\b.*${BANK_ISSUER})`,
   'i',
 )
 /** Paychecks are never one side of an internal transfer, even when the amount matches. */

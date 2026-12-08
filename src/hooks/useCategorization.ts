@@ -141,9 +141,12 @@ export function useCategorization(apiKey: string): CategorizationState {
     }
   }, [])
 
+  // Like adding files (the drop zone is disabled), removing one waits for a categorization
+  // run to finish: it could re-pair rows the run has already sent or skipped.
   const handleRemove = useCallback((id: string) => {
+    if (appState === 'categorizing') return
     setFiles((prev) => classifyOffline(prev.filter((f) => f.id !== id)))
-  }, [])
+  }, [appState])
 
   const handleClearAll = useCallback(() => {
     setFiles([])
@@ -189,13 +192,10 @@ export function useCategorization(apiKey: string): CategorizationState {
           ...file,
           transactions: file.transactions.map((tx) => {
             const result = resultMap.get(tx.id)
-            // A held Transfer isn't re-sent. One paired while this run was in flight keeps the
-            // answer for release; after a mode change, the old-mode answer is dropped instead,
-            // so a released row is categorized again in this mode.
+            // A held Transfer isn't re-sent. After a mode change, drop the old-mode answer it
+            // would get back on release, so a released row is categorized again in this mode.
             if (tx.category === 'Transfer') {
-              if (!tx.beforeTransfer) return tx
-              if (result) return { ...tx, beforeTransfer: { category: result.category, subcategory: result.subcategory, source: undefined } }
-              if (!modeChangedRun) return tx
+              if (!modeChangedRun || !tx.beforeTransfer) return tx
               return { ...tx, beforeTransfer: { category: defaultCategory(tx.type), subcategory: '', source: undefined } }
             }
             if (!result) return tx

@@ -197,13 +197,18 @@ describe('detectTransfers — card payments', () => {
   )
 
   it('does not treat a bank\'s car-loan or insurance payment as a card payment', () => {
-    for (const description of ['WELLS FARGO AUTO PAYMENT', 'USAA P&C INS PAYMENT', 'USAA P&C AUTOPAY']) {
+    for (const description of ['WELLS FARGO AUTO PAYMENT', 'WELLS FARGO AUTOPAY', 'CAPITAL ONE AUTO PAY 1234', 'CHASE HOME LENDING PMT', 'WELLS FARGO HOME EQUITY PMT', 'USAA P&C INS PAYMENT', 'USAA P&C AUTOPAY']) {
       const txns = [
         makeTx({ id: 'loan', type: 'debit', amount: 350, sourceFile: 'checking.csv', date: new Date('2024-04-02'), description }),
         makeTx({ id: 'card', type: 'credit', amount: 350, sourceFile: 'card.csv', date: new Date('2024-04-03'), description: 'PAYMENT RECEIVED - THANK YOU' }),
       ]
       expect(detectTransfers(txns).has('loan')).toBe(false)
     }
+  })
+
+  it('does not flag income worded "PAYMENT FROM ... THANK YOU" as a card payment', () => {
+    const txns = [makeTx({ id: 'in', type: 'credit', amount: 2000, description: 'PAYMENT FROM ACME CORP - THANK YOU' })]
+    expect(detectTransfers(txns).size).toBe(0)
   })
 
   it('does not flag a bank-account credit worded "ONLINE PAYMENT" on its own', () => {
@@ -290,7 +295,7 @@ describe('detectTransfers — cross-file pairing', () => {
   })
 
   it('does not let a transfer out absorb a check, cash or bonus deposit', () => {
-    for (const description of ['MOBILE DEPOSIT CHECK 1042', 'CASH DEPOSIT', 'REWARDS BONUS DEPOSIT']) {
+    for (const description of ['MOBILE DEPOSIT CHECK 1042', 'CASH DEPOSIT', 'REWARDS BONUS DEPOSIT', 'ACH DEPOSIT ACME CONSULTING']) {
       const txns = [
         makeTx({ id: 'out', type: 'debit', amount: 500, sourceFile: 'checking.csv', date: new Date('2024-02-01'), description: 'EXT TRNSFR TO BROKERAGE' }),
         makeTx({ id: 'in', type: 'credit', amount: 500, sourceFile: 'savings.csv', date: new Date('2024-02-04'), description }),
