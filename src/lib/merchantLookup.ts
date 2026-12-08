@@ -703,6 +703,8 @@ const notPeerPayment = (pattern: RegExp): RegExp =>
   new RegExp(`^(?!.*(?:${PEER_APP.source})).*(?:${pattern.source})`, 'i')
 
 const TRANSFER: MerchantRule[] = [
+  // Topping up the user's own peer-app balance moves money, it doesn't spend it.
+  { name: 'Peer App Top-up',      pattern: new RegExp(`^(?=.*(?:${PEER_APP.source})).*(?:\\bADD\\s*(?:FUNDS|CASH|MONEY)\\b|\\bADDFUNDS\\b|\\bTOP\\s*-?\\s*UP\\b)`, 'i'), category: 'Transfer', subcategory: 'Transfer', generic: true, requiresDebit: true },
   // Peer-to-peer apps. Money in is usually a reimbursement or a move from the user's own
   // account, so it stays a Transfer. Money out usually pays a person (a sitter, a cleaner),
   // which is spending: see 'Peer Payment' in OTHER, last, so a rent or mortgage paid by Zelle

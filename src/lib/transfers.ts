@@ -113,27 +113,31 @@ const nameWords = (description: string): string[] =>
     .map((w) => w.replace(/[^A-Z]/g, ''))
     .filter((w) => w.length >= 2 && !NOT_A_NAME.has(w))
 /**
- * The counterparty's name words: what follows TO or FROM, up to a bank field ("DES:", "ID:",
- * "INDN:", which can carry the account holder's own name), a memo ("for ...", a quote) or a
- * reference. Empty when the line names no counterparty.
+ * The counterparty's name words: what follows TO or FROM (or, failing those, a "*" or ";"
+ * after the app's name: "CASH APP*JANE DOE"), up to a bank field ("DES:", "ID:", "INDN:", which
+ * can carry the account holder's own name), a memo ("for ...", a quote) or a reference. Empty
+ * when the line names no counterparty.
  */
 const counterparty = (description: string): string[] => {
-  const after = /\b(?:to|from)\s+(.*)$/i.exec(description)?.[1] ?? ''
-  return nameWords(after.split(/\b(?:des|id|indn|co\s*id|conf|ref|memo|for)\b|["'#:]/i)[0])
+  const after = /\b(?:to|from)\s+(.*)$/i.exec(description)?.[1] ?? /[*;]\s*(.*)$/.exec(description)?.[1] ?? ''
+  return nameWords(after.split(/\b(?:des|id|indn|co\s*id|conf|ref|memo|for)\b|["#:]/i)[0])
 }
 /**
- * A peer payment pairs only with one on the same service naming the same person: a transfer to
- * yourself ("ZELLE TO ALEX DOE" / "ZELLE FROM ALEX DOE"). One side may shorten the name
- * ("ZELLE TO ALEX"), so the shorter side's name words must all appear on the other. Two
- * payments to and from different people that happen to match in amount (round amounts are
- * common) are not one transfer, even when the people share a surname or a memo.
+ * A peer payment pairs only with one on the same service naming the same person, in full: a
+ * transfer to yourself ("ZELLE TO ALEX DOE" / "ZELLE FROM ALEX DOE"). At least two name words,
+ * all of them on the other side too. A first name alone could be anyone, and two payments to
+ * and from different people that happen to match in amount (round amounts are common) are not
+ * one transfer, even when the people share a surname or a memo.
  */
 function samePeerTransfer(out: string, into: string): boolean {
   const service = p2pService(out)
   if (service === -1 || service !== p2pService(into)) return false
   const [shorter, longer] = [new Set(counterparty(out)), new Set(counterparty(into))].sort((a, b) => a.size - b.size)
-  return shorter.size > 0 && [...shorter].every((w) => longer.has(w))
+  return shorter.size >= 2 && [...shorter].every((w) => longer.has(w))
 }
+
+/** Money moved from a bank account into the user's own peer-app balance. */
+const WALLET_TOP_UP = /\badd\s*(?:funds|cash|money)\b|\baddfunds\b|\btop\s*-?\s*up\b/i
 
 /** A peer-app payment, not a payment to a peer app's credit card ("VENMO CREDIT CARD PMT"). */
 const isPeerPayment = (description: string): boolean =>
@@ -320,9 +324,10 @@ export function detectTransfers(transactions: Transaction[]): Set<string> {
 
   for (const tx of transactions) {
     // A peer payment sent is spending however it's worded ("ZELLE TRANSFER TO ..."): only a
-    // pair in Phase 2 makes it a transfer. One received is a transfer.
+    // pair in Phase 2 makes it a transfer. One received is a transfer, and so is topping up
+    // the user's own balance ("VENMO ADDFUNDS").
     const flagged = isPeerPayment(tx.description)
-      ? tx.type === 'credit'
+      ? tx.type === 'credit' || WALLET_TOP_UP.test(tx.description)
       : isCardLine(tx) || TRANSFER_PATTERNS.some((p) => p.test(tx.description))
     if (flagged) {
       transferIds.add(tx.id)

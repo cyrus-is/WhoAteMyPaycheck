@@ -562,4 +562,8 @@ describe('classifyByMerchant — bills, card payments and peer payments', () => 
       expect(SUBCATEGORY_TAXONOMY[rule.category]).toContain(rule.subcategory)
     }
   })
+
+  it.each(['VENMO *ADDFUNDS', 'CASH APP*ADD CASH'])('treats the top-up %j as a transfer', (description) => {
+    expect(classifyByMerchant(description, 'debit')?.category).toBe('Transfer')
+  })
 })

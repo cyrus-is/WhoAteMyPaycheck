@@ -14,6 +14,19 @@ interface CategorizationResult {
  *  Simple mode: Claude picks any short label (free-form).
  *  Detailed mode: Claude must pick from this list; unknown → falls back to the
  *  category name itself (e.g. "Shopping" for Shopping/Other). */
+/**
+ * Bank-added fields that can carry the account holder's name or account numbers, as in BofA's
+ * ACH lines ("... DES:CPC-CLIENT ID:XXXXX1234 INDN:ALEX DOE CO ID:9000313004 PPD"). Each runs
+ * to the next such field, an ACH entry code, or the end.
+ */
+const BANK_FIELD =
+  /\b(?:INDN|CO\s*ID|ID)\s*:.*?(?=\s+(?:INDN|CO\s*ID|ID|DES)\s*:|\s+(?:PPD|CCD|WEB|TEL|ARC|BOC|POP)\b|$)/gi
+
+/** A description as sent to the API: the merchant's words, without the holder's name or IDs. */
+export function apiDescription(description: string): string {
+  return description.replace(BANK_FIELD, '').replace(/\s+/g, ' ').trim()
+}
+
 export const SUBCATEGORY_TAXONOMY: Record<string, string[]> = {
   Housing:       ['Rent/Mortgage', 'Utilities', 'Internet/Cable', 'Phone Bill', 'Insurance'],
   Childcare:     ['Daycare', 'Preschool', 'After School', 'Summer Camp', 'Nanny/Babysitter'],
@@ -291,7 +304,7 @@ export async function categorizeTransactions(
 
   const runBatch = async (batch: Transaction[]): Promise<CategorizationResult[]> => {
     if (signal?.aborted) throw new Error('Categorization cancelled.')
-    const items = batch.map((tx) => ({ id: tx.id, description: tx.description, amount: tx.amount }))
+    const items = batch.map((tx) => ({ id: tx.id, description: apiDescription(tx.description), amount: tx.amount }))
     const requestedIds = batch.map((tx) => tx.id)
 
     const MAX_ATTEMPTS = 3

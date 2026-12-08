@@ -794,13 +794,14 @@ describe('detectTransfers — peer payments', () => {
     expect(detectTransfers(txns).size).toBe(0)
   })
 
-  it('pairs a peer transfer to yourself when one side shortens or the name is short', () => {
+  it('pairs a peer transfer to yourself only on the full name, which may be short', () => {
     const paired = (out: string, into: string) =>
       detectTransfers([
         makeTx({ id: 'out', type: 'debit', amount: 2000, sourceFile: 'checking.csv', date: new Date('2024-02-01'), description: out }),
         makeTx({ id: 'in', type: 'credit', amount: 2000, sourceFile: 'savings.csv', date: new Date('2024-02-01'), description: into }),
       ]).has('out')
-    expect(paired('Zelle payment to Alex JPM99', 'ZELLE FROM ALEX DOE')).toBe(true)
+    // A first name alone could be anyone: the full name must be on both sides.
+    expect(paired('Zelle payment to Alex JPM99', 'ZELLE FROM ALEX DOE')).toBe(false)
     expect(paired('ZELLE TO JOHN LI', 'ZELLE FROM JOHN LI')).toBe(true)
   })
 
@@ -821,5 +822,25 @@ describe('detectTransfers — peer payments', () => {
     expect(paired('SQUARE CASH DES:PAYMENT ID:X1 INDN:ALEX DOE', 'SQUARE CASH DES:CASHOUT ID:Y2 INDN:ALEX DOE')).toBe(false)
     expect(paired('ZELLE TO JOHN SMITH for "pizza night"', 'ZELLE FROM JANE DOE for "pizza night"')).toBe(false)
     expect(paired('ZELLE TO ALEX DOE for "rent share"', 'ZELLE FROM ALEX DOE')).toBe(true)
+  })
+
+  it('reads a name with an apostrophe whole, and one after "*" or ";"', () => {
+    const paired = (out: string, into: string) =>
+      detectTransfers([
+        makeTx({ id: 'out', type: 'debit', amount: 100, sourceFile: 'checking.csv', date: new Date('2024-02-01'), description: out }),
+        makeTx({ id: 'in', type: 'credit', amount: 100, sourceFile: 'savings.csv', date: new Date('2024-02-03'), description: into }),
+      ]).has('out')
+    expect(paired("ZELLE TO PAT O'BRIEN", 'ZELLE FROM PAT SMITH')).toBe(false)
+    expect(paired('ZELLE TO ALEX', 'ZELLE FROM ALEX JONES')).toBe(false)
+    expect(paired('Zelle Transfer Conf# abc; Jane Doe', 'Zelle payment from JANE DOE')).toBe(true)
+    expect(paired('CASH APP*JANE DOE', 'CASH APP FROM JANE DOE')).toBe(true)
+  })
+
+  it('treats topping up your own peer-app balance as a transfer', () => {
+    const txns = [
+      makeTx({ id: 'venmo', type: 'debit', description: 'VENMO *ADDFUNDS' }),
+      makeTx({ id: 'cash', type: 'debit', description: 'CASH APP*ADD CASH' }),
+    ]
+    expect([...detectTransfers(txns)].sort()).toEqual(['cash', 'venmo'])
   })
 })

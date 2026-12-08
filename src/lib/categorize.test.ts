@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { categorizeTransactions, normalizeSubcategory, SUBCATEGORY_TAXONOMY } from './categorize'
+import { apiDescription, categorizeTransactions, normalizeSubcategory, SUBCATEGORY_TAXONOMY } from './categorize'
 import { clearCache, setCached } from './categorizationCache'
 import type { Transaction } from './types'
 
@@ -327,5 +327,34 @@ describe('categorizeTransactions — peer payments stay offline', () => {
     )
     expect(mockCreate).not.toHaveBeenCalled()
     expect(results).toEqual([{ id: 'p2p', category: 'Other', subcategory: 'Peer Payment' }])
+  })
+})
+
+describe('categorizeTransactions — bank fields stay out of the request', () => {
+  beforeEach(async () => {
+    clearCache()
+    const mockCreate = await getMockCreate()
+    mockCreate.mockReset()
+  })
+
+  it('strips the holder name and IDs from a BofA ACH line', () => {
+    expect(apiDescription('NORTHWIND RO 27 DES:CPC-CLIENT ID:XXXXX1234 INDN:ALEX DOE CO ID:9000313004 PPD')).toBe(
+      'NORTHWIND RO 27 DES:CPC-CLIENT PPD',
+    )
+    expect(apiDescription('OBSCURE VENDOR 1234')).toBe('OBSCURE VENDOR 1234')
+  })
+
+  it('sends the stripped description to the API', async () => {
+    const mockCreate = await getMockCreate()
+    mockCreate.mockResolvedValue(mockResponse([{ id: 'ach', category: 'Other', subcategory: 'Other' }]))
+    await categorizeTransactions(
+      [makeTx({ id: 'ach', description: 'NORTHWIND RO 27 DES:CPC-CLIENT ID:XXXXX1234 INDN:ALEX DOE CO ID:9000313004 PPD', amount: 88 })],
+      'sk-ant-test',
+    )
+    const sent = JSON.stringify(mockCreate.mock.calls[0][0].messages)
+    expect(sent).toContain('NORTHWIND RO 27')
+    expect(sent).not.toContain('ALEX DOE')
+    expect(sent).not.toContain('XXXXX1234')
+    expect(sent).not.toContain('9000313004')
   })
 })
