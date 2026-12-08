@@ -21,10 +21,16 @@ const TRANSFER_PATTERNS = [
   /\bxfer\b/i,
 ]
 
+/** A card statement's "thank you" for a payment; no bank writes that on its own debits. */
+const CARD_THANK_YOU = [
+  /^(?!.*\bfrom\b).*\bpayment\b.*\bthank\s*you\b/i, // "PAYMENT THANK YOU", "PAYMENT RECEIVED - THANK YOU"; not "PAYMENT FROM ACME - THANK YOU"
+  /thank\s*you\s+for\s+(?:your\s+)?payment/i,
+]
+
 /**
- * Phase 1, credits only — the line a card issuer writes on the card statement when a payment
- * arrives. It is never income. Issuers vary the punctuation: "PAYMENT THANK YOU", "ONLINE
- * PAYMENT - THANK YOU", "AUTOMATIC PAYMENT - THANK YOU", "THANK YOU FOR YOUR PAYMENT".
+ * Phase 1 — the line a card issuer writes on the card statement when a payment arrives. It is
+ * never income. Issuers vary the punctuation: "PAYMENT THANK YOU", "ONLINE PAYMENT - THANK
+ * YOU", "AUTOMATIC PAYMENT - THANK YOU", "THANK YOU FOR YOUR PAYMENT".
  *
  * The bank-account side of the same payment (a debit) is a transfer only when Phase 2 pairs it
  * with this line. Unpaired, it is the only record of that card's spending in the loaded files,
@@ -32,17 +38,17 @@ const TRANSFER_PATTERNS = [
  */
 const CARD_PAYMENT_RECEIVED = [
   /autopay\s+payment/i,                // "AUTOPAY PAYMENT - THANK YOU" (Amex)
-  /^(?!.*\bfrom\b).*\bpayment\b.*\bthank\s*you\b/i, // "PAYMENT THANK YOU", "PAYMENT RECEIVED - THANK YOU"; not "PAYMENT FROM ACME - THANK YOU"
-  /thank\s*you\s+for\s+(?:your\s+)?payment/i,
-  /credit\s+card\s+payment/i,
   /\bautopay\b.*\bcredit\b/i,          // "AUTOPAY CREDIT" variations
+  /credit\s+card\s+payment/i,
+  ...CARD_THANK_YOU,
 ]
 /**
- * Terser card-side wording ("MOBILE PYMT", "ONLINE PAYMENT"). A bank account can show the same
- * words on real income, so these count only when paired with a debit worded like a card
- * payment, never on their own in Phase 1.
+ * Terser card-side wording ("MOBILE PYMT", "AUTOPAY PYMT", "PAYMENT RECEIVED"). A bank account
+ * can show the same words on real income, so these count only when paired with a debit worded
+ * like a card payment, never on their own in Phase 1.
  */
-const CARD_SIDE_PAYMENT = /^(?!.*\b(?:from|refund|reversal)\b).*\b(?:mobile|online|web|internet|electronic|automatic)\s+(?:pymt|pmt|payment)\b/i
+const CARD_SIDE_PAYMENT =
+  /^(?!.*\b(?:from|refund|reversal)\b).*(?:\b(?:mobile|online|web|internet|electronic|automatic|autopay|auto\s*pay)\s+(?:pymt|pmt|payment)\b|\bpayment\s+received\b)/i
 
 // Phase 2 vocabulary. A pair needs specific evidence that two rows are one transfer: hiding two
 // real rows as a false pair is worse than leaving a true pair unmatched, which stays visible.
@@ -127,6 +133,13 @@ const toCents = (amount: number): number => Math.round(amount * 100)
 
 const isCardPaymentReceived = (tx: Transaction): boolean =>
   tx.type === 'credit' && CARD_PAYMENT_RECEIVED.some((p) => p.test(tx.description))
+/**
+ * A card statement's thank-you line, whatever its sign. Only card issuers write "thank you",
+ * so it is a transfer even when a card file's sign convention was misread and it parsed as a
+ * debit. ("CREDIT CARD PAYMENT" and "AUTOPAY PAYMENT" also appear on bank-side debits, so
+ * they count only as credits.)
+ */
+const isCardThankYou = (tx: Transaction): boolean => CARD_THANK_YOU.some((p) => p.test(tx.description))
 
 /**
  * How strongly a same-amount debit and credit read as two sides of one transfer; 0 if not.
@@ -138,10 +151,9 @@ const isCardPaymentReceived = (tx: Transaction): boolean =>
  *      bank's payment that could also be a loan ("CAPITAL ONE ONLINE PMT"). Below the real
  *      card payments, so a car loan only pairs with a card line nothing better claimed;
  *  2 — a transfer word on one side and a plain deposit or withdrawal on the other;
- *  1 — a card-side payment line and a transfer-worded debit. The card line is a transfer on
- *      its own already, so this tier only claims debits nothing else wanted.
- * Never: a peer payment with anything else; a card-side payment with a bill; ACH alone, which
- * most electronic bills and income carry; a check, cash or bonus deposit.
+ * Never: a peer payment with anything else; a card-side payment line with a bill or a bare
+ * transfer (the line is a transfer on its own, so pairing would only hide the debit); ACH
+ * alone, which most electronic bills and income carry; a check, cash or bonus deposit.
  */
 function pairStrength(debit: Transaction, credit: Transaction): number {
   const out = debit.description
@@ -149,8 +161,7 @@ function pairStrength(debit: Transaction, credit: Transaction): number {
   if (P2P_WORD.test(out) || P2P_WORD.test(into)) return samePeerTransfer(out, into) ? 4 : 0
   if (isCardPaymentReceived(credit)) {
     if (CARD_PAYMENT_SENT.test(out)) return 5
-    if (BANK_PAYMENT.test(out)) return 3
-    return TRANSFER_WORD.test(out) ? 1 : 0
+    return BANK_PAYMENT.test(out) ? 3 : 0
   }
   if (CARD_SIDE_PAYMENT.test(into)) {
     if (CARD_PAYMENT_SENT.test(out)) return 4
@@ -185,7 +196,7 @@ export function detectTransfers(transactions: Transaction[]): Set<string> {
   const transferIds = new Set<string>()
 
   for (const tx of transactions) {
-    if (isCardPaymentReceived(tx) || TRANSFER_PATTERNS.some((p) => p.test(tx.description))) {
+    if (isCardPaymentReceived(tx) || isCardThankYou(tx) || TRANSFER_PATTERNS.some((p) => p.test(tx.description))) {
       transferIds.add(tx.id)
     }
   }
@@ -232,7 +243,7 @@ function pairAcrossFiles(transactions: Transaction[]): Array<[string, string]> {
 
   const used = new Set<string>()
   const pairs: Array<[string, string]> = []
-  for (const strength of [5, 4, 3, 2, 1]) {
+  for (const strength of [5, 4, 3, 2]) {
     const tier = candidates.filter(
       (c) => c.strength === strength && !used.has(c.debit.id) && !used.has(c.credit.id),
     )

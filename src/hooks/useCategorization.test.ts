@@ -241,7 +241,7 @@ describe('useCategorization — offline-first classification', () => {
     }
   })
 
-  it('ignores removing a file while a categorization run is in flight', async () => {
+  it('refuses, loudly, to remove a file while a categorization run is in flight', async () => {
     let finish: () => void = () => {}
     const categorizeTransactions = vi.fn(
       (transactions: { id: string }[]) =>
@@ -266,7 +266,7 @@ describe('useCategorization — offline-first classification', () => {
       await vi.waitFor(() => expect(categorizeTransactions).toHaveBeenCalled())
 
       const joint = result.current.files.find((f) => f.name === 'joint.csv')!
-      act(() => result.current.handleRemove(joint.id))
+      expect(() => result.current.handleRemove(joint.id)).toThrow(/while categorization is running/)
       expect(result.current.files.map((f) => f.name)).toContain('joint.csv')
 
       await act(async () => {

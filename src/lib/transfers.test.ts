@@ -240,6 +240,30 @@ describe('detectTransfers — card payments', () => {
     }
   })
 
+  it('does not let a card line hide a transfer-worded debit nothing else claimed', () => {
+    const txns = [
+      makeTx({ id: 'rent', type: 'debit', amount: 1200, sourceFile: 'checking.csv', date: new Date('2024-04-02'), description: 'WEB TFR TO A LEE' }),
+      makeTx({ id: 'card', type: 'credit', amount: 1200, sourceFile: 'card.csv', date: new Date('2024-04-05'), description: 'PAYMENT THANK YOU' }),
+    ]
+    expect(detectTransfers(txns).has('rent')).toBe(false)
+  })
+
+  it('flags a card thank-you line even when a misread sign made it a debit', () => {
+    expect(detectTransfers([makeTx({ id: 'pay', type: 'debit', description: 'PAYMENT THANK YOU' })]).has('pay')).toBe(true)
+    expect(detectTransfers([makeTx({ id: 'bank', type: 'debit', description: 'CREDIT CARD PAYMENT' })]).has('bank')).toBe(false)
+  })
+
+  it.each(['CAPITAL ONE AUTOPAY PYMT', 'Payment Received'])(
+    'pairs the terse card-side line %j with a card-payment debit',
+    (description) => {
+      const txns = [
+        makeTx({ id: 'chk', type: 'debit', amount: 410.5, sourceFile: 'checking.csv', date: new Date('2024-04-02'), description: 'NORTHWIND CRCARDPMT' }),
+        makeTx({ id: 'card', type: 'credit', amount: 410.5, sourceFile: 'card.csv', date: new Date('2024-04-03'), description }),
+      ]
+      expect([...detectTransfers(txns)].sort()).toEqual(['card', 'chk'])
+    },
+  )
+
   it('does not read a debit-card purchase at a bank-named merchant as a card payment', () => {
     const txns = [
       makeTx({ id: 'cafe', type: 'debit', amount: 25, sourceFile: 'checking.csv', date: new Date('2024-04-02'), description: 'DEBIT CARD PURCHASE CAPITAL ONE CAFE' }),
