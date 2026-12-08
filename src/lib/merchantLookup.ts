@@ -726,6 +726,13 @@ const cardPaymentMade = (text: string, type: 'debit' | 'credit' | undefined): bo
 /** A card payment, on a bank line or, with a card token before its memo, a peer-app line ("VENMO CREDIT CARD PMT"). */
 const cardPayment = (label: RegExp): RegExp =>
   new RegExp(`^(?:(?!.*(?:${PEER_APP.source}))|(?=${PEER_CARD_PAYMENT.source}))${label.source}`, 'i')
+/**
+ * A biller's own descriptor with a generic card token ("CITY OF ANYTOWN CC PAYMENT", "ANYTOWN
+ * DENTAL CC PMT"): paid by card, not a card payment. It goes to Claude, which can name the bill.
+ */
+const BILLER_WORDS = /\b(?:CITY|COUNTY|TOWN|VILLAGE|STATE\s+OF|DMV|TAX(?:ES)?|TREASURER|COLLECTOR|FINANCE|PARKING|TOLL|COURTS?|SCHOOL|DISTRICT|ISD|UNIV\w*|COLLEGE|UTILIT\w*|WATER|SEWER|ELECTRIC|DENTAL|DENTIST|DOCTOR|MEDICAL|CLINIC|HOSPITAL|OFFICE|LEASING|HOA|PROPERTY|MGMT|PAYMENTUS|OFFICIAL\s+PAYMENTS)\b/i
+const genericCardPayment = (text: string, type: 'debit' | 'credit' | undefined): boolean =>
+  cardPaymentMade(text, type) && !BILLER_WORDS.test(text)
 /** Where a peer payment's keyword rules can send it, so its return goes there too. */
 const RETURN_LANDS_IN: ReadonlySet<Category> = new Set<Category>(['Housing', 'Childcare', 'Education'])
 /**
@@ -760,16 +767,18 @@ const TRANSFER: MerchantRule[] = [
   // "CREDIT" was dropped earlier for the same reason: ACH credits are often payroll or
   // freelance income (§1.4a #10).
   { name: 'ACH Transfer',         pattern: notPeerPayment(/ACH\s*TRANSFER/),                     category: 'Transfer', subcategory: 'Transfer' },
-  // An ACH debit that says transfer ("ACH DEBIT ALLY BANK TRANSFER", "ACH DEBIT A2A TRANSFER"),
-  // but not a fee, a balance transfer or a bill.
-  { name: 'ACH Debit Transfer',   pattern: notPeerPayment(/^(?=.*\bACH\s*(?:DEBIT|PMT|PAYMENT)\b)(?!.*\b(?:INS|INSURANCE|LOAN|LN|HELOC|MORTGAGE|MTG|BILL|UTIL\w*|TAX|FEES?|SUBSCRIPTION|RENT|529|COLLEGE|EDUCATION|TITLE|BALANCE|WIRE|TUITION)\b).*\b(?:TRANSFER|TFR|TRNSFR|A2A|ACC(?:OUN)?T\s+TO\s+ACC(?:OUN)?T)\b/), category: 'Transfer', subcategory: 'Transfer', generic: true, requiresDebit: true },
+  // An ACH debit that ends in transfer wording ("ACH DEBIT ALLY BANK TRANSFER", "ACH DEBIT A2A
+  // TRANSFER 0012", "... TFR TO SAVINGS"), but not a fee, a balance transfer or a bill, nor a payee
+  // with TRANSFER in its name ("... MONEY TRANSFER", "... TRANSFER AND STORAGE", "... AIRPORT
+  // TRANSFER"). Not "ACH PAYMENT", which names a payee more often than a move.
+  { name: 'ACH Debit Transfer',   pattern: notPeerPayment(/^(?=.*\bACH\s*(?:DEBIT|PMT)\b)(?!.*\b(?:INS|INSURANCE|LOAN|LN|HELOC|MORTGAGE|MTG|BILL|UTIL\w*|TAX|FEES?|SUBSCRIPTION|RENT|529|COLLEGE|EDUCATION|TITLE|BALANCE|WIRE|TUITION|MONEY\s+TRANSFER|WESTERN\s+UNION|MONEYGRAM|REMITLY|WORLDREMIT|XOOM|DOMAIN|AIRPORT|SHUTTLE)\b).*(?:\b(?:TRANSFER|TFR|TRNSFR|A2A)\b(?=\s*(?:$|[#*\dX]|TO\b|FROM\b|ID\b|REF\b))|\bACC(?:OUN)?T\s+TO\s+ACC(?:OUN)?T\b)/), category: 'Transfer', subcategory: 'Transfer', generic: true, requiresDebit: true },
   // An ACH debit to an account of the user's own, named as one: TO or FROM an account type ("ACH
   // DEBIT TO SAVINGS", "TO CHK 5678", "TO SHARE ACCT 0001"), an account type then ACCT ("...
   // SAVINGS ACCT XXXX1234", "BROKERAGE ACCOUNT"), an IRA, HSA or CD contribution, a high-yield or
   // money-market account, "EXT ACCT", a savings app. A bank's name with SAVINGS alone ("ACH DEBIT
   // MARCUS SAVINGS") reads the same as a thrift's, which a loan is paid to ("ACH PAYMENT PEOPLES
   // SAVINGS 0012345"), so it stays visible; so does a fee, rent or a 529 plan.
-  { name: 'ACH to Savings',       pattern: notPeerPayment(/^(?=.*\bACH\s*(?:DEBIT|PMT|PAYMENT)\b)(?!.*\b(?:INS|INSURANCE|LOAN|LN|HELOC|AUTO\s+(?:LOAN|PAY|PMT|PYMT|FIN\w*)|MORTGAGE|MTG|CARD|CRD|BILL|UTIL\w*|TAX|FEES?|SUBSCRIPTION|RENT|529|COLLEGE|EDUCATION)\b)(?:.*(?:\b(?:TO|FROM)\s+(?:MY\s+)?(?:EXT(?:ERNAL)?\s+)?(?:SAVINGS|SAV(?!-)|SVGS|CHECKING|CHK|SHARE(?=\s+(?:ACCT|ACCOUNT|SAVINGS|\d))|SHARES|MONEY\s*(?:MARKET|MKT)|MMKT)\b|\bACH\s*(?:DEBIT|PMT|PAYMENT)\s+(?:SAVINGS|SAV(?!-)|SVGS|CHECKING|CHK|SHARE(?=\s+(?:ACCT|ACCOUNT|SAVINGS|\d))|SHARES|MONEY\s*(?:MARKET|MKT)|MMKT)\s+(?:ACCT|ACCOUNT|#|X{2,}|\*|\d)|\b(?:SAVINGS|SAV(?!-)|SVGS|CHECKING|CHK|SHARES?|MONEY\s*(?:MARKET|MKT)|MMKT|BROKERAGE|INVESTMENT)\s+(?:ACCT|ACCOUNT)\b|\b(?:ROTH|TRAD(?:ITIONAL)?|SEP)\s+IRA\b|\bIRA\s+(?:ACCT|ACCOUNT|CONTRIB\w*|DEPOSIT)\b|\bHSA\s+CONTRIB\w*|\b(?:CD|CERTIFICATE)\s+(?:ACCT|ACCOUNT)\b|\bMMKT\b|\bHYSA\b|\bHIGH\s+YIELD\s+SAVINGS\b|\bEXT(?:ERNAL)?\s+(?:ACCT|ACCOUNT)\b|\bDIGIT\s+SAVINGS\b|\bQAPITAL\b|\bAUTOMATIC\s+SAVINGS\b)|\s*ACH\s*DEBIT\s+(?:SAVINGS|MONEY\s*(?:MARKET|MKT)|EXTERNAL(?:\s+WITHDRAWAL)?)\s*$)/), category: 'Transfer', subcategory: 'Transfer', generic: true, requiresDebit: true },
+  { name: 'ACH to Savings',       pattern: notPeerPayment(/^(?=.*\bACH\s*(?:DEBIT|PMT|PAYMENT)\b)(?!.*\b(?:INS|INSURANCE|LOAN|LN|HELOC|AUTO\s+(?:LOAN|PAY|PMT|PYMT|FIN\w*)|MORTGAGE|MTG|CARD|CRD|BILL|UTIL\w*|TAX|FEES?|SUBSCRIPTION|RENT|529|COLLEGE|EDUCATION)\b)(?:.*(?:\b(?:TO|FROM)\s+(?:MY\s+)?(?:EXT(?:ERNAL)?\s+)?(?:SAVINGS|SAV(?!-)|SVGS|CHECKING|CHK|SHARE(?=\s+(?:ACCT|ACCOUNT|SAVINGS|\d))|SHARES|MONEY\s*(?:MARKET|MKT)|MMKT)\b|\bACH\s*(?:DEBIT|PMT|PAYMENT)\s+(?:SAVINGS|SAV(?!-)|SVGS|CHECKING|CHK|SHARE(?=\s+(?:ACCT|ACCOUNT|SAVINGS|\d))|SHARES|MONEY\s*(?:MARKET|MKT)|MMKT)\s+(?:ACCT|ACCOUNT|#|X{2,}|\*|\d)|\b(?:SAVINGS|SAV(?!-)|SVGS|CHECKING|CHK|SHARES?|MONEY\s*(?:MARKET|MKT)|MMKT|BROKERAGE|INVESTMENT)\s+(?:ACCT|ACCOUNT)\b|\b(?:ROTH|TRAD(?:ITIONAL)?|SEP)\s+IRA\b|\bIRA\s+(?:ACCT|ACCOUNT|CONTRIB\w*|DEPOSIT)\b|\bHSA\s+CONTRIB\w*|\b(?:CD|CERTIFICATE)\s+(?:ACCT|ACCOUNT)\b|\bTO\s+CD(?:\s+\d+)?\s*$|\bMMKT\b|\bHYSA\b|\bHIGH\s+YIELD\s+SAVINGS\b|\bEXT(?:ERNAL)?\s+(?:ACCT|ACCOUNT)\b|\bDIGIT\s+SAVINGS\b|\bQAPITAL\b|\bAUTOMATIC\s+SAVINGS\b)|\s*ACH\s*DEBIT\s+(?:SAVINGS|MONEY\s*(?:MARKET|MKT)|EXTERNAL(?:\s+WITHDRAWAL)?)(?:\s+(?:RETURN(?:ED)?|REVERSAL|REVERSED|RTN|NSF))?\s*$)/), category: 'Transfer', subcategory: 'Transfer', generic: true, requiresDebit: true },
   // A credit card payment made from a bank account. transfers.ts pairs it with the card's own
   // statement when that file is loaded, and both sides become a Transfer. Unpaired, it's the
   // only record of that card's spending in the loaded files, so it counts as spending under
@@ -787,7 +796,7 @@ const TRANSFER: MerchantRule[] = [
   // A fee, subscription, insurance, loan or rent row is spending, and a donor-advised fund
   // gift ("FIDELITY CHARITABLE") is a donation.
   // Not a peer payment: a payee's surname can be a broker's ("VENMO TO ANNA FIDELITY XFER").
-  { name: 'Brokerage Contribution', pattern: notPeerPayment(/^(?!.*\b(?:FEE|FEES|SUBSCRIPTION|INS|INSURANCE|LIFE|TITLE|ANNUITY|MORTGAGE|MTG|LOAN|RENT|CHARITABLE|CHARITY|DONATION|DONOR|GIFT|GRANT|529|COLLEGE|EDUCATION|CARD|CRD)\b)(?:.*\b(?:WEALTHFRONT|BETTERMENT|M1\s*FINANCE|E\s*\*\s*TRADE|ETRADE|ROBINHOOD|FID\s*BKG|TD\s*AMERITRADE|INTERACTIVE\s*BROKERS|WEBULL|EDWARD\s*JONES|T\s*ROWE\s*PRICE|STASH\s*INVEST|SOFI\s*INVEST|ALLY\s*INVEST|TREASURY\s*DIRECT|TREASURYDIRECT)\b|.*\b(?:VANGUARD|FIDELITY|SCHWAB|MERRILL|ACORNS|TIAA|EMPOWER)\b.*\b(?:INVEST(?:MENTS?|ING|OR|ORS)?|BROKERAGE|BROKER|CONTRIB\w*|MONEYLINK|MONEYLINE|BUY|IRA|ROTH|401K|TRANSFER|XFER|TFR)\b)/), category: 'Transfer', subcategory: 'Transfer', generic: true, requiresDebit: true },
+  { name: 'Brokerage Contribution', pattern: notPeerPayment(/^(?!.*\b(?:FEE|FEES|SUBSCRIPTION|INS|INSURANCE|LIFE|TITLE|ANNUITY|MORTGAGE|MTG|LOAN|RENT|CHARITABLE|CHARITY|DONATION|DONOR|GIFT|GRANT|529|COLLEGE|EDUCATION|CARD|CRD)\b)(?:.*\b(?:WEALTHFRONT|BETTERMENT|M1\s*FINANCE|E\s*\*\s*TRADE|ETRADE|FID\s*BKG|TD\s*AMERITRADE|INTERACTIVE\s*BROKERS|WEBULL|EDWARD\s*JONES|T\s*ROWE\s*PRICE|STASH\s*INVEST|SOFI\s*INVEST|ALLY\s*INVEST|TREASURY\s*DIRECT|TREASURYDIRECT)\b|.*\b(?:VANGUARD|FIDELITY|SCHWAB|MERRILL|ACORNS|TIAA|EMPOWER)\b.*\b(?:INVEST(?:MENTS?|ING|OR|ORS)?|BROKERAGE|BROKER|CONTRIB\w*|MONEYLINK|MONEYLINE|BUY|IRA|ROTH|401K|TRANSFER|XFER|TFR)\b|.*\bEMPOWER\s+RETIREMENT\b|^\s*ACH\s*(?:DEBIT|PMT|PAYMENT)\s+(?:TO\s+)?BROKERAGE\s*$|(?!.*\b(?:GOLD|MEMBERSHIP)\b)(?:.*\bROBINHOOD\b(?=.*\b(?:FUNDS|SECURITIES|MARKETS|CRYPTO|FINANCIAL|ACH|DES|PMT|PAYMENT|AUTOPAY)\b)|.*\b(?:ACH|WITHDRAWAL)\b.*\bROBINHOOD\b))/), category: 'Transfer', subcategory: 'Transfer', generic: true, requiresDebit: true },
   // --- Generic keyword rule (PR-2 §2.A) ---
   { name: 'Account Transfer',     pattern: notPeerPayment(/\bTRANSFER\s*(?:TO|FROM)\s*(?:CHECKING|SAVINGS?|SAV|ACCT|ACCOUNT)\b/), category: 'Transfer', subcategory: 'Transfer', generic: true },
 ]
@@ -894,7 +903,7 @@ const EDUCATION: MerchantRule[] = [
 const OTHER: MerchantRule[] = [
   // A card payment worded only with a generic token ("CREDIT CARD PAYMENT"), when no biller's rule
   // above claimed the line (see 'Card Payment' in TRANSFER).
-  { name: 'Card Payment (generic)', pattern: cardPayment(CARD_PAYMENT_LABEL), when: cardPaymentMade, category: 'Other', subcategory: 'Card Payment', generic: true, requiresDebit: true, rawOnly: true },
+  { name: 'Card Payment (generic)', pattern: cardPayment(CARD_PAYMENT_LABEL), when: genericCardPayment, category: 'Other', subcategory: 'Card Payment', generic: true, requiresDebit: true, rawOnly: true },
   { name: 'Donation',              pattern: /\bDONATION\b|\bCHARITY\b|\bRED\s*CROSS\b/i,       when: notAPeerName, category: 'Other', subcategory: 'Donation', generic: true },
   { name: 'Property Tax',          pattern: /\bPROPERTY\s*TAX\b/i,                             category: 'Other', subcategory: 'Property Tax', generic: true },
   // A peer payment sent, returned, when no keyword rule above claimed it: filed with the payments

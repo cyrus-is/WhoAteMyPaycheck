@@ -11,7 +11,7 @@ describe('apiDescription', () => {
 
   it('keeps a payee BofA puts in an ID field, and what follows an ID', () => {
     expect(apiDescription('PAYPAL DES:INST XFER ID:UBER INDN:ALEX DOE CO ID:PAYPALSI77 WEB')).toBe('PAYPAL DES:INST XFER ID:UBER WEB')
-    expect(apiDescription('NORTHWIND MKTPLACE PMTS ID:AB12 NORTHWIND.COM/BILL WA')).toBe('NORTHWIND MKTPLACE PMTS NORTHWIND.COM/BILL WA')
+    expect(apiDescription('NORTHWIND MKTPLACE PMTS ID:AB1234 NORTHWIND.COM/BILL WA')).toBe('NORTHWIND MKTPLACE PMTS NORTHWIND.COM/BILL WA')
   })
 
   it('leaves an ordinary description alone', () => {
@@ -117,6 +117,24 @@ describe('apiDescription', () => {
       ['ACH DEBIT CONTOSO ENERGY ACCT …1234', /1234/],
       ['ACH DEBIT CONTOSO ENERGY ACCT XXXX#1234', /1234/],
     ])('strips the private part of %j', (description, leak) => {
+      expect(apiDescription(description)).not.toMatch(leak)
+    })
+    it.each([
+      ['PAYPAL DES:ECHECK ID:99 RANCH INDN:JANE DOE CO ID:PAYPALEC77 WEB', 'ID:99 RANCH'],
+      ['PAYPAL DES:INST XFER ID:TJMAXX INDN:JANE DOE CO ID:PAYPALSI77 WEB', 'ID:TJMAXX'],
+      ['PIER 1 800-245-4595 TX', 'PIER 1 TX'],
+      ['FOREVER 21 800-966-1355 CA', 'FOREVER 21 CA'],
+      ['CONTOSO ISD 2024-01-31 LUNCH', '2024-01-31'],
+    ])('keeps the merchant part of %j', (description, kept) => {
+      expect(apiDescription(description)).toContain(kept)
+    })
+    it.each([
+      ['NORTHWIND LOAN 12-34-5678', /\d/],
+      ['SORT CODE 20-00-00 ACC 12345678', /20-00/],
+      ['PURCHASE VISA 1234 STARBUCKS', /1234/],
+      ['DEBIT MASTERCARD 1234 CONTOSO', /1234/],
+      ['CONTOSO AMEX *12345', /12345/],
+    ])('strips the number in %j', (description, leak) => {
       expect(apiDescription(description)).not.toMatch(leak)
     })
     it('keeps a payee in BofA ID field, and years and pay periods', () => {

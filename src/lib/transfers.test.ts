@@ -1059,11 +1059,85 @@ describe('detectTransfers — peer payments', () => {
       expect(detectTransfers(pair(out, back))).toEqual(new Set(['out', 'back']))
     })
     it('does not net across files, amounts, people or more than 30 days', () => {
-      expect(detectTransfers(pair('ZELLE PAYMENT', 'ZELLE PAYMENT')).has('out')).toBe(true)
-      expect(detectTransfers(pair('ZELLE PAYMENT', 'ZELLE PAYMENT', { sourceFile: 'sav.csv' })).has('out')).toBe(false)
+      const ach = 'VENMO PAYMENT 1023456789 WEB ID: 3264681992'
+      expect(detectTransfers(pair(ach, ach)).has('out')).toBe(true)
+      expect(detectTransfers(pair(ach, ach, { sourceFile: 'sav.csv' })).has('out')).toBe(false)
+      // A line that names nobody could be anyone's payment.
+      expect(detectTransfers(pair('ZELLE PAYMENT', 'ZELLE PAYMENT')).has('out')).toBe(false)
       expect(detectTransfers(pair('ZELLE TO JANE DOE', 'ZELLE TO JANE DOE', { amount: 126 })).has('out')).toBe(false)
       expect(detectTransfers(pair('ZELLE TO JANE DOE', 'ZELLE FROM JOHN ROE')).has('out')).toBe(false)
       expect(detectTransfers(pair('ZELLE TO JANE DOE', 'ZELLE TO JANE DOE', { date: new Date('2024-04-15') })).has('out')).toBe(false)
+    })
+  })
+
+  describe('assessment, second pass: netting', () => {
+    const row = (id: string, type: 'debit' | 'credit', day: number, description: string, extra: Partial<Transaction> = {}) =>
+      makeTx({ id, type, amount: 100, description, sourceFile: 'chk.csv', date: new Date(2024, 2, day), ...extra })
+    it('nets a worded return with the payment it undoes, not a receipt in between', () => {
+      const txns = [
+        row('in', 'credit', 1, 'ZELLE FROM JANE DOE'),
+        row('out', 'debit', 3, 'ZELLE TO JANE DOE'),
+        row('back', 'credit', 4, 'ZELLE PAYMENT TO JANE DOE RETURNED'),
+      ]
+      const flagged = detectTransfers(txns)
+      expect(flagged.has('out')).toBe(true)
+      expect(flagged.has('back')).toBe(true)
+    })
+    it('nets a return naming part of the payee, and a nameless ACH reversal sharing its company ID', () => {
+      expect(detectTransfers([row('o', 'debit', 1, 'ZELLE TO NORTHWIND MORTGAGE LLC'), row('r', 'credit', 5, 'ZELLE RETURNED TO NORTHWIND LLC')])).toEqual(new Set(['o', 'r']))
+      expect(detectTransfers([row('o', 'debit', 1, 'VENMO PAYMENT 1023456789 WEB ID: 3264681992'), row('r', 'credit', 5, 'VENMO PAYMENT 1023456790 WEB ID: 3264681992')])).toEqual(new Set(['o', 'r']))
+    })
+    it('nets a bill or card payment reversed with its own text', () => {
+      for (const d of ['MR COOPER ACH DEBIT', 'AMEX EPAYMENT ACH PMT W1234', 'TARGET CARD PMT', 'CHASE CREDIT CRD AUTOPAY PPD ID: 4760039224']) {
+        expect(detectTransfers([row('o', 'debit', 1, d), row('r', 'credit', 6, d)]), d).toEqual(new Set(['o', 'r']))
+      }
+    })
+    it('does not net different people, one-word names, or a nameless line with no shared reference', () => {
+      expect(detectTransfers([row('o', 'debit', 1, 'ZELLE TO MARY ANN'), row('r', 'credit', 5, 'ZELLE FROM MARY ANN LEE')]).has('o')).toBe(false)
+      expect(detectTransfers([row('o', 'debit', 1, 'ZELLE TO JESSICA'), row('r', 'credit', 5, 'ZELLE FROM JESSICA')]).has('o')).toBe(false)
+      expect(detectTransfers([row('o', 'debit', 1, 'ZELLE PAYMENT CONF 1234'), row('r', 'credit', 5, 'ZELLE PAYMENT CONF 9876')]).has('o')).toBe(false)
+    })
+    it('reads failure wording and a bare RETURN after an entry code on a line that names nobody', () => {
+      for (const d of ['VENMO CASHOUT FAILED', 'VENMO PAYMENT 1023456789 WEB ID: 3264681992 FAILED', 'ZELLE PAYMENT EXPIRED', 'VENMO DES:PAYMENT ID:1023456789 INDN:ALEX DOE CO ID:3264681992 WEB RETURN']) {
+        expect(detectTransfers([makeTx({ id: 'x', type: 'credit', amount: 5, description: d })]).has('x'), d).toBe(false)
+      }
+    })
+    it('reads the side a name follows, not the first TO', () => {
+      expect(detectTransfers([makeTx({ id: 'x', type: 'debit', amount: 5, description: 'ZELLE RECEIVE TO CHK 1234 FROM JANE DOE REVERSAL' })]).has('x')).toBe(true)
+    })
+    it('nets a row quickly however many same-amount payments one file has', () => {
+      const many = Array.from({ length: 5000 }, (_, i) =>
+        makeTx({ id: `m${i}`, type: i % 2 ? 'credit' : 'debit', amount: 20, sourceFile: 'one.csv', date: new Date('2024-01-05'), description: `ZELLE ${i % 2 ? 'FROM' : 'TO'} PERSON${String.fromCharCode(65 + (i % 26))}${String.fromCharCode(65 + Math.floor(i / 26) % 26)} DOE${String.fromCharCode(65 + Math.floor(i / 676) % 26)}` }),
+      )
+      const start = performance.now()
+      detectTransfers(many)
+      expect(performance.now() - start).toBeLessThan(2000)
+    })
+  })
+
+  describe('assessment, second pass: pairing and top-ups', () => {
+    const across = (out: string, into: string) => [
+      makeTx({ id: 'out', type: 'debit', amount: 250, description: out, sourceFile: 'chk.csv', date: new Date('2024-01-15') }),
+      makeTx({ id: 'in', type: 'credit', amount: 250, description: into, sourceFile: 'sav.csv', date: new Date('2024-01-16') }),
+    ]
+    it.each([
+      ['ZELLE PAYMENT 24010512345 ALEX DOE', 'ZELLE FROM ALEX DOE'],
+      ['ZELLE SEND ALEX DOE', 'INSTANT PAYMENT FROM ALEX DOE'],
+      ['AMEX EPAYMENT ACH PMT W1234 RETURN', 'PAYMENT REVERSAL'],
+    ])('pairs %j with %j', (out, into) => {
+      // The bounce pair runs the other way: the card's reversal is the debit.
+      const [d, c] = /RETURN/.test(out) ? [into, out] : [out, into]
+      expect(detectTransfers(across(d, c))).toEqual(new Set(['out', 'in']))
+    })
+    it('does not pair one-word names or a deposit without FROM', () => {
+      expect(detectTransfers(across('ZELLE TO JESSICA', 'ZELLE FROM JESSICA')).has('out')).toBe(false)
+      expect(detectTransfers(across('Zelle payment to JANE DOE JPM99B1C2D3E4', 'DEPOSIT JANE DOE')).has('out')).toBe(false)
+    })
+    it.each(['VENMO BANK TRANSFER', 'CASH APP*TRANSFER'])('treats %j as a move into the app', (description) => {
+      expect(detectTransfers([makeTx({ id: 't', type: 'debit', amount: 40, description })]).has('t')).toBe(true)
+    })
+    it.each(['ZELLE PAYMENT NORTHWIND INVESTMENTS LLC', 'VENMO *ACME INVESTMENTS NY', 'CASH APP*JANE DOE*SAVINGS'])('counts %j as a payment, not a move into the app', (description) => {
+      expect(detectTransfers([makeTx({ id: 't', type: 'debit', amount: 40, description })]).has('t')).toBe(false)
     })
   })
 
@@ -1087,6 +1161,16 @@ describe('detectTransfers — peer payments', () => {
       ['ACH DEBIT US BANK CARD PMT', 'WEB AUTOMTC PAYMENT'],
     ])('pairs %j with %j', (out, into) => {
       expect(detectTransfers(across(out, into))).toEqual(new Set(['out', 'in']))
+    })
+    it.each(['AUTOPAY AUTO-PMT', 'ELECTRONIC PMT-WEB', 'PAYMENT RECEIVED - ONLINE', 'AUTO PAYMENT', 'PAYMENT FROM SHARE 0001', 'Online payment from CHK 1234', 'ONLINE TRANSFER FROM CHECKING XXXXXX1234'])(
+      "pairs an ACH-worded card payment with the card's %j",
+      (into) => {
+        expect(detectTransfers(across('AMERICAN EXPRESS ACH PMT A1234', into))).toEqual(new Set(['out', 'in']))
+      },
+    )
+    it('pairs a credit union named like a processor', () => {
+      expect(detectTransfers(across('HEARTLAND CU CREDIT CARD PMT', 'PAYMENT THANK YOU'))).toEqual(new Set(['out', 'in']))
+      expect(detectTransfers(across('SQUARE ONE CU CREDIT CARD PMT', 'PAYMENT THANK YOU'))).toEqual(new Set(['out', 'in']))
     })
     it('does not pair different people', () => {
       expect(detectTransfers(across('ZELLE TO JANE DOE', 'ZELLE FROM JOHN DOE')).has('out')).toBe(false)

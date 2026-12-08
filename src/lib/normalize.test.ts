@@ -184,6 +184,12 @@ describe('normalizeVendorName — peer payments', () => {
     expect(normalizeVendorName('Online Transfer to ALEX DOE via Zelle')).toBe(normalizeVendorName('ZELLE TO ALEX DOE'))
     expect(normalizeVendorName('ZELLE TO 张伟')).not.toBe(normalizeVendorName('ZELLE TO 李娜'))
   })
+  it('labels a payee written in a script with marks, and drops posting words', () => {
+    expect(normalizeVendorName('ZELLE TO राहुल शर्मा')).toBe('Zelle राहुल शर्मा')
+    expect(normalizeVendorName('ZELLE DEBIT 2401051234 JANE DOE')).toBe(normalizeVendorName('ZELLE TO JANE DOE'))
+    expect(normalizeVendorName('VENMO *JANE SITTER Visa Direct')).toBe(normalizeVendorName('VENMO TO JANE SITTER'))
+    expect(normalizeVendorName('ZELLE PAYMENT RETURNED: JANE DOE')).toBe(normalizeVendorName('ZELLE TO JANE DOE'))
+  })
   it("does not take an ACH line's holder name for the payee", () => {
     expect(normalizeVendorName('VENMO PAYMENT 230105 1023456789 ALEX DOE')).toBe(normalizeVendorName('VENMO PAYMENT'))
   })

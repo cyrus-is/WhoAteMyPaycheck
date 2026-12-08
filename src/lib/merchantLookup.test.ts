@@ -784,6 +784,24 @@ describe('classifyByMerchant — bills, card payments and peer payments', () => 
         expect(cat(d), d).not.toBe('Transfer')
       }
     })
+    it("labels BofA's DES: card payments, store cards' card-services wording, and credit unions named like a processor", () => {
+      for (const d of ['CITI CARD ONLINE DES:PAYMENT ID:XXXXX INDN:JANE DOE CO ID:CITICTP WEB', 'DISCOVER DES:E-PAYMENT ID:XXXXX', 'AMERICAN EXPRESS DES:AUTOPAY ID:A1234 PPD', 'TARGET CARD SRVC PAYMENT', 'NORDSTROM CARD SERVICES PAYMENT', 'SHELL CREDIT CARD PMT', 'NFCU CC PMT']) {
+        expect(sub(d), d).toBe('Card Payment')
+      }
+    })
+    it("leaves a biller's own card wording to Claude when no rule names the bill", () => {
+      for (const d of ['CITY OF ANYTOWN CC PAYMENT', 'DMV CREDIT CARD PAYMENT', 'ANYTOWN DENTAL CC PMT', 'PROPERTY MGMT CC PAYMENT', 'TOLL BY PLATE CC PMT']) {
+        expect(classifyByMerchant(d, 'debit'), d).toBeNull()
+      }
+    })
+    it('reads an ACH debit that ends in transfer wording as a move, and a payee named with TRANSFER as spending', () => {
+      for (const d of ['ACH DEBIT A2A TRANSFER 0012', 'ACH DEBIT NORTHWIND BANK TFR TO SAVINGS', 'ACH DEBIT TO CD', 'ACH DEBIT EMPOWER RETIREMENT', 'ACH PMT BROKERAGE', 'ROBINHOOD DES:FUNDS ID:XXXXX1234']) {
+        expect(cat(d), d).toBe('Transfer')
+      }
+      for (const d of ['ACH PAYMENT WESTERN UNION MONEY TRANSFER', 'ACH DEBIT REMITLY TRANSFER', 'ACH DEBIT NORTHWIND TRANSFER AND STORAGE', 'ACH DEBIT GODADDY DOMAIN TRANSFER', 'ACH DEBIT CONTOSO AIRPORT TRANSFER', 'ACH DEBIT TO CD BABY', 'ROBINHOOD PIZZA', 'ROBINHOOD GOLD MEMBERSHIP', 'EMPOWER FIELD AT MILE HIGH']) {
+        expect(cat(d), d).not.toBe('Transfer')
+      }
+    })
     it('keeps gig payouts as pay, and mortgage life insurance out of Housing', () => {
       expect(sub('ACH CREDIT ROVER CASHOUT', 'credit')).toBe('Payroll')
       expect(cat('MORTGAGE PROTECTION LIFE INS')).not.toBe('Housing')

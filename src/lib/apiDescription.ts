@@ -11,9 +11,15 @@ const HOLDER_NAME = new RegExp(String.raw`\b(?:INDN|IND\s*NAME|IND\s*ID)\s*:.*?(
 const ID_FIELD = /\b(?:(?:CO|ORIG)\s*ID|TRACE\s*#?|EED|TRN)\s*:\s*\S*/gi
 /** BofA's bare "ID:" field, one token: an account number, or the payee ("ID:UBER", "ID:7ELEVEN"). */
 const BARE_ID = /\bID\s*:\s*(\S*)/gi
-/** A field value that is a number, not a name: masked, or no more letters than digits ("XXXXX1234", "A1234", "AB12"). */
-const isNumberLike = (value: string): boolean =>
-  /[X*]{2,}/i.test(value) || (value.match(/\d/g)?.length ?? 0) >= (value.match(/[A-Za-z]/g)?.length ?? 0)
+/**
+ * A field value that is a number, not a name: masked ("XXXXX1234", "XXXX"), or four or more
+ * digits and no more letters than digits ("A1234"). Not a payee with a short number or an X in its
+ * name ("99 RANCH", "3M", "7ELEVEN", "TJMAXX").
+ */
+const isNumberLike = (value: string): boolean => {
+  const digits = value.match(/\d/g)?.length ?? 0
+  return /[X*]{2,}\d|^[X*]+$/i.test(value) || (digits >= 4 && digits >= (value.match(/[A-Za-z]/g)?.length ?? 0))
+}
 /**
  * A masked account number anywhere, four or more digits after the mask ("XXXX1234", "XXXX-1234",
  * "x1234", "...1234", "…1234", "XXXX#1234", "*****5678", "XXXX 1234", "**** 1234"). Not a number
@@ -36,10 +42,22 @@ const ACCOUNT_NUMBER = /\b((?:CARD|CRD|ACCT|ACCOUNT)\s+ENDING(?:\s+IN)?|ACCT|ACC
  * (store numbers, "7-ELEVEN 32145", a "DESC DATE:240102").
  */
 const LONG_NUMBER = /\b\d[\d-]{5,}\d\b/g
-/** A year range or a date in a long number's shape ("2024-25", "2024-2025", "2024-01", "06-10-2024"), which stays. */
-const DATE_LIKE = /^(?:(?:19|20)\d{2}-(?:\d{2}|(?:19|20)\d{2})(?:-\d{2})?|\d{1,2}-\d{1,2}-(?:\d{2}|\d{4}))$/
+/**
+ * A year range or a date in a long number's shape ("2024-25", "2024-2025", "2024-01-31",
+ * "06-10-2024"), which stays; not an account or sort code ("12-34-5678", "20-00-00").
+ */
+const isDateLike = (run: string): boolean => {
+  if (/^(?:19|20)\d{2}-(?:\d{2}|(?:19|20)\d{2})$/.test(run)) return true
+  const iso = /^(?:19|20)\d{2}-(\d{2})-(\d{2})$/.exec(run)
+  if (iso) return realDate(Number(iso[1]), Number(iso[2]))
+  const us = /^(\d{1,2})-(\d{1,2})-(?:\d{2}|\d{4})$/.exec(run)
+  return us !== null && (realDate(Number(us[1]), Number(us[2])) || realDate(Number(us[2]), Number(us[1])))
+}
+const realDate = (month: number, day: number): boolean => month >= 1 && month <= 12 && day >= 1 && day <= 31
 /** A US phone number ("415.555.1234", "+1 415 555 1234", "(415) 555-1234"). */
-const PHONE_NUMBER = /(?:\+?1[\s.-]?)?(?:\(\d{3}\)\s?|\b\d{3}[\s.-])\d{3}[\s.-]\d{4}\b/g
+const PHONE_NUMBER = /(?:\+1[\s.-]?|\b1[.-])?(?:\(\d{3}\)\s?|\b\d{3}[\s.-])\d{3}[\s.-]\d{4}\b/g
+/** A card's last digits after a network's name ("VISA 1234", "DEBIT MASTERCARD 1234", "AMEX *12345"); the name stays. */
+const NETWORK_NUMBER = /\b(?:(VISA|MASTERCARD|DEBIT\s*CARD)\s?[#*]?\s?|(MC|AMEX|DISCOVER|CC)\s?[#*]\s?)\d{4,5}\b/gi
 /** A card or account number in groups of four ("4532 0000 1111 2222"). */
 const GROUPED_NUMBER = /\b\d{4}(?: \d{4}){2,3}\b/g
 
@@ -62,7 +80,8 @@ export function apiDescription(description: string): string {
     .replace(ACCOUNT_NUMBER, '$1')
     .replace(GROUPED_NUMBER, '')
     .replace(PHONE_NUMBER, '')
-    .replace(LONG_NUMBER, (run) => (DATE_LIKE.test(run) ? run : ''))
+    .replace(NETWORK_NUMBER, (_match, network?: string, short?: string) => network ?? short ?? '')
+    .replace(LONG_NUMBER, (run) => (isDateLike(run) ? run : ''))
     .replace(/\s+/g, ' ')
     .trim()
   // A line that was nothing but a holder field or a number still says so, not a blank.
