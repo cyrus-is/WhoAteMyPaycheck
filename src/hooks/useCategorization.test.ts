@@ -240,4 +240,89 @@ describe('useCategorization — offline-first classification', () => {
       vi.doUnmock('../lib/categorize')
     }
   })
+
+  it('after a mode change, a transfer released mid-run waits for a run in the new mode', async () => {
+    let calls = 0
+    let finish: () => void = () => {}
+    vi.doMock('../lib/categorize', () => ({
+      categorizeTransactions: vi.fn(async (transactions: { id: string }[]) => {
+        calls += 1
+        if (calls === 2) await new Promise<void>((resolve) => { finish = resolve })
+        return transactions.map((tx) => ({ id: tx.id, category: 'Shopping', subcategory: 'Online shopping' }))
+      }),
+    }))
+    try {
+      const { result } = renderHook(() => useCategorization('sk-ant-test-key'))
+      const row = () => result.current.allTransactions.find((tx) => tx.description === 'NORTHWIND TRNSFR')
+
+      await act(async () => {
+        await result.current.handleFiles([
+          debitCreditFile('checking.csv', ['01/10/2024,NORTHWIND TRNSFR,500.00,', '01/12/2024,SOUTHWIND GADGETS,30.00,']),
+        ])
+      })
+      await act(async () => {
+        await result.current.handleCategorize()
+      })
+      await act(async () => {
+        await result.current.handleFiles([debitCreditFile('savings.csv', ['01/11/2024,DEPOSIT,,500.00'])])
+      })
+      expect(row()?.category).toBe('Transfer')
+
+      act(() => result.current.setCategorizationMode('detailed'))
+      let run: Promise<void> = Promise.resolve()
+      act(() => {
+        run = result.current.handleCategorize()
+      })
+      await vi.waitFor(() => expect(calls).toBe(2))
+      const savings = result.current.files.find((f) => f.name === 'savings.csv')!
+      act(() => result.current.handleRemove(savings.id))
+      await act(async () => {
+        finish()
+        await run
+      })
+
+      expect(row()).toMatchObject({ category: 'Other', subcategory: '' })
+    } finally {
+      vi.doUnmock('../lib/categorize')
+    }
+  })
+
+  it('a row paired mid-run keeps the answer the run brought back, for when it is released', async () => {
+    let finish: () => void = () => {}
+    vi.doMock('../lib/categorize', () => ({
+      categorizeTransactions: vi.fn(async (transactions: { id: string }[]) => {
+        await new Promise<void>((resolve) => { finish = resolve })
+        return transactions.map((tx) => ({ id: tx.id, category: 'Shopping', subcategory: 'Online shopping' }))
+      }),
+    }))
+    try {
+      const { result } = renderHook(() => useCategorization('sk-ant-test-key'))
+      const row = () => result.current.allTransactions.find((tx) => tx.description === 'NORTHWIND TRNSFR')
+
+      await act(async () => {
+        await result.current.handleFiles([debitCreditFile('checking.csv', ['01/10/2024,NORTHWIND TRNSFR,500.00,'])])
+      })
+      let run: Promise<void> = Promise.resolve()
+      act(() => {
+        run = result.current.handleCategorize()
+      })
+      const { categorizeTransactions } = await import('../lib/categorize')
+      await vi.waitFor(() => expect(categorizeTransactions).toHaveBeenCalled())
+      await act(async () => {
+        await result.current.handleFiles([debitCreditFile('savings.csv', ['01/11/2024,DEPOSIT,,500.00'])])
+      })
+      expect(row()?.category).toBe('Transfer')
+      await act(async () => {
+        finish()
+        await run
+      })
+      expect(row()?.category).toBe('Transfer')
+
+      const savings = result.current.files.find((f) => f.name === 'savings.csv')!
+      act(() => result.current.handleRemove(savings.id))
+      expect(row()).toMatchObject({ category: 'Shopping', subcategory: 'Online shopping' })
+    } finally {
+      vi.doUnmock('../lib/categorize')
+    }
+  })
 })

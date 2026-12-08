@@ -3,9 +3,7 @@ import { classifyOffline } from './classifyOffline'
 import { defaultCategory } from './classification'
 import type { LoadedFile, Transaction } from './types'
 
-type Row = Pick<Transaction, 'id' | 'description' | 'amount' | 'type' | 'date'>
-
-function loadedFile(name: string, rows: Row[]): LoadedFile {
+function loadedFile(name: string, rows: Pick<Transaction, 'id' | 'description' | 'amount' | 'type' | 'date'>[]): LoadedFile {
   return {
     id: `file-${name}`,
     name,

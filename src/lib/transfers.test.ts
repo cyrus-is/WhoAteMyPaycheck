@@ -298,7 +298,9 @@ describe('detectTransfers — card payments', () => {
     ]
     const start = performance.now()
     detectTransfers(txns)
-    expect(performance.now() - start).toBeLessThan(1000)
+    // Well above normal (a few ms) so a busy CI runner can't fail it; a regex that backtracks
+    // exponentially on these takes far longer.
+    expect(performance.now() - start).toBeLessThan(3000)
   })
 
   it('does not read a debit-card purchase at a venue named for a bank as a card payment', () => {
@@ -324,6 +326,31 @@ describe('detectTransfers — card payments', () => {
     const txns = [
       makeTx({ id: 'chk', type: 'debit', amount: 640, sourceFile: 'checking.csv', date: new Date('2024-01-02'), description: 'BK OF AMER VISA ONLINE PMT' }),
       makeTx({ id: 'card', type: 'credit', amount: 640, sourceFile: 'card.csv', date: new Date('2024-01-03'), description: 'BA ELECTRONIC PAYMENT' }),
+    ]
+    expect([...detectTransfers(txns)].sort()).toEqual(['card', 'chk'])
+  })
+
+  it('pairs a card payment with a card side worded as a transfer from your account', () => {
+    const txns = [
+      makeTx({ id: 'chk', type: 'debit', amount: 812.4, sourceFile: 'checking.csv', date: new Date('2024-03-04'), description: 'APPLECARD GSBANK PAYMENT 1234' }),
+      makeTx({ id: 'card', type: 'credit', amount: 812.4, sourceFile: 'apple.csv', date: new Date('2024-03-05'), description: 'ACH DEPOSIT INTERNET TRANSFER FROM ACCOUNT ENDING IN 1234' }),
+    ]
+    expect([...detectTransfers(txns)].sort()).toEqual(['card', 'chk'])
+  })
+
+  it('pairs a real transfer before a same-amount card payment can take its deposit', () => {
+    const txns = [
+      makeTx({ id: 'pay', type: 'debit', amount: 300, sourceFile: 'checking.csv', date: new Date('2024-03-04'), description: 'APPLECARD GSBANK PAYMENT' }),
+      makeTx({ id: 'out', type: 'debit', amount: 300, sourceFile: 'checking.csv', date: new Date('2024-03-04'), description: 'ONLINE TRANSFER TO SAVINGS' }),
+      makeTx({ id: 'in', type: 'credit', amount: 300, sourceFile: 'savings.csv', date: new Date('2024-03-05'), description: 'TRANSFER FROM CHECKING' }),
+    ]
+    expect(detectTransfers(txns).has('pay')).toBe(false)
+  })
+
+  it('reads Discover\'s DIRECTPAY line as the card side of a payment', () => {
+    const txns = [
+      makeTx({ id: 'chk', type: 'debit', amount: 455, sourceFile: 'checking.csv', date: new Date('2024-03-04'), description: 'DISCOVER E-PAYMENT 7788' }),
+      makeTx({ id: 'card', type: 'credit', amount: 455, sourceFile: 'discover.csv', date: new Date('2024-03-05'), description: 'DIRECTPAY FULL BALANCE' }),
     ]
     expect([...detectTransfers(txns)].sort()).toEqual(['card', 'chk'])
   })

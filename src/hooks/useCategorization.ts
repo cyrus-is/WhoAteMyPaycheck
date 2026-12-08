@@ -166,6 +166,7 @@ export function useCategorization(apiKey: string): CategorizationState {
       (tx) => tx.category !== 'Transfer' && (modeChangedRun || tx.subcategory === ''),
     )
     if (uncategorized.length === 0) return
+    const heldAtStart = new Set(allTransactions.filter((tx) => tx.category === 'Transfer').map((tx) => tx.id))
 
     setAppState('categorizing')
     setProgress({ done: 0, total: uncategorized.length })
@@ -189,14 +190,20 @@ export function useCategorization(apiKey: string): CategorizationState {
           ...file,
           transactions: file.transactions.map((tx) => {
             const result = resultMap.get(tx.id)
-            // A held Transfer isn't re-sent. After a mode change, drop the old-mode answer it
-            // would get back on release, so a released row is categorized again in this mode.
+            const notAnswered = { category: defaultCategory(tx.type), subcategory: '', source: undefined }
             if (tx.category === 'Transfer') {
+              // Paired while the run was in flight: keep this run's answer for its release.
+              if (result) return { ...tx, beforeTransfer: { category: result.category, subcategory: result.subcategory, source: undefined } }
+              // A held Transfer isn't re-sent. After a mode change, drop the old-mode answer it
+              // would get back on release, so a released row is categorized again in this mode.
               if (!modeChangedRun || !tx.beforeTransfer) return tx
-              return { ...tx, beforeTransfer: { category: defaultCategory(tx.type), subcategory: '', source: undefined } }
+              return { ...tx, beforeTransfer: notAnswered }
             }
-            if (!result) return tx
-            return { ...tx, category: result.category, subcategory: result.subcategory, source: undefined }
+            if (result) return { ...tx, category: result.category, subcategory: result.subcategory, source: undefined }
+            // Held when the run started and released while it was in flight: what it got back
+            // is from the old mode, so it waits for a run in this one.
+            if (modeChangedRun && heldAtStart.has(tx.id)) return { ...tx, ...notAnswered }
+            return tx
           }),
         })),
       )

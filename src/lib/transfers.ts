@@ -128,14 +128,14 @@ const CARD_PAYMENT_SENT = new RegExp(
 )
 /**
  * Terser card-side wording ("MOBILE PYMT", "CAPITAL ONE AUTOPAY PYMT", "BA ELECTRONIC PAYMENT",
- * "Payment Received"): the whole line, with at most an issuer's name before it and reference
+ * "Payment Received", Discover's "DIRECTPAY FULL BALANCE"): the whole line, with at most an issuer's name before it and reference
  * numbers after. A bank account can show the same words on real income ("ONLINE PAYMENT
  * NORTHWIND CLIENT"), so these count only when paired with a debit worded like a card payment,
  * never on their own in Phase 1.
  */
 const CARD_SIDE_HEAD = new RegExp(
   `^(?!.*\\b(?:from|refund|reversal|returned)\\b)\\W*(?:(?:${BANK_ISSUER}|${CARD_ISSUER}|ba|bank|card)\\s+)*` +
-    `(?:(?:mobile|online|web|internet|electronic|automatic|autopay|auto\\s*pay)\\s+(?:pymt|pmt|payment)|payment\\s+received)\\b`,
+    `(?:(?:mobile|online|web|internet|electronic|automatic|autopay|auto\\s*pay)\\s+(?:pymt|pmt|payment)|payment\\s+received|directpay(?:\\s+full\\s+balance)?)\\b`,
   'i',
 )
 /** Words a bank puts before a reference number. */
@@ -196,7 +196,10 @@ const isCardThankYouLine = (tx: Transaction): boolean =>
  *      peer payment to and from the same person on the same service;
  *  3 — a card-side payment line, or terser card-side wording naming the same bank, with a
  *      bank's payment that could also be a loan ("CAPITAL ONE ONLINE PMT"). Below the real
- *      card payments, so a car loan only pairs with a card line nothing better claimed;
+ *      card payments, so a car loan only pairs with a card line nothing better claimed; or a
+ *      card payment debit with a credit worded as a transfer from the user's own account (Apple
+ *      Card writes "INTERNET TRANSFER FROM ACCOUNT ENDING IN 1234"). Below a transfer worded on
+ *      both sides, so a real transfer between the user's accounts pairs first;
  *  2 — a transfer word on one side and a plain deposit or withdrawal on the other;
  * Never: a peer payment with anything else; a card-side payment line with a bill or a bare
  * transfer (the line is a transfer on its own, so pairing would only hide the debit); ACH
@@ -218,6 +221,7 @@ function pairStrength(debit: Transaction, credit: Transaction): number {
   const outTransfer = ownTransfer(out)
   const intoTransfer = ownTransfer(into)
   if (outTransfer && intoTransfer) return 4
+  if (intoTransfer && CARD_PAYMENT_SENT.test(out)) return 3
   if ((outTransfer && PLAIN_DEPOSIT.test(into)) || (intoTransfer && PLAIN_WITHDRAWAL.test(out))) return 2
   return 0
 }
