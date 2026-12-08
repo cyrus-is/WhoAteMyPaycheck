@@ -145,7 +145,7 @@ const PAY = String.raw`\b(?:autopay|auto\s*pay|pmt|pymt|payment|e-?payment|epay)
  * "BK OF AMER VISA ONLINE PMT"). Not a bare "EPAY", which utilities use too, nor "CARD PAYMENT", which UK banks
  * write on every debit-card purchase; and never a loan, lease or insurance payment.
  */
-const CARD_PAYMENT_SENT = new RegExp(
+export const CARD_PAYMENT_SENT = new RegExp(
   `^${NOT_A_CARD}(?:.*(?:${CARD_TOKEN}|${CARD_ISSUER}.*${PAY}|${PAY}.*${CARD_ISSUER})|(?=.*${PAY}).*(?:${BANK_ISSUER}.*${CARD_WORD}|${CARD_WORD}.*${BANK_ISSUER}))`,
   'i',
 )
@@ -304,8 +304,12 @@ export function detectTransfers(transactions: Transaction[]): Set<string> {
   const transferIds = new Set<string>()
 
   for (const tx of transactions) {
-    const p2pReceived = tx.type === 'credit' && P2P_WORD.test(tx.description)
-    if (p2pReceived || isCardLine(tx) || TRANSFER_PATTERNS.some((p) => p.test(tx.description))) {
+    // A peer payment sent is spending however it's worded ("ZELLE TRANSFER TO ..."): only a
+    // pair in Phase 2 makes it a transfer. One received is a transfer.
+    const flagged = P2P_WORD.test(tx.description)
+      ? tx.type === 'credit'
+      : isCardLine(tx) || TRANSFER_PATTERNS.some((p) => p.test(tx.description))
+    if (flagged) {
       transferIds.add(tx.id)
     }
   }

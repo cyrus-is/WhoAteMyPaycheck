@@ -784,4 +784,12 @@ describe('detectTransfers — peer payments', () => {
     expect(ids.has('in')).toBe(true)
     expect(ids.has('out')).toBe(false)
   })
+
+  it('treats a peer payment sent as spending even when worded as a transfer', () => {
+    const txns = [
+      makeTx({ id: 'zelle', type: 'debit', description: 'ZELLE TRANSFER TO JANE SITTER' }),
+      makeTx({ id: 'venmo', type: 'debit', description: 'VENMO XFER 1024' }),
+    ]
+    expect(detectTransfers(txns).size).toBe(0)
+  })
 })

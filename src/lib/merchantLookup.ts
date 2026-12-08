@@ -697,10 +697,11 @@ const TRANSFER: MerchantRule[] = [
   // account, so it stays a Transfer. Money out usually pays a person (a sitter, a cleaner),
   // which is spending: see 'Peer Payment' in OTHER, last, so a rent or mortgage paid by Zelle
   // still reaches its Housing rule. A payment to the user's own account elsewhere is caught
-  // by transfers.ts's cross-file pairing when both accounts are loaded.
-  { name: 'Venmo',                pattern: /\bVENMO\b/i,                                    category: 'Transfer', subcategory: 'Transfer', requiresCredit: true },
-  { name: 'Zelle',                pattern: /\bZELLE\b/i,                                    category: 'Transfer', subcategory: 'Transfer', requiresCredit: true },
-  { name: 'Cash App',             pattern: /CASH\s*APP|SQUARE\s*CASH/i,                     category: 'Transfer', subcategory: 'Transfer', requiresCredit: true },
+  // by transfers.ts's cross-file pairing when both accounts are loaded. Generic: the app's name
+  // isn't the vendor, so display grouping uses the payee, not one "Zelle" bucket.
+  { name: 'Venmo',                pattern: /\bVENMO\b/i,                                    category: 'Transfer', subcategory: 'Transfer', generic: true, requiresCredit: true },
+  { name: 'Zelle',                pattern: /\bZELLE\b/i,                                    category: 'Transfer', subcategory: 'Transfer', generic: true, requiresCredit: true },
+  { name: 'Cash App',             pattern: /CASH\s*APP|SQUARE\s*CASH/i,                     category: 'Transfer', subcategory: 'Transfer', generic: true, requiresCredit: true },
   { name: 'PayPal Transfer',      pattern: /PAYPAL\s*(?:TRANSFER|INST\s*XFER)/i,            category: 'Transfer', subcategory: 'Transfer' },
   { name: 'Wise (TransferWise)',  pattern: /\bWISE\b.*(?:TRANSFER|PAYMENT)|TRANSFERWISE/i,  category: 'Transfer', subcategory: 'Transfer' },
   { name: 'Wire Transfer',        pattern: /WIRE\s*(?:TRANSFER|TRF|PAYMENT)/i,              category: 'Transfer', subcategory: 'Transfer' },
@@ -721,7 +722,7 @@ const TRANSFER: MerchantRule[] = [
   // other businesses share (Fidelity & Guaranty Life, Merrill Gardens, Vanguard Cleaning) need
   // brokerage wording next to them: not a bare ACH, which any bill paid electronically carries.
   // A fee, subscription, insurance, loan or rent row is spending.
-  { name: 'Brokerage Contribution', pattern: /^(?!.*\b(?:FEE|FEES|SUBSCRIPTION|INS|INSURANCE|LIFE|TITLE|ANNUITY|MORTGAGE|MTG|LOAN|RENT)\b)(?:.*\b(?:WEALTHFRONT|BETTERMENT|M1\s*FINANCE|E\s*\*?\s*TRADE)\b|.*\b(?:VANGUARD|FIDELITY|SCHWAB|MERRILL|ACORNS)\b.*\b(?:INVEST\w*|BROKERAGE|BROKER|CONTRIB\w*|MONEYLINK|BUY|IRA|ROTH|401K|529|TRANSFER|XFER|TFR)\b)/i, category: 'Transfer', subcategory: 'Transfer', generic: true, requiresDebit: true },
+  { name: 'Brokerage Contribution', pattern: /^(?!.*\b(?:FEE|FEES|SUBSCRIPTION|INS|INSURANCE|LIFE|TITLE|ANNUITY|MORTGAGE|MTG|LOAN|RENT)\b)(?:.*\b(?:WEALTHFRONT|BETTERMENT|M1\s*FINANCE|E\s*\*\s*TRADE|ETRADE)\b|.*\b(?:VANGUARD|FIDELITY|SCHWAB|MERRILL|ACORNS)\b.*\b(?:INVEST\w*|BROKERAGE|BROKER|CONTRIB\w*|MONEYLINK|BUY|IRA|ROTH|401K|529|TRANSFER|XFER|TFR)\b)/i, category: 'Transfer', subcategory: 'Transfer', generic: true, requiresDebit: true },
   // --- Generic keyword rule (PR-2 §2.A) ---
   { name: 'Account Transfer',     pattern: /\bTRANSFER\s*(?:TO|FROM)\s*(?:CHECKING|SAVINGS?|SAV|ACCT|ACCOUNT)\b/i, category: 'Transfer', subcategory: 'Transfer', generic: true },
 ]

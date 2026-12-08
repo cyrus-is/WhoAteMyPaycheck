@@ -151,3 +151,12 @@ describe('isMerchantCredit — debit-only rules', () => {
     expect(isMerchantCredit('SCHWAB BROKERAGE MONEYLINK')).toBe(false)
   })
 })
+
+describe('normalizeVendorName — peer payments', () => {
+  it('names the payee, not the app, so different people stay separate vendors', () => {
+    const sitter = normalizeVendorName('ZELLE TO JANE SITTER')
+    const landlord = normalizeVendorName('ZELLE TO OAKWOOD APTS RENT')
+    expect(sitter).not.toBe(landlord)
+    expect(sitter).not.toBe('Zelle')
+  })
+})

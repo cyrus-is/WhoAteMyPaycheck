@@ -514,6 +514,7 @@ describe('classifyByMerchant — bills, card payments and peer payments', () => 
     'MERRILL GARDENS ACH DEBIT',
     'VANGUARD CLEANING SYSTEMS ACH PMT',
     'SCHWAB BANK MORTGAGE ACH',
+    'B&E TRADE SUPPLY',
   ])('does not mistake %j for a brokerage contribution', (description) => {
     expect(classifyByMerchant(description, 'debit')?.category).not.toBe('Transfer')
   })
