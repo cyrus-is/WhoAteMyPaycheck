@@ -25,6 +25,33 @@ function bankCategoryOnlyFile(): File {
   return new File([content], 'bank-category-only.csv', { type: 'text/csv' })
 }
 
+function debitCreditFile(name: string, rows: string[]): File {
+  return new File([['Date,Description,Debit,Credit', ...rows].join('\n')], name, { type: 'text/csv' })
+}
+
+describe('useCategorization — transfer re-detection', () => {
+  it('releases a row whose transfer partner moves to a closer match in a later file', async () => {
+    const { result } = renderHook(() => useCategorization(''))
+    const byFile = (f: string) => result.current.allTransactions.find((tx) => tx.sourceFile === f)
+
+    await act(async () => {
+      await result.current.handleFiles([
+        debitCreditFile('checking.csv', ['01/10/2024,MOBILE PMT,500.00,']),
+        debitCreditFile('savings.csv', ['01/14/2024,REWARDS BONUS DEPOSIT,,500.00']),
+      ])
+    })
+    expect(byFile('savings.csv')?.category).toBe('Transfer')
+
+    await act(async () => {
+      await result.current.handleFiles([debitCreditFile('brokerage.csv', ['01/10/2024,DEPOSIT,,500.00'])])
+    })
+
+    expect(byFile('checking.csv')?.category).toBe('Transfer')
+    expect(byFile('brokerage.csv')?.category).toBe('Transfer')
+    expect(byFile('savings.csv')?.category).not.toBe('Transfer')
+  })
+})
+
 describe('useCategorization — offline-first classification', () => {
   it('classifies known merchants via classifyByMerchant in handleFiles with no API key', async () => {
     const { result } = renderHook(() => useCategorization(''))

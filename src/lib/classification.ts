@@ -1,5 +1,10 @@
 import type { Transaction } from './types'
 
+/** The category parser.ts gives a row before any classification layer runs. */
+export function defaultCategory(type: Transaction['type']): string {
+  return type === 'credit' ? 'Income' : 'Other'
+}
+
 /**
  * A transaction still sitting at parser.ts's type-based default (Income for credit / Other
  * for debit) with no subcategory has not been touched by any classification layer yet. This

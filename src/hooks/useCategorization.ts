@@ -4,6 +4,7 @@ import type { CategorizationMode } from '../components/CategorizationModeSelecto
 import { readCsvFile } from '../lib/readCsv'
 import { detectFormat, parseTransactions } from '../lib/parser'
 import { detectTransfers } from '../lib/transfers'
+import { defaultCategory } from '../lib/classification'
 import { classifyByMerchant } from '../lib/merchantLookup'
 import { classifyByBankCategory } from '../lib/bankCategory'
 import { classifyByDictionary, loadMerchantDict } from '../lib/merchantDict'
@@ -135,6 +136,10 @@ export function useCategorization(apiKey: string): CategorizationState {
 
         const allTx = next.flatMap((f) => f.transactions)
         const transferIds = detectTransfers(allTx)
+        // Pairing is one-to-one, so a new file can move a row's partner elsewhere. A row the
+        // detector flagged last time but not this time goes back to the parser default and
+        // through the layers below, rather than staying a Transfer by inertia.
+        const previousTransferIds = detectTransfers(prev.flatMap((f) => f.transactions))
 
         // Free, key-free offline layers — transfer detection, the shipped merchant
         // dictionary, the merchant regex table, and bank-provided category harvesting
@@ -145,8 +150,11 @@ export function useCategorization(apiKey: string): CategorizationState {
         // classifies the merchant — it's a mid-confidence hint, not truth.
         return next.map((file) => ({
           ...file,
-          transactions: file.transactions.map((tx) => {
-            if (transferIds.has(tx.id)) return { ...tx, category: 'Transfer' }
+          transactions: file.transactions.map((current) => {
+            if (transferIds.has(current.id)) return { ...current, category: 'Transfer' }
+            const tx = previousTransferIds.has(current.id)
+              ? { ...current, category: defaultCategory(current.type), subcategory: '', source: undefined }
+              : current
             if (tx.category === 'Transfer' || tx.subcategory !== '') return tx
             const dictMatch = classifyByDictionary(tx.description, tx.type)
             if (dictMatch) return { ...tx, category: dictMatch.category, subcategory: dictMatch.subcategory }

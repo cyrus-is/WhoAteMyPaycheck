@@ -1,37 +1,69 @@
 import type { Transaction } from './types'
 
-/** Match transactions that are likely transfers between own accounts.
- * Strategy:
- * 1. Flag by specific transfer-service keywords only (not generic "transfer" or "payment")
- * 2. Flag credit card autopay / payment rows by exact bank-issued phrases
- * 3. For multi-file uploads, match debit+credit pairs with same amount ± 1% within 3 days
+/**
+ * Phase 1 — descriptions that are transfers on their own: transfer services, account-to-account
+ * moves, and the card-side line a card issuer writes when it receives a payment.
  *
  * Intentionally NOT matching bare "payment" or "autopay" — too broad and would flag real
  * expenses (e.g. "PAYMENT TO DENTIST", "INSURANCE AUTOPAY"). Only exact bank phrases below.
  */
+const TRANSFER_PATTERNS = [
+  /\bzelle\b/i,
+  /\bvenmo\b/i,
+  /cashapp|cash\s+app/i,
+  /\bpaypal\s+transfer/i,              // "PayPal Transfer" — not "PayPal *MERCHANT"
+  /online\s+transfer/i,
+  /account\s+transfer/i,
+  /internal\s+transfer/i,
+  /ach\s+transfer/i,
+  /wire\s+transfer/i,
+  /funds\s+transfer/i,
+  /transfer\s+(from|to)\b/i,           // "Transfer from Checking", "Transfer to Savings"
+  /\bxfer\b/i,
+  // Credit card payments — the card-side credit issuers write when a payment arrives.
+  // Issuers vary the punctuation: "PAYMENT THANK YOU", "ONLINE PAYMENT - THANK YOU",
+  // "AUTOMATIC PAYMENT - THANK YOU", "PAYMENT, THANK YOU", "THANK YOU FOR YOUR PAYMENT".
+  /autopay\s+payment/i,                // "AUTOPAY PAYMENT - THANK YOU" (Amex)
+  /payment\W+thank\s*you/i,
+  /thank\s*you\s+for\s+(?:your\s+)?payment/i,
+  /credit\s+card\s+payment/i,          // generic CC payment line on checking side
+  /\bautopay\b.*\bcredit\b/i,          // "AUTOPAY CREDIT" variations
+]
+
+/**
+ * Phase 2 needs at least one side of a pair to read like money moving between accounts.
+ * Without this, two unrelated rows that happen to share an amount (a grocery run and a
+ * refund, say) would cancel each other out.
+ */
+const PAIRING_HINT =
+  /\b(?:transfer|xfer|trnsfr|trf|payment|pymt|pmt|autopay|auto\s*pay|e-?pay|e-?payment|ach|share|savings?|sav|checking|chk)\b/i
+
+/** Paychecks are never one side of an internal transfer, even when the amount matches. */
+const PAYROLL = /\bpayroll\b|\bdir(?:ect)?\s*dep\b|\bsalary\b/i
+
+/** ACH between institutions can take three business days; a holiday weekend adds two more. */
+const PAIR_WINDOW_DAYS = 7
+const DAY_MS = 86_400_000
+
+const toCents = (amount: number): number => Math.round(amount * 100)
+
+/**
+ * Match transactions that are transfers between the user's own accounts.
+ *
+ * Phase 1 flags descriptions that are transfers on their own (see TRANSFER_PATTERNS).
+ *
+ * Phase 2 pairs a debit in one file with a credit in another: the two sides of one transfer
+ * or card payment. A pair needs the exact same amount to the cent, dates at most
+ * PAIR_WINDOW_DAYS apart, and a hint on at least one side (PAIRING_HINT, or a Phase 1 match).
+ * Pairing is one-to-one, closest dates first, so one card payment cannot cancel several
+ * similar-sized rows. Phase 1 rows stay eligible as partners: that is what catches a
+ * checking-side payment whose wording no pattern knows, by its card-side counterpart.
+ *
+ * Rows within one file are never paired: without account identity a same-file debit and
+ * credit are as likely to be a charge and its refund as a transfer.
+ */
 export function detectTransfers(transactions: Transaction[]): Set<string> {
   const transferIds = new Set<string>()
-
-  // Phase 1: unambiguous transfer-service keywords only
-  const TRANSFER_PATTERNS = [
-    /\bzelle\b/i,
-    /\bvenmo\b/i,
-    /cashapp|cash\s+app/i,
-    /\bpaypal\s+transfer/i,              // "PayPal Transfer" — not "PayPal *MERCHANT"
-    /online\s+transfer/i,
-    /account\s+transfer/i,
-    /internal\s+transfer/i,
-    /ach\s+transfer/i,
-    /wire\s+transfer/i,
-    /funds\s+transfer/i,
-    /transfer\s+(from|to)\b/i,           // "Transfer from Checking", "Transfer to Savings"
-    /\bxfer\b/i,
-    // Credit card autopay / bill-pay — exact phrases banks use on the card statement side
-    /autopay\s+payment/i,                // "AUTOPAY PAYMENT - THANK YOU" (Amex)
-    /payment\s+thank\s+you/i,            // "PAYMENT THANK YOU" (BofA, Chase)
-    /credit\s+card\s+payment/i,          // generic CC payment line on checking side
-    /\bautopay\b.*\bcredit\b/i,          // "AUTOPAY CREDIT" variations
-  ]
 
   for (const tx of transactions) {
     if (TRANSFER_PATTERNS.some((p) => p.test(tx.description))) {
@@ -39,41 +71,60 @@ export function detectTransfers(transactions: Transaction[]): Set<string> {
     }
   }
 
-  // Phase 2: amount matching across files (same amount ± 1%, within 3 days, different files).
-  // Uses a bucket Map keyed by rounded-cent amount to avoid O(n²) comparisons.
-  const sourceFiles = new Set(transactions.map((tx) => tx.sourceFile))
-  if (sourceFiles.size > 1) {
-    const debits = transactions.filter((tx) => tx.type === 'debit' && !transferIds.has(tx.id))
-    const credits = transactions.filter((tx) => tx.type === 'credit' && !transferIds.has(tx.id))
-
-    // Index credits by their amount in cents (rounded) for fast lookup
-    const creditsByAmount = new Map<number, typeof credits>()
-    for (const credit of credits) {
-      const key = Math.round(credit.amount * 100)
-      const bucket = creditsByAmount.get(key)
-      if (bucket) bucket.push(credit)
-      else creditsByAmount.set(key, [credit])
-    }
-
-    for (const debit of debits) {
-      const centKey = Math.round(debit.amount * 100)
-      // Check buckets within ±1% — that's at most a few cent-keys above/below
-      const spread = Math.ceil(centKey * 0.01) + 1
-      for (let k = centKey - spread; k <= centKey + spread; k++) {
-        const candidates = creditsByAmount.get(k)
-        if (!candidates) continue
-        for (const credit of candidates) {
-          if (debit.sourceFile === credit.sourceFile) continue
-          const amountDiff = Math.abs(debit.amount - credit.amount) / debit.amount
-          const daysDiff = Math.abs(debit.date.getTime() - credit.date.getTime()) / 86400000
-          if (amountDiff <= 0.01 && daysDiff <= 3) {
-            transferIds.add(debit.id)
-            transferIds.add(credit.id)
-          }
-        }
-      }
-    }
+  for (const [debitId, creditId] of pairAcrossFiles(transactions, transferIds)) {
+    transferIds.add(debitId)
+    transferIds.add(creditId)
   }
 
   return transferIds
+}
+
+interface PairCandidate {
+  debit: Transaction
+  credit: Transaction
+  days: number
+}
+
+function pairAcrossFiles(
+  transactions: Transaction[],
+  phaseOneIds: Set<string>,
+): Array<[string, string]> {
+  const hinted = (tx: Transaction): boolean =>
+    phaseOneIds.has(tx.id) || PAIRING_HINT.test(tx.description)
+
+  const creditsByCents = new Map<number, Transaction[]>()
+  for (const tx of transactions) {
+    if (tx.type !== 'credit' || PAYROLL.test(tx.description)) continue
+    const key = toCents(tx.amount)
+    const bucket = creditsByCents.get(key)
+    if (bucket) bucket.push(tx)
+    else creditsByCents.set(key, [tx])
+  }
+
+  const candidates: PairCandidate[] = []
+  for (const debit of transactions) {
+    if (debit.type !== 'debit') continue
+    const bucket = creditsByCents.get(toCents(debit.amount))
+    if (!bucket) continue
+    for (const credit of bucket) {
+      if (credit.sourceFile === debit.sourceFile) continue
+      const days = Math.abs(debit.date.getTime() - credit.date.getTime()) / DAY_MS
+      if (days > PAIR_WINDOW_DAYS) continue
+      if (!hinted(debit) && !hinted(credit)) continue
+      candidates.push({ debit, credit, days })
+    }
+  }
+
+  // Closest dates first; Array.prototype.sort is stable, so ties keep input order.
+  candidates.sort((a, b) => a.days - b.days)
+
+  const used = new Set<string>()
+  const pairs: Array<[string, string]> = []
+  for (const { debit, credit } of candidates) {
+    if (used.has(debit.id) || used.has(credit.id)) continue
+    used.add(debit.id)
+    used.add(credit.id)
+    pairs.push([debit.id, credit.id])
+  }
+  return pairs
 }

@@ -62,7 +62,7 @@ Category rules:
 - Entertainment: bars, concerts, movies, events, Total Wine, alcohol
 - Health: CVS, Walgreens, pharmacies, doctors, dentists, gym memberships (Equinox, Planet Fitness)
 - Subscriptions: Netflix, Spotify, Hulu, Apple.com/bill, Adobe, Zoom, Notion, ANTHROPIC *API, recurring SaaS
-- Transfer: Zelle, Venmo, account-to-account transfers, savings transfers. Do NOT use Transfer for credit card autopay — those are flagged separately.
+- Transfer: Zelle, Venmo, account-to-account transfers, savings transfers, and credit card payments made from a bank account (e.g. "CREDIT CRD AUTOPAY", "CARD EPAYMENT"): the card's own charges are already counted as spending.
 - Other: truly unrecognizable merchants only. When in doubt, pick the most likely category above.
 
 Each transaction includes an amount in dollars. Use it as context when the merchant name is ambiguous:
@@ -113,7 +113,7 @@ Category rules:
 - Entertainment: bars, concerts, movies, events, Total Wine, alcohol
 - Health: CVS, Walgreens, pharmacies, doctors, dentists, gym memberships (Equinox, Planet Fitness)
 - Subscriptions: Netflix, Spotify, Hulu, Apple.com/bill, Adobe, Zoom, Notion, ANTHROPIC *API, recurring SaaS
-- Transfer: Zelle, Venmo, account-to-account transfers, savings transfers. Do NOT use Transfer for credit card autopay.
+- Transfer: Zelle, Venmo, account-to-account transfers, savings transfers, and credit card payments made from a bank account (e.g. "CREDIT CRD AUTOPAY", "CARD EPAYMENT"): the card's own charges are already counted as spending.
 - Other: truly unrecognizable merchants only. When in doubt, pick the most likely category above.
 
 Each transaction includes an amount in dollars. Use it as context when the merchant name is ambiguous:
