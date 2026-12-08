@@ -105,6 +105,8 @@ const NOT_A_NAME = new Set([
   'ID', 'OF', 'ON', 'AT', 'BY', 'IN', 'CO', 'NO', 'RE', 'PD', 'CR', 'DR',
   // US state codes: a city and state after the name aren't part of it ("ZELLE TO SAM CA").
   ...'AL AK AZ AR CA CT DE FL GA HI IL IA KS KY LA ME MD MA MI MN MS MO MT NE NV NH NJ NM NY NC ND OH OK OR PA RI SC SD TN TX UT VT VA WA WV WI WY DC'.split(' '),
+  // Titles and suffixes, and "ST" (street, saint) and "US": not what tells two people apart.
+  'JR', 'SR', 'ST', 'US', 'MR', 'MRS', 'MS', 'II', 'III', 'IV',
 ])
 /** Name-like words: confirmation codes carry digits, so they are dropped. */
 const nameWords = (description: string): string[] =>
@@ -117,12 +119,13 @@ const nameWords = (description: string): string[] =>
 /**
  * The counterparty's name words: what follows TO or FROM; failing those, a "*" or ";" after
  * the app's name ("CASH APP*JANE DOE"); failing those, the whole line ("ZELLE PAYMENT ALEX
- * DOE", whose app and payment words aren't names). Up to a bank field ("DES:", "ID:", "INDN:",
+ * DOE", whose app and payment words aren't names; "anchored" is false then). Up to a bank field ("DES:", "ID:", "INDN:",
  * which can carry the account holder's own name), a memo ("for ...", a quote) or a reference.
  */
-const counterparty = (description: string): string[] => {
-  const after = /\b(?:to|from)\s+(.*)$/i.exec(description)?.[1] ?? /[*;]\s*(.*)$/.exec(description)?.[1] ?? description
-  return nameWords(after.split(/\b(?:des|id|indn|co\s*id|conf|ref|memo|for)\b|["#:]/i)[0])
+const counterparty = (description: string): { words: string[]; anchored: boolean } => {
+  const anchor = /\b(?:to|from)\s+(.*)$/i.exec(description)?.[1] ?? /[*;]\s*(.*)$/.exec(description)?.[1]
+  const after = anchor ?? description
+  return { words: nameWords(after.split(/\b(?:des|id|indn|co\s*id|conf|ref|memo|for)\b|["#:]/i)[0]), anchored: anchor !== undefined }
 }
 /**
  * A peer payment pairs only with one on the same service naming the same person, in full: a
@@ -134,8 +137,25 @@ const counterparty = (description: string): string[] => {
 function samePeerTransfer(out: string, into: string): boolean {
   const service = p2pService(out)
   if (service === -1 || service !== p2pService(into)) return false
-  const [shorter, longer] = [new Set(counterparty(out)), new Set(counterparty(into))].sort((a, b) => a.size - b.size)
+  const a = counterparty(out)
+  const b = counterparty(into)
+  // A line with no TO/FROM may carry a city ("VENMO PAYMENT NEW YORK NY"): one side must name the person.
+  if (!a.anchored && !b.anchored) return false
+  const [shorter, longer] = [new Set(a.words), new Set(b.words)].sort((x, y) => x.size - y.size)
   return shorter.size >= 2 && [...shorter].every((w) => longer.has(w))
+}
+
+const PEER_APP_NAMES = ['Zelle', 'Venmo', 'Cash App']
+/**
+ * The vendor a peer payment is shown under: the app and the payee ("Zelle Jane Sitter"), or the
+ * app alone when the line names nobody ("VENMO PAYMENT 1023456789": "Venmo"). Not the raw line,
+ * whose IDs and dates would make each payment its own vendor. Undefined for anything else.
+ */
+export function peerVendor(description: string): string | undefined {
+  if (!isPeerPayment(description)) return undefined
+  const app = PEER_APP_NAMES[p2pService(description)]
+  const name = counterparty(description).words.map((w) => w[0] + w.slice(1).toLowerCase()).join(' ')
+  return name === '' ? app : `${app} ${name}`
 }
 
 /** Money moved from a bank account into the user's own peer-app balance. */
@@ -333,9 +353,9 @@ export function detectTransfers(transactions: Transaction[]): Set<string> {
   for (const tx of transactions) {
     // A peer payment sent is spending however it's worded ("ZELLE TRANSFER TO ..."): only a
     // pair in Phase 2 makes it a transfer. One received is a transfer, and so is topping up
-    // the user's own balance ("VENMO ADDFUNDS").
+    // the user's own balance ("VENMO ADDFUNDS"); one returned undoes a payment, so it isn't.
     const flagged = isPeerPayment(tx.description)
-      ? tx.type === 'credit' || WALLET_TOP_UP.test(tx.description)
+      ? (tx.type === 'credit' && !REVERSED.test(tx.description)) || WALLET_TOP_UP.test(tx.description)
       : isCardLine(tx) || TRANSFER_PATTERNS.some((p) => p.test(tx.description))
     if (flagged) {
       transferIds.add(tx.id)

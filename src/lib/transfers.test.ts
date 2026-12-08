@@ -872,4 +872,22 @@ describe('detectTransfers — peer payments', () => {
     ]
     expect(detectTransfers(txns).has('out')).toBe(false)
   })
+
+  it('does not pair peer lines that name a place, not a person', () => {
+    const pair = (out: string, into: string) =>
+      detectTransfers([
+        makeTx({ id: 'out', type: 'debit', amount: 75, sourceFile: 'a.csv', date: new Date('2024-02-01'), description: out }),
+        makeTx({ id: 'in', type: 'credit', amount: 75, sourceFile: 'b.csv', date: new Date('2024-02-01'), description: into }),
+      ]).has('out')
+    expect(pair('VENMO PAYMENT NEW YORK NY', 'VENMO CASHOUT NEW YORK NY')).toBe(false)
+    expect(pair('ZELLE TO ST JOHN US', 'ZELLE FROM JANE JOHN ST US')).toBe(false)
+  })
+
+  it('does not hide a returned peer payment as a transfer', () => {
+    const txns = [
+      makeTx({ id: 'out', type: 'debit', amount: 100, description: 'ZELLE TO JANE DOE' }),
+      makeTx({ id: 'ret', type: 'credit', amount: 100, description: 'ZELLE PAYMENT RETURNED JANE DOE' }),
+    ]
+    expect(detectTransfers(txns).size).toBe(0)
+  })
 })

@@ -5,6 +5,7 @@
  */
 
 import { classifyByMerchant } from './merchantLookup'
+import { peerVendor } from './transfers'
 import { normalizeMerchant } from './merchant'
 
 /** Strip a disambiguating "(...)" suffix from a merchant rule name, e.g.
@@ -29,6 +30,8 @@ function cleanDisplayName(name: string): string {
 export function normalizeVendorName(description: string): string {
   const match = classifyByMerchant(description)
   if (match && !match.generic) return cleanDisplayName(match.merchant)
+  const peer = peerVendor(description)
+  if (peer) return peer
 
   const { canonical } = normalizeMerchant(description)
   if (!canonical) return description.trim()

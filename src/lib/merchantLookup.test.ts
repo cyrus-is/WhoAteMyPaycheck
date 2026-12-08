@@ -589,4 +589,20 @@ describe('classifyByMerchant — bills, card payments and peer payments', () => 
     expect(classifyByMerchant('Zelle payment to Citi Garcia JPM99', 'debit')?.subcategory).toBe('Peer Payment')
     expect(classifyByMerchant('VENMO CREDIT CARD PMT', 'debit')?.subcategory).toBe('Card Payment')
   })
+
+  it.each(['ACH DEBIT FIRST SAVINGS BANK AUTO PMT', 'ACH PMT WASHINGTON SAVINGS BANK', 'ACH DEBIT SAV-ON DRUGS'])(
+    'does not read %j as a move to your own savings',
+    (description) => {
+      expect(classifyByMerchant(description, 'debit')?.category).not.toBe('Transfer')
+    },
+  )
+
+  it('files a returned peer payment with the payments it undoes', () => {
+    expect(classifyByMerchant('ZELLE PAYMENT RETURNED JANE DOE', 'credit')).toMatchObject({ category: 'Other', subcategory: 'Peer Payment' })
+  })
+
+  it('lets the property tax and donation rules see a peer payment first', () => {
+    expect(classifyByMerchant('ZELLE TO COUNTY PROPERTY TAX', 'debit')?.subcategory).toBe('Property Tax')
+    expect(classifyByMerchant('VENMO DONATION CHARITY', 'debit')?.subcategory).toBe('Donation')
+  })
 })

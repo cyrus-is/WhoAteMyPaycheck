@@ -711,6 +711,8 @@ const TRANSFER: MerchantRule[] = [
   // still reaches its Housing rule. A payment to the user's own account elsewhere is caught
   // by transfers.ts's cross-file pairing when both accounts are loaded. Generic: the app's name
   // isn't the vendor, so display grouping uses the payee, not one "Zelle" bucket.
+  // A returned peer payment undoes one sent: filed with it, so the two cancel.
+  { name: 'Peer Payment Returned', pattern: new RegExp(`^(?=.*(?:${PEER_APP.source})).*\\b(?:RETURNED?|REVERS(?:AL|ED)|REFUND(?:ED)?)\\b`, 'i'), category: 'Other', subcategory: 'Peer Payment', generic: true, requiresCredit: true },
   { name: 'Venmo',                pattern: /\bVENMO\b/i,                                    category: 'Transfer', subcategory: 'Transfer', generic: true, requiresCredit: true },
   { name: 'Zelle',                pattern: /\bZELLE\b/i,                                    category: 'Transfer', subcategory: 'Transfer', generic: true, requiresCredit: true },
   { name: 'Cash App',             pattern: /\bCASH\s*APP\b|SQUARE\s*CASH/i,                     category: 'Transfer', subcategory: 'Transfer', generic: true, requiresCredit: true },
@@ -724,8 +726,9 @@ const TRANSFER: MerchantRule[] = [
   // freelance income (§1.4a #10).
   { name: 'ACH Transfer',         pattern: notPeerPayment(/ACH\s*TRANSFER/),                     category: 'Transfer', subcategory: 'Transfer' },
   // An ACH debit to the user's own savings at another bank ("ACH DEBIT MARCUS SAVINGS", "ONLINE ACH
-  // DEBIT EXT ACCT 1234"); a bill paid by ACH names a biller, not an account type.
-  { name: 'ACH to Savings',       pattern: notPeerPayment(/^(?=.*\bACH\s*(?:DEBIT|PMT|PAYMENT)\b)(?!.*\b(?:INS|INSURANCE|LOAN|MORTGAGE|MTG|CARD|CRD|BILL|UTIL\w*|TAX)\b).*\b(?:SAVINGS|SAV|MONEY\s*(?:MARKET|MKT)|MMKT|BROKERAGE|EXT(?:ERNAL)?\s+(?:ACCT|ACCOUNT))\b/), category: 'Transfer', subcategory: 'Transfer', generic: true, requiresDebit: true },
+  // DEBIT EXT ACCT 1234"); a bill paid by ACH names a biller, not an account type. Not a bank
+  // named for savings ("FIRST SAVINGS BANK AUTO PMT"), which a loan is paid to.
+  { name: 'ACH to Savings',       pattern: notPeerPayment(/^(?=.*\bACH\s*(?:DEBIT|PMT|PAYMENT)\b)(?!.*\b(?:INS|INSURANCE|LOAN|LN|HELOC|AUTO|MORTGAGE|MTG|CARD|CRD|BILL|UTIL\w*|TAX)\b).*(?:\bSAVINGS\b(?!\s+(?:BANK|FSB|&|AND|ASSN|ASSOC\w*|INST\w*))|\bMONEY\s*(?:MARKET|MKT)\b|\bMMKT\b|\bBROKERAGE\b|\bEXT(?:ERNAL)?\s+(?:ACCT|ACCOUNT)\b)/), category: 'Transfer', subcategory: 'Transfer', generic: true, requiresDebit: true },
   // A credit card payment made from a bank account. transfers.ts pairs it with the card's own
   // statement when that file is loaded, and both sides become a Transfer. Unpaired, it's the
   // only record of that card's spending in the loaded files, so it counts as spending under
@@ -844,10 +847,10 @@ const EDUCATION: MerchantRule[] = [
 // (docs/classification-improvement-fable.md §1.4d / §5 flags Donations and Taxes as
 // follow-up taxonomy work) — mapped onto the existing 'Other' category for now.
 const OTHER: MerchantRule[] = [
-  // Money sent by a peer-to-peer app, when no merchant rule above recognized the payee.
-  { name: 'Peer Payment',          pattern: PEER_APP, category: 'Other', subcategory: 'Peer Payment', generic: true, requiresDebit: true },
   { name: 'Donation',              pattern: /\bDONATION\b|\bCHARITY\b|\bRED\s*CROSS\b/i,       category: 'Other', subcategory: 'Donation', generic: true },
   { name: 'Property Tax',          pattern: /\bPROPERTY\s*TAX\b/i,                             category: 'Other', subcategory: 'Property Tax', generic: true },
+  // Money sent by a peer-to-peer app, when no merchant rule above recognized the payee.
+  { name: 'Peer Payment',          pattern: PEER_APP, category: 'Other', subcategory: 'Peer Payment', generic: true, requiresDebit: true },
 ]
 
 // ---------------------------------------------------------------------------
