@@ -349,11 +349,11 @@ describe('useCategorization — offline-first classification', () => {
       await act(async () => {
         await result.current.handleCategorize()
       })
-      expect(row()).toMatchObject({ category: 'Shopping', subcategory: 'Shopping' })
+      expect(row()).toMatchObject({ category: 'Shopping', subcategory: '' })
       await act(async () => {
         await result.current.handleFiles([debitCreditFile('savings.csv', ['02/01/2024,DEPOSIT,,75.00'])])
       })
-      expect(row()).toMatchObject({ category: 'Shopping', subcategory: 'Shopping' })
+      expect(row()).toMatchObject({ category: 'Shopping', subcategory: '' })
     } finally {
       vi.doUnmock('../lib/categorize')
     }

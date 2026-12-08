@@ -428,6 +428,26 @@ describe('detectTransfers — card payments', () => {
     expect(detectTransfers(txns).has('chk')).toBe(false)
   })
 
+  it.each([
+    ['Withdrawal to 360 Performance Savings XXXXXXX1234', 'Deposit from 360 Checking XXXXXXX9876'],
+    ['WITHDRAWAL TO SAVINGS 1234', 'DEPOSIT FROM CHECKING 9876'],
+    ['TRANSFER 4321 TO 9876', 'TRANSFER FROM 4321 ON 01/10'],
+  ])('pairs %j with %j: both name the user\'s own accounts', (out, into) => {
+    const txns = [
+      makeTx({ id: 'out', type: 'debit', amount: 500, sourceFile: 'checking.csv', date: new Date('2024-01-10'), description: out }),
+      makeTx({ id: 'in', type: 'credit', amount: 500, sourceFile: 'savings.csv', date: new Date('2024-01-10'), description: into }),
+    ]
+    expect([...detectTransfers(txns)].sort()).toEqual(['in', 'out'])
+  })
+
+  it('does not pair a withdrawal and a deposit that name no account', () => {
+    const txns = [
+      makeTx({ id: 'out', type: 'debit', amount: 500, sourceFile: 'checking.csv', date: new Date('2024-01-10'), description: 'WITHDRAWAL TO A LEE' }),
+      makeTx({ id: 'in', type: 'credit', amount: 500, sourceFile: 'savings.csv', date: new Date('2024-01-10'), description: 'DEPOSIT FROM CHECKING 9876' }),
+    ]
+    expect(detectTransfers(txns).size).toBe(0)
+  })
+
   it('does not pair two transfers that each name a person', () => {
     const txns = [
       makeTx({ id: 'rent', type: 'debit', amount: 1200, sourceFile: 'checking.csv', date: new Date('2024-04-02'), description: 'WEB TFR TO A LEE' }),

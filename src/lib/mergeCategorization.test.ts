@@ -20,13 +20,13 @@ const file = (...transactions: Transaction[]): LoadedFile[] => [{ id: 'f', name:
 const rows = (files: LoadedFile[]) => Object.fromEntries(files[0].transactions.map((t) => [t.id, t]))
 
 describe('mergeCategorization', () => {
-  it("keeps the run's answer over an offline match; one without a subcategory takes the category's name", () => {
+  it("keeps the run's answer as it came back, even with no subcategory", () => {
     const merged = mergeCategorization(
       file(tx('a', 'NETFLIX.COM', { category: 'Subscriptions', subcategory: 'Streaming' })),
       [{ id: 'a', category: 'Shopping', subcategory: '' }],
       { modeChangedRun: true, heldAtStart: new Set() },
     )
-    expect(rows(merged).a).toMatchObject({ category: 'Shopping', subcategory: 'Shopping' })
+    expect(rows(merged).a).toMatchObject({ category: 'Shopping', subcategory: '' })
   })
 
   it('keeps an answer for a row paired mid-run, for its release', () => {
@@ -63,5 +63,22 @@ describe('mergeCategorization', () => {
     expect(rows(merged).unknown).toMatchObject({ category: 'Other', subcategory: '' })
     // Not held when the run started: no answer came back (a failed row), so it keeps what it had.
     expect(rows(merged).never).toMatchObject({ category: 'Shopping', subcategory: 'Online shopping' })
+  })
+
+  it("leaves a row Claude skipped (categorize's placeholder) unanswered, so it is retried", () => {
+    const merged = mergeCategorization(file(tx('a', 'ACME CORP', { type: 'credit', category: 'Income' })), [{ id: 'a', category: 'Other', subcategory: '' }], {
+      modeChangedRun: false,
+      heldAtStart: new Set(),
+    })
+    expect(rows(merged).a.subcategory).toBe('')
+  })
+
+  it("keeps an offline layer's Transfer over a run's answer", () => {
+    const offline = tx('a', 'NORTHWIND TRNSFR', { category: 'Transfer', subcategory: 'Transfer' })
+    const merged = mergeCategorization(file(offline), [{ id: 'a', category: 'Shopping', subcategory: 'Online shopping' }], {
+      modeChangedRun: false,
+      heldAtStart: new Set(),
+    })
+    expect(rows(merged).a).toBe(offline)
   })
 })

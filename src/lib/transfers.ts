@@ -57,8 +57,16 @@ const TRANSFER_WORD = /\b(?:transfer|xfer|trnsfr|trf|tfr)\b/i
  */
 const ACCOUNT_REF =
   /\b(?:sav(?:ings?)?|chk|chking|checking|acct|account|brokerage|invest\w*|(?:roth|traditional|trad)\s+ira|ira\s+(?:acct|account|contrib\w*)|401k|hsa|mmkt|money\s+(?:market|mkt)|share(?:\s+draft)?|shr|bank|fcu|credit\s+union|external|internal)(?=\b|\d)|\S\s+cu(?=\s*$|\s+[\d#*.])/i
-/** A masked account number as the first thing after TO/FROM ("TO XXXXXX1234"), not after a name. */
-const MASKED_ACCOUNT = /^[x*.]{2,}\s*\d{2,}/i
+/**
+ * An account number, masked or not, as the first thing after TO/FROM ("TO XXXXXX1234", "FROM
+ * 4321 ON 01/10"), not after a name ("TO A LEE ...1234").
+ */
+const ACCOUNT_NUMBER = /^(?:[x*.]{2,}\s*)?\d{2,}/i
+/** What follows TO or FROM, if the line has either. */
+const targetOf = (description: string): string | undefined => /\b(?:to|from)\s+(.*)$/i.exec(description)?.[1]
+/** The text after TO/FROM names one of the user's accounts, or has no words at all. */
+const namesOwnAccount = (target: string): boolean =>
+  !/[a-z]{2,}/i.test(target) || ACCOUNT_REF.test(target) || ACCOUNT_NUMBER.test(target)
 /**
  * Transfer wording that moves the user's own money: not one to or from a person ("WEB TFR TO A
  * LEE", "TFR FROM PARTNER"), which has a name after TO/FROM and nothing naming an account. That
@@ -66,8 +74,13 @@ const MASKED_ACCOUNT = /^[x*.]{2,}\s*\d{2,}/i
  */
 const ownTransfer = (description: string): boolean => {
   if (!TRANSFER_WORD.test(description)) return false
-  const target = /\b(?:to|from)\s+(.*)$/i.exec(description)?.[1]
-  return target === undefined || !/[a-z]{2,}/i.test(target) || ACCOUNT_REF.test(target) || MASKED_ACCOUNT.test(target)
+  const target = targetOf(description)
+  return target === undefined || namesOwnAccount(target)
+}
+/** Names one of the user's accounts after TO/FROM ("Withdrawal to 360 Performance Savings XXXXXXX1234"). */
+const toOwnAccount = (description: string): boolean => {
+  const target = targetOf(description)
+  return target !== undefined && namesOwnAccount(target)
 }
 /**
  * A plain incoming deposit: the line starts with the deposit wording ("DEPOSIT", "ONLINE DEP"),
@@ -238,7 +251,8 @@ const isCardLine = (tx: Transaction): boolean => {
  *      card payment debit with a card side worded as a transfer from the paying account
  *      (CARD_SIDE_TRANSFER). Below a transfer worded on both sides, so a real transfer between
  *      the user's accounts pairs first;
- *  2 — a transfer word on one side and a plain deposit or withdrawal on the other;
+ *  2 — a transfer word on one side and a plain deposit or withdrawal on the other; or a plain
+ *      withdrawal and deposit that each name one of the user's accounts after TO/FROM;
  * Never: a peer payment with anything else; a card-side payment line with a bill or a bare
  * transfer (the line is a transfer on its own, so pairing would only hide the debit); ACH
  * alone, which most electronic bills and income carry; a check, cash or bonus deposit.
@@ -261,6 +275,7 @@ function pairStrength(debit: Transaction, credit: Transaction): number {
   if (outTransfer && intoTransfer) return 4
   if (CARD_SIDE_TRANSFER.test(into) && !REVERSED.test(into) && CARD_PAYMENT_SENT.test(out)) return 3
   if ((outTransfer && PLAIN_DEPOSIT.test(into)) || (intoTransfer && PLAIN_WITHDRAWAL.test(out))) return 2
+  if (PLAIN_WITHDRAWAL.test(out) && PLAIN_DEPOSIT.test(into) && toOwnAccount(out) && toOwnAccount(into)) return 2
   return 0
 }
 

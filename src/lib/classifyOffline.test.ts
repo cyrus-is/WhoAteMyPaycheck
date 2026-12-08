@@ -56,4 +56,12 @@ describe('classifyOffline', () => {
     expect(categoryOf(released, 'out')).toMatchObject({ category: 'Shopping', subcategory: 'Online Retail' })
     expect(categoryOf(released, 'out')?.beforeTransfer).toBeUndefined()
   })
+
+  it('keeps an answer without a subcategory instead of overwriting it with an offline match', () => {
+    const answered: LoadedFile = {
+      ...checking,
+      transactions: checking.transactions.map((tx) => (tx.id === 'coffee' ? { ...tx, category: 'Shopping', subcategory: '' } : tx)),
+    }
+    expect(categoryOf(classifyOffline([answered]), 'coffee')).toMatchObject({ category: 'Shopping', subcategory: '' })
+  })
 })

@@ -20,7 +20,7 @@ export interface MergeContext {
  * Write a categorization run's answers into the files as they are now. Files can change while
  * the run is in flight, pairing or releasing rows, so each row is judged by its state then and
  * now:
- *  - a held Transfer isn't re-sent. After a mode change its old-mode answer is dropped, so it
+ *  - a held Transfer isn't re-sent; one an offline layer filed keeps that answer. After a mode change its old-mode answer is dropped, so it
  *    is categorized again in this mode if released;
  *  - a row paired mid-run keeps the answer the run brought back, for its release;
  *  - after a mode change, a row held when the run started and released mid-run drops the
@@ -40,9 +40,10 @@ export function mergeCategorization(
       const answer = answerOf.get(tx.id)
       const notAnswered = { category: defaultCategory(tx.type), subcategory: '', source: undefined }
       if (tx.category === 'Transfer') {
+        // An offline layer's Transfer (not held by the detector) keeps its answer.
+        if (!tx.beforeTransfer) return tx
         if (answer) return { ...tx, beforeTransfer: answered(answer) }
-        if (!modeChangedRun || !tx.beforeTransfer) return tx
-        return { ...tx, beforeTransfer: notAnswered }
+        return modeChangedRun ? { ...tx, beforeTransfer: notAnswered } : tx
       }
       if (answer) return { ...tx, ...answered(answer) }
       if (modeChangedRun && heldAtStart.has(tx.id)) return withOfflineAnswer({ ...tx, ...notAnswered })
@@ -51,11 +52,7 @@ export function mergeCategorization(
   }))
 }
 
-/**
- * An answer as a row's classification. An empty subcategory marks a row nobody has answered
- * (the offline layers fill it, a run re-sends it), so an answer without one takes the category
- * name, as the detailed prompt asks for when nothing fits.
- */
+/** An answer as a row's classification, written as it came back. */
 function answered({ category, subcategory }: CategorizationAnswer): Pick<Transaction, 'category' | 'subcategory' | 'source'> {
-  return { category, subcategory: subcategory || category, source: undefined }
+  return { category, subcategory, source: undefined }
 }
