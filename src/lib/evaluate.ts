@@ -82,6 +82,10 @@ export const merchantLookupClassifier: OfflineClassifier = (row) =>
  * Layer 0 — transfer keyword detection (transfers.ts:detectTransfers), evaluated one row
  * at a time so its cross-file amount-pairing phase (which needs multiple files' worth of
  * dated transactions) never fires; only the description-keyword phase is under test here.
+ * That phase flags card payments on the card side: credits, and debits that start with a
+ * card's thank-you wording ("AUTOPAY PAYMENT - THANK YOU", for a card file whose sign was
+ * misread). A bank-account debit paying a card is a Transfer only once paired, so per-row it
+ * is (correctly) not flagged.
  */
 export const transferKeywordClassifier: OfflineClassifier = (row) => {
   const transferIds = detectTransfers([
@@ -106,7 +110,7 @@ export const transferKeywordClassifier: OfflineClassifier = (row) => {
  * pipeline. Its printed accuracy is therefore raw bank-column agreement with gold, not the
  * pipeline's actual Layer-3 accuracy; only combinedOfflineClassifier reflects real pipeline
  * behavior (transfers, then the shipped dictionary, then the merchant regex table, then
- * bank category, same order as useCategorization.ts:handleFiles).
+ * bank category, same order as lib/classifyOffline.ts).
  */
 export const bankCategoryClassifier: OfflineClassifier = (row) =>
   classifyByBankCategory(row.bankCategory, row.type)?.category ?? null

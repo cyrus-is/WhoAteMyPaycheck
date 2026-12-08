@@ -16,6 +16,9 @@ export interface Transaction {
    *  harvester (lib/bankCategory.ts) rather than the merchant dictionary, cache, or
    *  Claude — those layers don't tag a source yet. */
   source?: 'bank'
+  /** Set while lib/classifyOffline.ts holds this row as a detected Transfer: the
+   *  classification it had before, restored if a later file change breaks its pair. */
+  beforeTransfer?: Pick<Transaction, 'category' | 'subcategory' | 'source'>
 }
 
 /** A CSV file that has been loaded and parsed into raw rows */

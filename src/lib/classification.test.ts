@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { isUnclassifiedDefault, displayCategory } from './classification'
+import { isUnclassifiedDefault, displayCategory, defaultCategory } from './classification'
 import type { Transaction } from './types'
 
 function makeTx(overrides: Partial<Transaction>): Transaction {
@@ -52,5 +52,12 @@ describe('displayCategory', () => {
   it('returns the raw category for a classified transaction with no override', () => {
     const tx = makeTx({ id: 'tx-1', type: 'debit', category: 'Dining', subcategory: 'Restaurant' })
     expect(displayCategory(tx, {})).toBe('Dining')
+  })
+})
+
+describe('defaultCategory', () => {
+  it('starts credits as Income and debits as Other', () => {
+    expect(defaultCategory('credit')).toBe('Income')
+    expect(defaultCategory('debit')).toBe('Other')
   })
 })

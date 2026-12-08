@@ -1,4 +1,5 @@
 import type { Transaction } from './types'
+import { defaultCategory } from './classification'
 
 /** Detected column mapping for a CSV file */
 export interface ColumnMapping {
@@ -256,7 +257,7 @@ export function parseTransactions(
       description,
       amount,
       type,
-      category: type === 'credit' ? 'Income' : 'Other',
+      category: defaultCategory(type),
       subcategory: '',
       sourceFile,
       ...(bankCategory ? { bankCategory } : {}),

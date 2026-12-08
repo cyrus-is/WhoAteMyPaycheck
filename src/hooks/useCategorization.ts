@@ -3,10 +3,9 @@ import type { LoadedFile } from '../lib/types'
 import type { CategorizationMode } from '../components/CategorizationModeSelector'
 import { readCsvFile } from '../lib/readCsv'
 import { detectFormat, parseTransactions } from '../lib/parser'
-import { detectTransfers } from '../lib/transfers'
-import { classifyByMerchant } from '../lib/merchantLookup'
-import { classifyByBankCategory } from '../lib/bankCategory'
-import { classifyByDictionary, loadMerchantDict } from '../lib/merchantDict'
+import { loadMerchantDict } from '../lib/merchantDict'
+import { classifyOffline } from '../lib/classifyOffline'
+import { mergeCategorization } from '../lib/mergeCategorization'
 
 let fileCounter = 0
 
@@ -54,7 +53,9 @@ export function useCategorization(apiKey: string): CategorizationState {
     [files],
   )
 
-  const hasCategorized = allTransactions.some((tx) => tx.subcategory !== '')
+  // A held Transfer keeps its classification in beforeTransfer, so a categorized row that pairs
+  // still counts.
+  const hasCategorized = allTransactions.some((tx) => (tx.beforeTransfer ?? tx).subcategory !== '')
 
   const parseFailedFiles = files.filter(
     (f) => (f.rawRows?.length ?? 0) > 0 && f.transactions.length === 0,
@@ -133,32 +134,7 @@ export function useCategorization(apiKey: string): CategorizationState {
         const fresh = loaded.filter((f) => !existingNames.has(f.name))
         const next = [...prev, ...fresh]
 
-        const allTx = next.flatMap((f) => f.transactions)
-        const transferIds = detectTransfers(allTx)
-
-        // Free, key-free offline layers — transfer detection, the shipped merchant
-        // dictionary, the merchant regex table, and bank-provided category harvesting
-        // (docs/classification-improvement-fable.md §2.C/§2.D/§2.F, §4 PR-3/PR-5/PR-7) —
-        // run unconditionally so a Sankey can render before any API key exists. The
-        // dictionary runs first (§3's layer ranking: shipped dictionary before the regex
-        // table's generic keyword rules); bank category only applies when neither
-        // classifies the merchant — it's a mid-confidence hint, not truth.
-        return next.map((file) => ({
-          ...file,
-          transactions: file.transactions.map((tx) => {
-            if (transferIds.has(tx.id)) return { ...tx, category: 'Transfer' }
-            if (tx.category === 'Transfer' || tx.subcategory !== '') return tx
-            const dictMatch = classifyByDictionary(tx.description, tx.type)
-            if (dictMatch) return { ...tx, category: dictMatch.category, subcategory: dictMatch.subcategory }
-            const match = classifyByMerchant(tx.description, tx.type)
-            if (match) return { ...tx, category: match.category, subcategory: match.subcategory }
-            const bankMatch = classifyByBankCategory(tx.bankCategory, tx.type)
-            if (bankMatch) {
-              return { ...tx, category: bankMatch.category, subcategory: bankMatch.subcategory, source: bankMatch.source }
-            }
-            return tx
-          }),
-        }))
+        return classifyOffline(next)
       })
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Failed to read file')
@@ -168,7 +144,7 @@ export function useCategorization(apiKey: string): CategorizationState {
   }, [])
 
   const handleRemove = useCallback((id: string) => {
-    setFiles((prev) => prev.filter((f) => f.id !== id))
+    setFiles((prev) => classifyOffline(prev.filter((f) => f.id !== id)))
   }, [])
 
   const handleClearAll = useCallback(() => {
@@ -192,6 +168,7 @@ export function useCategorization(apiKey: string): CategorizationState {
       (tx) => tx.category !== 'Transfer' && (modeChangedRun || tx.subcategory === ''),
     )
     if (uncategorized.length === 0) return
+    const heldAtStart = new Set(allTransactions.filter((tx) => tx.category === 'Transfer').map((tx) => tx.id))
 
     setAppState('categorizing')
     setProgress({ done: 0, total: uncategorized.length })
@@ -209,18 +186,7 @@ export function useCategorization(apiKey: string): CategorizationState {
         categorizationMode,
       )
 
-      const resultMap = new Map(results.map((r) => [r.id, r]))
-      setFiles((prev) =>
-        prev.map((file) => ({
-          ...file,
-          transactions: file.transactions.map((tx) => {
-            if (tx.category === 'Transfer') return tx
-            const result = resultMap.get(tx.id)
-            if (!result) return tx
-            return { ...tx, category: result.category, subcategory: result.subcategory, source: undefined }
-          }),
-        })),
-      )
+      setFiles((prev) => mergeCategorization(prev, results, { modeChangedRun, heldAtStart }))
       setLastCategorizedMode(categorizationMode)
       setAppState('done')
     } catch (e) {

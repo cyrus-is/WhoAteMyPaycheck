@@ -1,79 +1,406 @@
 import type { Transaction } from './types'
 
-/** Match transactions that are likely transfers between own accounts.
- * Strategy:
- * 1. Flag by specific transfer-service keywords only (not generic "transfer" or "payment")
- * 2. Flag credit card autopay / payment rows by exact bank-issued phrases
- * 3. For multi-file uploads, match debit+credit pairs with same amount ± 1% within 3 days
+/**
+ * Phase 1 — descriptions that are transfers on their own, whichever way the money moves.
  *
  * Intentionally NOT matching bare "payment" or "autopay" — too broad and would flag real
  * expenses (e.g. "PAYMENT TO DENTIST", "INSURANCE AUTOPAY"). Only exact bank phrases below.
  */
+const TRANSFER_PATTERNS = [
+  /\bzelle\b/i,
+  /\bvenmo\b/i,
+  /cashapp|cash\s+app/i,
+  /\bpaypal\s+transfer/i,              // "PayPal Transfer" — not "PayPal *MERCHANT"
+  /online\s+transfer/i,
+  /account\s+transfer/i,
+  /internal\s+transfer/i,
+  /ach\s+transfer/i,
+  /wire\s+transfer/i,
+  /funds\s+transfer/i,
+  /transfer\s+(from|to)\b/i,           // "Transfer from Checking", "Transfer to Savings"
+  /\bxfer\b/i,
+]
+
+/**
+ * A card statement's "thank you" for a payment received, in any of its variations. Loose, so it
+ * counts only when Phase 2 pairs it with a card payment: a lone credit like "INVOICE 1042
+ * PAYMENT - THANK YOU" is income. On its own, only the bare line counts (isCardLine).
+ */
+const CARD_THANK_YOU = [
+  // "PAYMENT THANK YOU", "PAYMENT RECEIVED - THANK YOU", "AUTOMATIC PAYMENT - THANK" (cut short);
+  // not "PAYMENT FROM ACME - THANK YOU"
+  /^(?!.*\bfrom\b).*\bpayment\b.*\bthank(?:\s*you\b|\s*$)/i,
+  /^(?!.*\bfrom\b).*thank\s*you\s+for\s+(?:your\s+)?payment/i,
+]
+
+/** Card-statement wording that reads as a payment received on its own, as a credit. */
+const CARD_LINE_WORDING = [
+  /autopay\s+payment/i,                // "AUTOPAY PAYMENT - THANK YOU" (Amex)
+  /\bautopay\b.*\bcredit\b/i,          // "AUTOPAY CREDIT" variations
+  /credit\s+card\s+payment/i,
+]
+/**
+ * The line a card issuer writes on the card statement when a payment arrives, as Phase 2 reads
+ * it for pairing. The bank-account side of the same payment (a debit) is a transfer only when
+ * Phase 2 pairs it with this line. Unpaired, it is the only record of that card's spending in
+ * the loaded files, so it stays spending.
+ */
+const CARD_PAYMENT_RECEIVED = [...CARD_LINE_WORDING, ...CARD_THANK_YOU]
+// Phase 2 vocabulary. A pair needs specific evidence that two rows are one transfer: hiding two
+// real rows as a false pair is worse than leaving a true pair unmatched, which stays visible.
+const TRANSFER_WORD = /\b(?:transfer|xfer|trnsfr|trf|tfr)\b/i
+/**
+ * Words that name an account or an institution rather than a person, digits may follow
+ * ("SAV9876"), and a credit union's "SHARE" accounts. Not "IRA", "ROTH" or "CU"
+ * alone, which can be names ("TO IRA COHEN"): "CU" counts as a credit union's suffix, after its
+ * name and at the end or before a number ("FROM NORTHWIND CU").
+ */
+const ACCOUNT_REF =
+  /\b(?:sav(?:ings?)?|chk|chking|checking|acct|account|brokerage|invest\w*|(?:roth|traditional|trad)\s+ira|ira\s+(?:acct|account|contrib\w*)|401k|hsa|mmkt|money\s+(?:market|mkt)|share(?:\s+draft)?|shr|bank|fcu|credit\s+union|external|internal)(?=\b|\d)|\S\s+cu(?=\s*$|\s+[\d#*.])/i
+/**
+ * An account number, masked or not, as the first thing after TO/FROM ("TO XXXXXX1234", "FROM
+ * 4321 ON 01/10"), not after a name ("TO A LEE ...1234").
+ */
+const ACCOUNT_NUMBER = /^(?:[x*.]{2,}\s*)?\d{2,}/i
+/** What follows the last TO or FROM, if the line has either ("TFR FROM CHK TO A LEE": "A LEE"). */
+const targetOf = (description: string): string | undefined => /.*\b(?:to|from)\s+(.*)$/i.exec(description)?.[1]
+/** A loan, or someone else's account, even where an account word appears ("NORTHWIND BANK LOAN"). */
+const NOT_OWN_ACCOUNT = /\b(?:loans?|mortgage|mtg|lending|heloc|lease)\b|\b(?:acct|account)\s+of\b/i
+/** The text after TO/FROM names one of the user's accounts, or has no words at all. */
+const namesOwnAccount = (target: string): boolean =>
+  !NOT_OWN_ACCOUNT.test(target) && (!/[a-z]{2,}/i.test(target) || ACCOUNT_REF.test(target) || ACCOUNT_NUMBER.test(target))
+/**
+ * Transfer wording that moves the user's own money: not one to or from a person ("WEB TFR TO A
+ * LEE", "TFR FROM PARTNER"), which has a name after TO/FROM and nothing naming an account. That
+ * pays or repays someone, so it never pairs as a transfer between the user's accounts. Nor does
+ * a returned or reversed transfer, which undoes one.
+ */
+const ownTransfer = (description: string): boolean => {
+  if (!TRANSFER_WORD.test(description) || REVERSED.test(description)) return false
+  const target = targetOf(description)
+  return target === undefined || namesOwnAccount(target)
+}
+/** Names one of the user's accounts after TO/FROM ("Withdrawal to 360 Performance Savings XXXXXXX1234"). */
+const toOwnAccount = (description: string): boolean => {
+  const target = targetOf(description)
+  return target !== undefined && namesOwnAccount(target)
+}
+/**
+ * A plain incoming deposit: the line starts with the deposit wording ("DEPOSIT", "ONLINE DEP"),
+ * so a payer's name before it ("ACME CORP DEPOSIT") is income; and not a check, cash, a bonus,
+ * a refund, or ACH income.
+ */
+const PLAIN_DEPOSIT =
+  /^(?!.*\b(?:mobile|remote|check|cash|atm|bonus|rewards?|interest|dividend|refund|rebate|reimb\w*|claim|tax|irs|treas|ach|ppd|ccd|reversal|reversed|returned?|chargeback|nsf)\b)\W*(?:(?:online|ext(?:ernal)?|internal|branch)\s+)?(?:e-?)?(?:deposit|dep)\b/i
+/** A plain outgoing withdrawal: not a purchase, a bill, a premium or a loan payment. */
+const PLAIN_WITHDRAWAL =
+  /^(?!.*\b(?:atm|cash|check|pos|purchase|card|ins|insurance|premium|loan|mortgage|mtg|tax|irs|bill|payment|pymt|pmt)\b).*\b(?:withdrawal|withdrwl|wd)\b/i
+
+/** Peer-to-peer services. A self-transfer goes out and comes back on the same one. */
+const P2P_SERVICES = [/\bzelle\b/i, /\bvenmo\b/i, /\bcash\s*app\b|square\s*cash/i]
+const P2P_WORD = /\bzelle\b|\bvenmo\b|\bcash\s*app\b|square\s*cash/i
+const p2pService = (description: string): number => P2P_SERVICES.findIndex((p) => p.test(description))
+/** Words in a peer payment's description that aren't the counterparty's name. */
+const NOT_A_NAME = new Set([
+  'ZELLE', 'VENMO', 'CASH', 'APP', 'SQUARE', 'PAYMENT', 'PAYMENTS', 'PMT', 'PYMT', 'TO', 'FROM', 'SENT',
+  'RECEIVED', 'RECD', 'TRANSFER', 'XFER', 'WEB', 'ONLINE', 'MOBILE', 'INST', 'INSTANT', 'CONF', 'REF',
+  'DEBIT', 'CREDIT', 'ACH', 'THE', 'AND', 'FOR', 'CASHOUT', 'ADDFUNDS', 'CASHAPP', 'SQUARECASH', 'INC', 'LLC',
+])
+/** Name-like words: confirmation codes carry digits, so they are dropped. */
+const nameWords = (description: string): string[] =>
+  description
+    .toUpperCase()
+    .split(/\s+/)
+    .filter((w) => !/\d/.test(w))
+    .map((w) => w.replace(/[^A-Z]/g, ''))
+    .filter((w) => w.length >= 3 && !NOT_A_NAME.has(w))
+/**
+ * A peer payment pairs only with one on the same service naming the same person: a transfer to
+ * yourself ("ZELLE TO ALEX DOE" / "ZELLE FROM ALEX DOE"), so at least two name words in common.
+ * Two payments to and from different people that happen to match in amount (round amounts are
+ * common) are not one transfer, even when the people share a surname.
+ */
+function samePeerTransfer(out: string, into: string): boolean {
+  const service = p2pService(out)
+  if (service === -1 || service !== p2pService(into)) return false
+  const names = new Set(nameWords(out))
+  return new Set(nameWords(into).filter((w) => names.has(w))).size >= 2
+}
+
+const NOT_A_CARD = String.raw`(?!.*\b(?:mortgage|mtg|loans?|lending|heloc|home\s+equity|escrow|lease|ins|insurance|p\s*&\s*c|auto\s+(?:loan|fin|finance)|purchase|pur|pos|dda|checkcard|check\s+card|debit\s+(?:card|crd|purchase)|dbt\s+(?:card|crd)|visa\s+debit|atm|fee)\b)`
+const CARD_TOKEN = String.raw`\bcrd\s*(?:des:\s*)?(?:auto\s*pay|epay|pmt|pymt)\b|\bto\s+crd\b|\bto\s+credit\s*card\b|\bcrcardpmt\b|\bcc\s*(?:pmt|pymt|payment)\b|\bccpa?ymt\b|\bcardmember\s*serv|\bcard\s*(?:srvc|svcs?|services?)\b|\bapplecard\b|\bbarclaycard\b|\bcredit\s*card\s*(?:auto\s*pay|pmt|pymt|payment|epay)\b|\bcreditcard\b|\bcard\s*(?:pmt|pymt|autopay|auto\s*pay)\b`
+/** Issuers that don't make car or home loans: their name with payment wording is a card payment. */
+const CARD_ISSUER = String.raw`\b(?:amex|american\s+express|discover|citi(?!\s*bike)|barclays|synchrony)\b`
+/**
+ * Banks that also lend for cars and homes. Next to "card", "visa" or "mastercard" and payment
+ * wording their name is a card payment; with only payment wording it may be a loan
+ * (BANK_PAYMENT); with only a card word it may be a debit-card purchase at a venue named for
+ * the bank ("VISA ... CAPITAL ONE ARENA").
+ */
+const BANK_ISSUER = String.raw`\b(?:chase|wells\s+fargo|bank\s+of\s+america|bk\s+of\s+amer|us\s+bank|capital\s+one|td\s+bank|pnc|truist|fifth\s+third|keybank|citizens\s+bank|navy\s+federal)\b`
+const CARD_WORD = String.raw`\b(?:card|visa|mastercard)\b`
+const PAY = String.raw`\b(?:autopay|auto\s*pay|pmt|pymt|payment|e-?payment|epay)\b`
+/**
+ * How a bank account words a payment to a card issuer: card-specific tokens ("Online Banking
+ * payment to CRD 1234"); a card-only
+ * issuer's name with payment wording in either order ("CITI AUTOPAY", "ACH PMT AMEX"); or a
+ * bank's name with a card word and payment wording ("Payment to Chase card ending in 1234",
+ * "BK OF AMER VISA ONLINE PMT"). Not a bare "EPAY", which utilities use too, nor "CARD PAYMENT", which UK banks
+ * write on every debit-card purchase; and never a loan, lease or insurance payment.
+ */
+const CARD_PAYMENT_SENT = new RegExp(
+  `^${NOT_A_CARD}(?:.*(?:${CARD_TOKEN}|${CARD_ISSUER}.*${PAY}|${PAY}.*${CARD_ISSUER})|(?=.*${PAY}).*(?:${BANK_ISSUER}.*${CARD_WORD}|${CARD_WORD}.*${BANK_ISSUER}))`,
+  'i',
+)
+/**
+ * Terser card-side wording ("MOBILE PYMT", "CAPITAL ONE AUTOPAY PYMT", "BA ELECTRONIC PAYMENT",
+ * "Payment Received", Discover's "DIRECTPAY FULL BALANCE"): the whole line, with at most an issuer's name before it and reference
+ * numbers after. A bank account can show the same words on real income ("ONLINE PAYMENT
+ * NORTHWIND CLIENT"), so these count only when paired with a debit worded like a card payment,
+ * never on their own in Phase 1.
+ */
+const CARD_SIDE_HEAD = new RegExp(
+  `^(?!.*\\b(?:from|refund|reversal|returned)\\b)\\W*(?:(?:${BANK_ISSUER}|${CARD_ISSUER}|ba|bank|card)\\s+)*` +
+    `(?:(?:mobile|online|web|internet|electronic|automatic|autopay|auto\\s*pay)\\s+(?:pymt|pmt|payment)(?:\\s+received)?|payment\\s+received|directpay(?:\\s+full\\s+balance)?)\\b`,
+  'i',
+)
+/** Words a bank puts before a reference number. */
+const REFERENCE_WORD = /^(?:conf|confirmation|ref|id|no|nbr|num|trace)$/i
+/**
+ * Card-side wording followed only by reference numbers. The tail is checked in code, one token
+ * at a time: as a regex it backtracked exponentially on long references and froze the tab.
+ */
+const isCardSidePayment = (description: string): boolean => {
+  const head = CARD_SIDE_HEAD.exec(description)
+  if (head === null) return false
+  return description
+    .slice(head[0].length)
+    .split(/[\s\-#:.]+/)
+    .every((token) => token === '' || /\d/.test(token) || REFERENCE_WORD.test(token))
+}
+/** A bank's name with payment wording ("CAPITAL ONE ONLINE PMT"): a card payment or a car loan. */
+const BANK_PAYMENT = new RegExp(`^${NOT_A_CARD}.*(?:${BANK_ISSUER}.*${PAY}|${PAY}.*${BANK_ISSUER})`, 'i')
+const BANK_NAME = new RegExp(BANK_ISSUER, 'i')
+/** Which bank a description names, spelled one way ("BK OF AMER" is "BANK OF AMERICA"). */
+const bankNamed = (description: string): string | undefined =>
+  BANK_NAME.exec(description)?.[0].toLowerCase().replace(/\s+/g, ' ').replace('bk of amer', 'bank of america')
+/** Paychecks are never one side of an internal transfer, even when the amount matches. */
+const PAYROLL = /\bpayroll\b|\bpayrl\b|\bpaycheck\b|\bdir(?:ect)?\s*dep(?:osit)?\b|\bsalary\b|\badp\b|\bgusto\b|\bpaychex\b/i
+
+/** ACH between institutions can take three business days; a holiday weekend adds two more. */
+const PAIR_WINDOW_DAYS = 7
+const DAY_MS = 86_400_000
+
+/** Calendar-day number of a date's local year/month/day: ignores time of day and DST. */
+const dayNumber = (d: Date): number => Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / DAY_MS
+
+const toCents = (amount: number): number => Math.round(amount * 100)
+
+/**
+ * A card's side of a payment worded as a transfer from the paying account: Apple Card writes
+ * "INTERNET TRANSFER FROM ACCOUNT ENDING IN 1234". Not any transfer in ("TRANSFER FROM
+ * BROKERAGE"), which is the far side of some other move.
+ */
+const CARD_SIDE_TRANSFER = /\btransfer\s+from\s+(?:acct|account)\s+ending\s+(?:in\s+)?\d{2,}\b/i
+
+/** A payment that bounced or was undone: never the card side of a payment that went through. */
+const REVERSED = /\b(?:reversal|reversed|returned?|refund(?:ed)?|chargeback|nsf)\b/i
+
+const isCardPaymentReceived = (tx: Transaction): boolean =>
+  tx.type === 'credit' && !REVERSED.test(tx.description) && CARD_PAYMENT_RECEIVED.some((p) => p.test(tx.description))
+
+/** What may follow "THANK YOU" on a bare card line: punctuation, numbers, a channel ("-Mobile"). */
+const THANK_YOU_TAIL = String.raw`[^a-z]*thank(?:\s*you)?[^a-z]*(?:(?:mobile|web|online|internet|phone|electronic|ach|auto|automatic)[^a-z]*)?$`
+const BARE_THANK_YOU =
+  String.raw`\W*(?:(?:autopay|auto\s*pay|automatic|online|mobile|electronic|internet|web|ach)\s+){0,2}(?:e-?)?payment(?:\s+received)?` +
+  THANK_YOU_TAIL +
+  String.raw`|\W*thank\s*you\s+for\s+(?:your\s+)?payment[^a-z]*$`
+/**
+ * A card statement's bare thank-you line ("PAYMENT THANK YOU", "AUTOPAY PAYMENT - THANK YOU",
+ * "Payment Thank You-Mobile"), with nothing but punctuation, numbers and a channel around the
+ * words. Counted whatever its sign: a card file's sign convention can be misread when it has
+ * few rows. A biller names itself before or after the payment word ("COMCAST PAYMENT THANK
+ * YOU", "ONLINE PAYMENT TO CITY WATER - THANK YOU"), so a bank-side bill isn't caught.
+ */
+const CARD_THANK_YOU_LINE = new RegExp(`^(?:${BARE_THANK_YOU})`, 'i')
+/** The same line after the issuer's name ("CHASE PAYMENT THANK YOU"): a credit only, since a
+ * bank-side debit naming the issuer is the payment itself, which stays spending unpaired. */
+const ISSUER_THANK_YOU_LINE = new RegExp(`^\\W*(?:${BANK_ISSUER}|${CARD_ISSUER}|ba)\\s+(?:${BARE_THANK_YOU})`, 'i')
+
+/** "PAYMENT THANK YOU" anywhere in a credit ("CHASE CARD PAYMENT THANK YOU", "... REF IB12AB"). */
+const PAYMENT_THANK_YOU = /^(?!.*\bfrom\b).*\bpayment\s+thank\s*you\b/i
+
+/** Phase 1 — a card statement's payment line, a transfer on its own. */
+const isCardLine = (tx: Transaction): boolean => {
+  const d = tx.description
+  if (REVERSED.test(d)) return false
+  if (CARD_THANK_YOU_LINE.test(d)) return true
+  return (
+    tx.type === 'credit' &&
+    (ISSUER_THANK_YOU_LINE.test(d) || PAYMENT_THANK_YOU.test(d) || CARD_LINE_WORDING.some((p) => p.test(d)))
+  )
+}
+
+
+/**
+ * How strongly a same-amount debit and credit read as two sides of one transfer; 0 if not.
+ * Each tier is paired before the next, so a weaker reading never takes a stronger one's partner:
+ *  5 — a card-side payment line, and a debit worded like a card payment (CARD_PAYMENT_SENT);
+ *  4 — terser card-side wording and a card-payment debit; a transfer word on both sides; or a
+ *      peer payment to and from the same person on the same service;
+ *  3 — a card-side payment line, or terser card-side wording naming the same bank, with a
+ *      bank's payment that could also be a loan ("CAPITAL ONE ONLINE PMT"). Below the real
+ *      card payments, so a car loan only pairs with a card line nothing better claimed; or a
+ *      card payment debit with a card side worded as a transfer from the paying account
+ *      (CARD_SIDE_TRANSFER). Below a transfer worded on both sides, so a real transfer between
+ *      the user's accounts pairs first;
+ *  2 — a transfer word on one side and a plain deposit or withdrawal on the other; or a plain
+ *      withdrawal and deposit that each name one of the user's accounts after TO/FROM;
+ * Never: a peer payment with anything else; a card-side payment line with a bill or a bare
+ * transfer (the line is a transfer on its own, so pairing would only hide the debit); ACH
+ * alone, which most electronic bills and income carry; a check, cash or bonus deposit.
+ */
+function pairStrength(debit: Transaction, credit: Transaction): number {
+  const out = debit.description
+  const into = credit.description
+  if (P2P_WORD.test(out) || P2P_WORD.test(into)) return samePeerTransfer(out, into) ? 4 : 0
+  if (isCardPaymentReceived(credit)) {
+    if (CARD_PAYMENT_SENT.test(out)) return 5
+    // A bank's payment may be a car loan, and loose thank-you wording may be income: only a
+    // card line that stands on its own pairs with one.
+    return isCardLine(credit) && BANK_PAYMENT.test(out) ? 3 : 0
+  }
+  if (isCardSidePayment(into)) {
+    if (CARD_PAYMENT_SENT.test(out)) return 4
+    const bank = bankNamed(out)
+    if (BANK_PAYMENT.test(out) && bank !== undefined && bank === bankNamed(into)) return 3
+  }
+  const outTransfer = ownTransfer(out)
+  const intoTransfer = ownTransfer(into)
+  if (outTransfer && intoTransfer) return 4
+  if (CARD_SIDE_TRANSFER.test(into) && !REVERSED.test(into) && CARD_PAYMENT_SENT.test(out)) return 3
+  if ((outTransfer && PLAIN_DEPOSIT.test(into)) || (intoTransfer && PLAIN_WITHDRAWAL.test(out))) return 2
+  if (PLAIN_WITHDRAWAL.test(out) && PLAIN_DEPOSIT.test(into) && toOwnAccount(out) && toOwnAccount(into)) return 2
+  return 0
+}
+
+/**
+ * Match transactions that are transfers between the user's own accounts.
+ *
+ * Phase 1 flags descriptions that are transfers on their own (TRANSFER_PATTERNS), and
+ * a card statement's payment line (isCardLine).
+ *
+ * Phase 2 pairs a debit in one file with a credit in another: the two sides of one transfer
+ * or card payment. A pair needs the exact same amount to the cent, dates at most
+ * PAIR_WINDOW_DAYS calendar days apart, and wording that fits (pairStrength). Pairing is
+ * one-to-one, so one card payment cannot cancel several similar-sized rows. Tiers are paired
+ * strongest first, each with a maximum matching (see maximumMatching). Phase 1 rows stay
+ * eligible as partners: that is how a checking-side card payment ("... CRD AUTOPAY") becomes a
+ * transfer, by its card-side counterpart.
+ *
+ * Rows within one file are never paired: without account identity a same-file debit and
+ * credit are as likely to be a charge and its refund as a transfer.
+ */
 export function detectTransfers(transactions: Transaction[]): Set<string> {
   const transferIds = new Set<string>()
 
-  // Phase 1: unambiguous transfer-service keywords only
-  const TRANSFER_PATTERNS = [
-    /\bzelle\b/i,
-    /\bvenmo\b/i,
-    /cashapp|cash\s+app/i,
-    /\bpaypal\s+transfer/i,              // "PayPal Transfer" — not "PayPal *MERCHANT"
-    /online\s+transfer/i,
-    /account\s+transfer/i,
-    /internal\s+transfer/i,
-    /ach\s+transfer/i,
-    /wire\s+transfer/i,
-    /funds\s+transfer/i,
-    /transfer\s+(from|to)\b/i,           // "Transfer from Checking", "Transfer to Savings"
-    /\bxfer\b/i,
-    // Credit card autopay / bill-pay — exact phrases banks use on the card statement side
-    /autopay\s+payment/i,                // "AUTOPAY PAYMENT - THANK YOU" (Amex)
-    /payment\s+thank\s+you/i,            // "PAYMENT THANK YOU" (BofA, Chase)
-    /credit\s+card\s+payment/i,          // generic CC payment line on checking side
-    /\bautopay\b.*\bcredit\b/i,          // "AUTOPAY CREDIT" variations
-  ]
-
   for (const tx of transactions) {
-    if (TRANSFER_PATTERNS.some((p) => p.test(tx.description))) {
+    if (isCardLine(tx) || TRANSFER_PATTERNS.some((p) => p.test(tx.description))) {
       transferIds.add(tx.id)
     }
   }
 
-  // Phase 2: amount matching across files (same amount ± 1%, within 3 days, different files).
-  // Uses a bucket Map keyed by rounded-cent amount to avoid O(n²) comparisons.
-  const sourceFiles = new Set(transactions.map((tx) => tx.sourceFile))
-  if (sourceFiles.size > 1) {
-    const debits = transactions.filter((tx) => tx.type === 'debit' && !transferIds.has(tx.id))
-    const credits = transactions.filter((tx) => tx.type === 'credit' && !transferIds.has(tx.id))
-
-    // Index credits by their amount in cents (rounded) for fast lookup
-    const creditsByAmount = new Map<number, typeof credits>()
-    for (const credit of credits) {
-      const key = Math.round(credit.amount * 100)
-      const bucket = creditsByAmount.get(key)
-      if (bucket) bucket.push(credit)
-      else creditsByAmount.set(key, [credit])
-    }
-
-    for (const debit of debits) {
-      const centKey = Math.round(debit.amount * 100)
-      // Check buckets within ±1% — that's at most a few cent-keys above/below
-      const spread = Math.ceil(centKey * 0.01) + 1
-      for (let k = centKey - spread; k <= centKey + spread; k++) {
-        const candidates = creditsByAmount.get(k)
-        if (!candidates) continue
-        for (const credit of candidates) {
-          if (debit.sourceFile === credit.sourceFile) continue
-          const amountDiff = Math.abs(debit.amount - credit.amount) / debit.amount
-          const daysDiff = Math.abs(debit.date.getTime() - credit.date.getTime()) / 86400000
-          if (amountDiff <= 0.01 && daysDiff <= 3) {
-            transferIds.add(debit.id)
-            transferIds.add(credit.id)
-          }
-        }
-      }
-    }
+  for (const [debitId, creditId] of pairAcrossFiles(transactions)) {
+    transferIds.add(debitId)
+    transferIds.add(creditId)
   }
 
   return transferIds
+}
+
+interface PairCandidate {
+  debit: Transaction
+  credit: Transaction
+  strength: number
+  days: number
+}
+
+function pairAcrossFiles(transactions: Transaction[]): Array<[string, string]> {
+  const creditsByCents = new Map<number, Transaction[]>()
+  for (const tx of transactions) {
+    if (tx.type !== 'credit' || PAYROLL.test(tx.description)) continue
+    const key = toCents(tx.amount)
+    const bucket = creditsByCents.get(key)
+    if (bucket) bucket.push(tx)
+    else creditsByCents.set(key, [tx])
+  }
+
+  const candidates: PairCandidate[] = []
+  for (const debit of transactions) {
+    if (debit.type !== 'debit') continue
+    const bucket = creditsByCents.get(toCents(debit.amount))
+    if (!bucket) continue
+    for (const credit of bucket) {
+      if (credit.sourceFile === debit.sourceFile) continue
+      const days = Math.abs(dayNumber(debit.date) - dayNumber(credit.date))
+      if (days > PAIR_WINDOW_DAYS) continue
+      const strength = pairStrength(debit, credit)
+      if (strength === 0) continue
+      candidates.push({ debit, credit, strength, days })
+    }
+  }
+
+  const used = new Set<string>()
+  const pairs: Array<[string, string]> = []
+  for (const strength of [5, 4, 3, 2]) {
+    const tier = candidates.filter(
+      (c) => c.strength === strength && !used.has(c.debit.id) && !used.has(c.credit.id),
+    )
+    for (const [debitId, creditId] of maximumMatching(tier)) {
+      used.add(debitId)
+      used.add(creditId)
+      pairs.push([debitId, creditId])
+    }
+  }
+  return pairs
+}
+
+/**
+ * Closest dates first, then augmenting paths for any debit that left unpaired, so the result
+ * has as many pairs as these candidates allow. A recurring same-amount transfer that posts
+ * late, into the next one's window, then can't cost two rows their partners.
+ */
+function maximumMatching(candidates: PairCandidate[]): Array<[string, string]> {
+  const options = new Map<string, PairCandidate[]>()
+  for (const c of candidates) {
+    const list = options.get(c.debit.id)
+    if (list) list.push(c)
+    else options.set(c.debit.id, [c])
+  }
+  for (const list of options.values()) list.sort((a, b) => a.days - b.days)
+
+  const debitOfCredit = new Map<string, string>()
+  const paired = new Set<string>()
+  for (const c of [...candidates].sort((a, b) => a.days - b.days)) {
+    if (paired.has(c.debit.id) || debitOfCredit.has(c.credit.id)) continue
+    debitOfCredit.set(c.credit.id, c.debit.id)
+    paired.add(c.debit.id)
+  }
+
+  const augment = (debitId: string, tried: Set<string>): boolean => {
+    for (const { credit } of options.get(debitId) ?? []) {
+      if (tried.has(credit.id)) continue
+      tried.add(credit.id)
+      const holder = debitOfCredit.get(credit.id)
+      if (holder === undefined || augment(holder, tried)) {
+        debitOfCredit.set(credit.id, debitId)
+        return true
+      }
+    }
+    return false
+  }
+  for (const debitId of options.keys()) {
+    if (!paired.has(debitId) && augment(debitId, new Set())) paired.add(debitId)
+  }
+  return [...debitOfCredit].map(([creditId, debitId]) => [debitId, creditId])
 }
