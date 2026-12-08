@@ -167,6 +167,10 @@ describe('normalizeVendorName — peer payments', () => {
     expect(normalizeVendorName('ZELLE TO JANE SITTER ON 02/10 REF # PP0XYZ')).toBe('Zelle Jane Sitter')
   })
 
+  it('shows a payee whose surname is a brand under their name, not the brand', () => {
+    expect(normalizeVendorName('ZELLE TO PARIS HILTON')).toBe('Zelle Paris Hilton')
+  })
+
   it('shows a returned peer payment under the payee it undoes', () => {
     expect(normalizeVendorName('ZELLE PAYMENT RETURNED JANE DOE')).toBe(normalizeVendorName('ZELLE TO JANE DOE'))
   })

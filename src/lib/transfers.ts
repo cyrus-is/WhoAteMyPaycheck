@@ -159,11 +159,16 @@ export function peerVendor(description: string): string | undefined {
   return name === '' ? app : `${app} ${name}`
 }
 
-/** Money moved from a bank account into the user's own peer-app balance. */
-const WALLET_TOP_UP = /\badd\s*(?:funds|cash|money)\b|\baddfunds\b|\btop\s*-?\s*up\b/i
+/**
+ * The start of a peer-app line, before its payee and memo (TO, FROM, FOR, a quote): what the
+ * app says happened. A memo can say anything ("ZELLE TO JANE DOE FOR PHONE TOP UP").
+ */
+const PEER_HEAD = String.raw`^(?:(?!\b(?:to|from|for)\b|["']).)*`
+/** Money moved from a bank account into the user's own peer-app balance ("VENMO ADDFUNDS"). */
+export const WALLET_TOP_UP = new RegExp(String.raw`${PEER_HEAD}(?:\badd\s*(?:funds|cash|money)\b|\baddfunds\b|\btop\s*-?\s*up\b)`, 'i')
 
 /** A peer-app payment, not a payment to a peer app's credit card ("VENMO CREDIT CARD PMT", PEER_CARD_PAYMENT). */
-const isPeerPayment = (description: string): boolean =>
+export const isPeerPayment = (description: string): boolean =>
   P2P_WORD.test(description) && !PEER_CARD_PAYMENT.test(description)
 
 const NOT_A_CARD = String.raw`(?!.*\b(?:mortgage|mtg|loans?|lending|heloc|home\s+equity|escrow|lease|ins|insurance|p\s*&\s*c|auto\s+(?:loan|fin|finance)|purchase|pur|pos|dda|checkcard|check\s+card|debit\s+(?:card|crd|purchase)|dbt\s+(?:card|crd)|visa\s+debit|atm|fee)\b)`
@@ -250,6 +255,8 @@ const CARD_SIDE_TRANSFER = /\btransfer\s+from\s+(?:acct|account)\s+ending\s+(?:i
 
 /** A payment that bounced or was undone: never the card side of a payment that went through. */
 export const REVERSED = /\b(?:reversal|reversed|returned?|refund(?:ed)?|chargeback|nsf)\b/i
+/** A peer payment returned ("ZELLE PAYMENT RETURNED JANE DOE"), not one whose memo mentions a refund. */
+export const PEER_RETURNED = new RegExp(`${PEER_HEAD}(?:${REVERSED.source})`, 'i')
 
 const isCardPaymentReceived = (tx: Transaction): boolean =>
   tx.type === 'credit' && !REVERSED.test(tx.description) && CARD_PAYMENT_RECEIVED.some((p) => p.test(tx.description))
@@ -356,7 +363,7 @@ export function detectTransfers(transactions: Transaction[]): Set<string> {
     // pair in Phase 2 makes it a transfer. One received is a transfer, and so is topping up
     // the user's own balance ("VENMO ADDFUNDS"); one returned undoes a payment, so it isn't.
     const flagged = isPeerPayment(tx.description)
-      ? (tx.type === 'credit' && !REVERSED.test(tx.description)) || WALLET_TOP_UP.test(tx.description)
+      ? (tx.type === 'credit' && !PEER_RETURNED.test(tx.description)) || WALLET_TOP_UP.test(tx.description)
       : isCardLine(tx) || TRANSFER_PATTERNS.some((p) => p.test(tx.description))
     if (flagged) {
       transferIds.add(tx.id)

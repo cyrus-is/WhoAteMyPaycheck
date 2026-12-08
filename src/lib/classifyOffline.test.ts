@@ -80,4 +80,13 @@ describe('classifyOffline', () => {
     }
     expect(withOfflineAnswer(returned)).toMatchObject({ category: 'Other', subcategory: 'Peer Payment' })
   })
+
+  it("doesn't read a peer payment's payee as a dictionary brand", async () => {
+    await loadMerchantDict()
+    const sent: Transaction = {
+      id: 'p', date: new Date(2024, 0, 10), description: 'ZELLE TO PARIS HILTON', amount: 80,
+      type: 'debit', category: 'Other', subcategory: '', sourceFile: 'checking.csv',
+    }
+    expect(withOfflineAnswer(sent)).toMatchObject({ category: 'Other', subcategory: 'Peer Payment' })
+  })
 })

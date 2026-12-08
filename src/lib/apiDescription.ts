@@ -10,10 +10,16 @@ const HOLDER_NAME = new RegExp(String.raw`\b(?:INDN|IND\s*NAME|IND\s*ID)\s*:.*?(
 const ID_FIELD = /\b(?:(?:CO|ORIG)\s*ID|TRACE\s*#?|EED|TRN)\s*:\s*\S*/gi
 /** BofA's bare "ID:" field, one token: an account number, or the payee ("ID:UBER"). */
 const BARE_ID = /\bID\s*:\s*(\S*)/gi
-/** A masked account number anywhere ("ACCT XXXX1234", "XXXX 1234", "ACCT ...1234", "Confirmation# *****5678"). */
-const MASKED_NUMBER = /(^|[^A-Za-z0-9])[X*.]{2,}\s?\d{2,}/gi
+/** A masked account number anywhere ("XXXX1234", "XXXX-1234", "x1234", "...1234", "*****5678"). */
+const MASKED_NUMBER = /(^|[^A-Za-z0-9])[X*.]+[\s-]?\d{2,}/gi
 /** An account number after an account word ("ACCT 0012345678", "TO CHK 1234567890", "ENDING IN 1234"); the word stays. */
-const ACCOUNT_NUMBER = /\b(ACCT|ACCOUNT|A\/C|CHK|CHECKING|SAV|SAVINGS|ENDING(?:\s+IN)?)(\s*(?:#|NO\.?|NUMBER)?\s*:?\s*)\d{4,}\b/gi
+const ACCOUNT_NUMBER = /\b(ACCT|ACCOUNT|A\/C|CHK|CHECKING|SAV|SAVINGS|ENDING(?:\s+IN)?)(\s*(?:#|NO\.?|NBR|NUM(?:BER)?)?\s*:?\s*)\d[\d-]{2,}\d\b/gi
+/**
+ * Any run of seven or more digits, hyphens allowed ("ID NBR: 99887766", "1234-5678-9012"): an
+ * account, reference or phone number, which says nothing about the merchant. Shorter runs stay
+ * (store numbers, "7-ELEVEN 32145", a "DESC DATE:240102").
+ */
+const LONG_NUMBER = /\b\d[\d-]{5,}\d\b/g
 
 /**
  * A description as sent to the API: the merchant's words, without the holder's name or
@@ -27,6 +33,7 @@ export function apiDescription(description: string): string {
     .replace(BARE_ID, (field, value: string) => (/\d/.test(value) ? '' : field))
     .replace(MASKED_NUMBER, '$1')
     .replace(ACCOUNT_NUMBER, '$1')
+    .replace(LONG_NUMBER, '')
     .replace(/\s+/g, ' ')
     .trim()
 }

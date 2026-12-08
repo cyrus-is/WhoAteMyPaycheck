@@ -898,4 +898,16 @@ describe('detectTransfers — peer payments', () => {
     ]
     expect(detectTransfers(txns).has('o')).toBe(false)
   })
+
+  it('reads refund and top-up words in a peer memo as the memo', () => {
+    const txns = [
+      makeTx({ id: 'back', type: 'credit', amount: 40, description: 'VENMO FROM JANE "refund for dinner"' }),
+      makeTx({ id: 'sent', type: 'debit', amount: 25, description: 'ZELLE TO JANE DOE FOR PHONE TOP UP' }),
+      makeTx({ id: 'ret', type: 'credit', amount: 100, description: 'ZELLE PAYMENT RETURNED JANE DOE' }),
+    ]
+    const flagged = detectTransfers(txns)
+    expect(flagged.has('back')).toBe(true)
+    expect(flagged.has('sent')).toBe(false)
+    expect(flagged.has('ret')).toBe(false)
+  })
 })

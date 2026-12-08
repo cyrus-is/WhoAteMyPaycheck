@@ -50,4 +50,12 @@ describe('apiDescription', () => {
     expect(apiDescription('PAYMENT FROM ACCOUNT ENDING IN 1234')).toBe('PAYMENT FROM ACCOUNT ENDING IN')
     expect(apiDescription('NORTHWIND CORP SEC:WEB IND ID:ALEX DOE IND NAME:ALEX DOE')).toBe('NORTHWIND CORP SEC:WEB')
   })
+
+  it('strips account numbers with a hyphen, a single x, or seven or more digits', () => {
+    expect(apiDescription('NORTHWIND ACCT XXXX-1234 WEB')).toBe('NORTHWIND ACCT WEB')
+    expect(apiDescription('NORTHWIND ACCT x1234')).toBe('NORTHWIND ACCT')
+    expect(apiDescription('LOAN PMT ACCT NO 12-345678')).toBe('LOAN PMT ACCT')
+    expect(apiDescription('NORTHWIND ACCT# 1234-5678-9012')).toBe('NORTHWIND ACCT')
+    expect(apiDescription('NORTHWIND PAYMENT ID NBR: 99887766')).toBe('NORTHWIND PAYMENT ID NBR:')
+  })
 })

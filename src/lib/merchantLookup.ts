@@ -14,7 +14,7 @@
 
 import type { Category } from './types'
 import { normalizeMerchant, PROCESSOR_PREFIXES, stripProcessorPrefix } from './merchant'
-import { CARD_PAYMENT_SENT, PEER_CARD_PAYMENT, REVERSED } from './transfers'
+import { CARD_PAYMENT_SENT, isPeerPayment, PEER_CARD_PAYMENT, PEER_RETURNED, WALLET_TOP_UP } from './transfers'
 
 // Re-exported for callers/tests that used to import processor-prefix handling from here —
 // the canonical implementation now lives in merchant.ts alongside the rest of normalization.
@@ -704,7 +704,7 @@ const notPeerPayment = (pattern: RegExp): RegExp =>
 
 const TRANSFER: MerchantRule[] = [
   // Topping up the user's own peer-app balance moves money, it doesn't spend it.
-  { name: 'Peer App Top-up',      pattern: new RegExp(`^(?=.*(?:${PEER_APP.source})).*(?:\\bADD\\s*(?:FUNDS|CASH|MONEY)\\b|\\bADDFUNDS\\b|\\bTOP\\s*-?\\s*UP\\b)`, 'i'), category: 'Transfer', subcategory: 'Transfer', generic: true, requiresDebit: true },
+  { name: 'Peer App Top-up',      pattern: new RegExp(`^(?=.*(?:${PEER_APP.source}))(?=${WALLET_TOP_UP.source})`, 'i'), category: 'Transfer', subcategory: 'Transfer', generic: true, requiresDebit: true },
   // Peer-to-peer apps. Money in is usually a reimbursement or a move from the user's own
   // account, so it stays a Transfer. Money out usually pays a person (a sitter, a cleaner),
   // which is spending: see 'Peer Payment' in OTHER, last, so a rent or mortgage paid by Zelle
@@ -712,7 +712,7 @@ const TRANSFER: MerchantRule[] = [
   // by transfers.ts's cross-file pairing when both accounts are loaded. Generic: the app's name
   // isn't the vendor, so display grouping uses the payee, not one "Zelle" bucket.
   // A returned peer payment undoes one sent: filed with it, so the two cancel.
-  { name: 'Peer Payment Returned', pattern: new RegExp(`^(?=.*(?:${PEER_APP.source})).*(?:${REVERSED.source})`, 'i'), category: 'Other', subcategory: 'Peer Payment', generic: true, requiresCredit: true },
+  { name: 'Peer Payment Returned', pattern: new RegExp(`^(?=.*(?:${PEER_APP.source}))(?=${PEER_RETURNED.source})`, 'i'), category: 'Other', subcategory: 'Peer Payment', generic: true, requiresCredit: true },
   { name: 'Venmo',                pattern: /\bVENMO\b/i,                                    category: 'Transfer', subcategory: 'Transfer', generic: true, requiresCredit: true },
   { name: 'Zelle',                pattern: /\bZELLE\b/i,                                    category: 'Transfer', subcategory: 'Transfer', generic: true, requiresCredit: true },
   { name: 'Cash App',             pattern: /\bCASH\s*APP\b|SQUARE\s*CASH/i,                     category: 'Transfer', subcategory: 'Transfer', generic: true, requiresCredit: true },
@@ -850,7 +850,7 @@ const EDUCATION: MerchantRule[] = [
 const OTHER: MerchantRule[] = [
   { name: 'Donation',              pattern: /\bDONATION\b|\bCHARITY\b|\bRED\s*CROSS\b/i,       category: 'Other', subcategory: 'Donation', generic: true },
   { name: 'Property Tax',          pattern: /\bPROPERTY\s*TAX\b/i,                             category: 'Other', subcategory: 'Property Tax', generic: true },
-  // Money sent by a peer-to-peer app, when no merchant rule above recognized the payee.
+  // Money sent by a peer-to-peer app, when no generic keyword rule above recognized the payee.
   { name: 'Peer Payment',          pattern: PEER_APP, category: 'Other', subcategory: 'Peer Payment', generic: true, requiresDebit: true },
 ]
 
@@ -898,9 +898,13 @@ export const ALL_RULES: MerchantRule[] = [
 // ---------------------------------------------------------------------------
 
 function matchRules(text: string, type: 'debit' | 'credit' | undefined): ClassificationResult | null {
+  // A peer payment sent names a person, whose surname can be a brand ("ZELLE TO PARIS HILTON"):
+  // only the generic keyword rules (rent, daycare, donation, ...) read it.
+  const peerSent = type !== 'credit' && isPeerPayment(text)
   for (const rule of ALL_RULES) {
     if (rule.requiresCredit && type === 'debit') continue
     if (rule.requiresDebit && type === 'credit') continue
+    if (peerSent && !rule.generic) continue
     if (rule.pattern.test(text)) {
       return {
         category: rule.category,

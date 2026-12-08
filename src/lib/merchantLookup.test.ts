@@ -611,4 +611,23 @@ describe('classifyByMerchant — bills, card payments and peer payments', () => 
     expect(classifyByMerchant('ZELLE TO JANE DOE FOR CARD PMT', 'debit')?.subcategory).toBe('Peer Payment')
     expect(classifyByMerchant('VENMO CREDIT CARD PMT', 'debit')?.subcategory).toBe('Card Payment')
   })
+
+  it.each(['ZELLE TO PARIS HILTON', 'VENMO TO JOHN MARRIOTT', 'ZELLE TO ANNE KROGER', 'ZELLE TO JOHN HERTZ', 'CASH APP*JOHN SHELL'])(
+    'files %j, a payee whose surname is a brand, as a peer payment',
+    (description) => {
+      expect(classifyByMerchant(description, 'debit')?.subcategory).toBe('Peer Payment')
+    },
+  )
+
+  it('still files a peer payment by a generic keyword in it', () => {
+    expect(classifyByMerchant('ZELLE TO SUNSHINE DAYCARE', 'debit')?.category).toBe('Childcare')
+    expect(classifyByMerchant('ZELLE TO OAKWOOD APTS RENT', 'debit')?.category).toBe('Housing')
+  })
+
+  it('reads refund and top-up words in a peer memo as the memo', () => {
+    expect(classifyByMerchant('VENMO FROM JANE "refund for dinner"', 'credit')?.category).toBe('Transfer')
+    expect(classifyByMerchant('ZELLE FROM JOHN FOR RETURNED ITEM', 'credit')?.category).toBe('Transfer')
+    expect(classifyByMerchant('ZELLE TO JANE DOE FOR PHONE TOP UP', 'debit')?.subcategory).toBe('Peer Payment')
+    expect(classifyByMerchant('VENMO ADDFUNDS', 'debit')?.category).toBe('Transfer')
+  })
 })
