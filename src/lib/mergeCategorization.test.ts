@@ -20,13 +20,13 @@ const file = (...transactions: Transaction[]): LoadedFile[] => [{ id: 'f', name:
 const rows = (files: LoadedFile[]) => Object.fromEntries(files[0].transactions.map((t) => [t.id, t]))
 
 describe('mergeCategorization', () => {
-  it("keeps the run's answer as it came back, even with no subcategory, over an offline match", () => {
+  it("keeps the run's answer over an offline match; one without a subcategory takes the category's name", () => {
     const merged = mergeCategorization(
       file(tx('a', 'NETFLIX.COM', { category: 'Subscriptions', subcategory: 'Streaming' })),
       [{ id: 'a', category: 'Shopping', subcategory: '' }],
       { modeChangedRun: true, heldAtStart: new Set() },
     )
-    expect(rows(merged).a).toMatchObject({ category: 'Shopping', subcategory: '' })
+    expect(rows(merged).a).toMatchObject({ category: 'Shopping', subcategory: 'Shopping' })
   })
 
   it('keeps an answer for a row paired mid-run, for its release', () => {

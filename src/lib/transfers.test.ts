@@ -402,6 +402,32 @@ describe('detectTransfers — card payments', () => {
     expect(detectTransfers([makeTx({ id: 'c', type: 'credit', description: 'CHASE PAYMENT THANK YOU' })]).has('c')).toBe(true)
   })
 
+  it.each(['PAYMENT THANK YOU REF IB12AB', 'CHASE CARD PAYMENT THANK YOU', 'E-PAYMENT - THANK YOU'])(
+    'flags the card line %j on its own, as a credit',
+    (description) => {
+      expect(detectTransfers([makeTx({ id: 'c', type: 'credit', description })]).has('c')).toBe(true)
+    },
+  )
+
+  it.each(['ONLINE TFR TO SAV9876', 'TFR TO SHARE 01', 'ONLINE TRANSFER TO CHK1234'])(
+    'reads %j as a transfer to your own account',
+    (description) => {
+      const txns = [
+        makeTx({ id: 'out', type: 'debit', amount: 500, sourceFile: 'checking.csv', date: new Date('2024-04-02'), description }),
+        makeTx({ id: 'dep', type: 'credit', amount: 500, sourceFile: 'savings.csv', date: new Date('2024-04-03'), description: 'E-DEPOSIT' }),
+      ]
+      expect(detectTransfers(txns).has('dep')).toBe(true)
+    },
+  )
+
+  it('does not pair a returned Apple Card payment', () => {
+    const txns = [
+      makeTx({ id: 'chk', type: 'debit', amount: 300, sourceFile: 'checking.csv', date: new Date('2024-03-04'), description: 'APPLECARD GSBANK PAYMENT' }),
+      makeTx({ id: 'card', type: 'credit', amount: 300, sourceFile: 'apple.csv', date: new Date('2024-03-05'), description: 'RETURNED ACH DEPOSIT INTERNET TRANSFER FROM ACCOUNT ENDING IN 1234' }),
+    ]
+    expect(detectTransfers(txns).has('chk')).toBe(false)
+  })
+
   it('does not pair two transfers that each name a person', () => {
     const txns = [
       makeTx({ id: 'rent', type: 'debit', amount: 1200, sourceFile: 'checking.csv', date: new Date('2024-04-02'), description: 'WEB TFR TO A LEE' }),

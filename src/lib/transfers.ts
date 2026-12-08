@@ -50,12 +50,13 @@ const CARD_PAYMENT_RECEIVED = [...CARD_LINE_WORDING, ...CARD_THANK_YOU]
 // real rows as a false pair is worse than leaving a true pair unmatched, which stays visible.
 const TRANSFER_WORD = /\b(?:transfer|xfer|trnsfr|trf|tfr)\b/i
 /**
- * Words that name an account or an institution rather than a person. Not "IRA", "ROTH" or "CU"
+ * Words that name an account or an institution rather than a person, digits may follow
+ * ("SAV9876"), and a credit union's "SHARE" accounts. Not "IRA", "ROTH" or "CU"
  * alone, which can be names ("TO IRA COHEN"): "CU" counts as a credit union's suffix, after its
  * name and at the end or before a number ("FROM NORTHWIND CU").
  */
 const ACCOUNT_REF =
-  /\b(?:sav(?:ings?)?|chk|chking|checking|acct|account|brokerage|invest\w*|(?:roth|traditional|trad)\s+ira|ira\s+(?:acct|account|contrib\w*)|401k|hsa|mmkt|money\s+market|bank|fcu|credit\s+union|external|internal)\b|\S\s+cu(?=\s*$|\s+[\d#*.])/i
+  /\b(?:sav(?:ings?)?|chk|chking|checking|acct|account|brokerage|invest\w*|(?:roth|traditional|trad)\s+ira|ira\s+(?:acct|account|contrib\w*)|401k|hsa|mmkt|money\s+(?:market|mkt)|share(?:\s+draft)?|shr|bank|fcu|credit\s+union|external|internal)(?=\b|\d)|\S\s+cu(?=\s*$|\s+[\d#*.])/i
 /** A masked account number as the first thing after TO/FROM ("TO XXXXXX1234"), not after a name. */
 const MASKED_ACCOUNT = /^[x*.]{2,}\s*\d{2,}/i
 /**
@@ -74,7 +75,7 @@ const ownTransfer = (description: string): boolean => {
  * a refund, or ACH income.
  */
 const PLAIN_DEPOSIT =
-  /^(?!.*\b(?:mobile|remote|check|cash|atm|bonus|rewards?|interest|dividend|refund|rebate|reimb\w*|claim|tax|irs|treas|ach|ppd|ccd)\b)\W*(?:(?:online|ext(?:ernal)?|internal|branch|e-?)\s+)?(?:deposit|dep)\b/i
+  /^(?!.*\b(?:mobile|remote|check|cash|atm|bonus|rewards?|interest|dividend|refund|rebate|reimb\w*|claim|tax|irs|treas|ach|ppd|ccd)\b)\W*(?:(?:online|ext(?:ernal)?|internal|branch)\s+)?(?:e-?)?(?:deposit|dep)\b/i
 /** A plain outgoing withdrawal: not a purchase, a bill, a premium or a loan payment. */
 const PLAIN_WITHDRAWAL =
   /^(?!.*\b(?:atm|cash|check|pos|purchase|card|ins|insurance|premium|loan|mortgage|mtg|tax|irs|bill|payment|pymt|pmt)\b).*\b(?:withdrawal|withdrwl|wd)\b/i
@@ -195,7 +196,7 @@ const isCardPaymentReceived = (tx: Transaction): boolean =>
 /** What may follow "THANK YOU" on a bare card line: punctuation, numbers, a channel ("-Mobile"). */
 const THANK_YOU_TAIL = String.raw`[^a-z]*thank(?:\s*you)?[^a-z]*(?:(?:mobile|web|online|internet|phone|electronic|ach|auto|automatic)[^a-z]*)?$`
 const BARE_THANK_YOU =
-  String.raw`\W*(?:(?:autopay|auto\s*pay|automatic|online|mobile|electronic|internet|web|ach|e-?)\s+){0,2}payment(?:\s+received)?` +
+  String.raw`\W*(?:(?:autopay|auto\s*pay|automatic|online|mobile|electronic|internet|web|ach)\s+){0,2}(?:e-?)?payment(?:\s+received)?` +
   THANK_YOU_TAIL +
   String.raw`|\W*thank\s*you\s+for\s+(?:your\s+)?payment[^a-z]*$`
 /**
@@ -210,12 +211,18 @@ const CARD_THANK_YOU_LINE = new RegExp(`^(?:${BARE_THANK_YOU})`, 'i')
  * bank-side debit naming the issuer is the payment itself, which stays spending unpaired. */
 const ISSUER_THANK_YOU_LINE = new RegExp(`^\\W*(?:${BANK_ISSUER}|${CARD_ISSUER}|ba)\\s+(?:${BARE_THANK_YOU})`, 'i')
 
+/** "PAYMENT THANK YOU" anywhere in a credit ("CHASE CARD PAYMENT THANK YOU", "... REF IB12AB"). */
+const PAYMENT_THANK_YOU = /^(?!.*\bfrom\b).*\bpayment\s+thank\s*you\b/i
+
 /** Phase 1 — a card statement's payment line, a transfer on its own. */
 const isCardLine = (tx: Transaction): boolean => {
   const d = tx.description
   if (REVERSED.test(d)) return false
   if (CARD_THANK_YOU_LINE.test(d)) return true
-  return tx.type === 'credit' && (ISSUER_THANK_YOU_LINE.test(d) || CARD_LINE_WORDING.some((p) => p.test(d)))
+  return (
+    tx.type === 'credit' &&
+    (ISSUER_THANK_YOU_LINE.test(d) || PAYMENT_THANK_YOU.test(d) || CARD_LINE_WORDING.some((p) => p.test(d)))
+  )
 }
 
 
@@ -252,7 +259,7 @@ function pairStrength(debit: Transaction, credit: Transaction): number {
   const outTransfer = ownTransfer(out)
   const intoTransfer = ownTransfer(into)
   if (outTransfer && intoTransfer) return 4
-  if (CARD_SIDE_TRANSFER.test(into) && CARD_PAYMENT_SENT.test(out)) return 3
+  if (CARD_SIDE_TRANSFER.test(into) && !REVERSED.test(into) && CARD_PAYMENT_SENT.test(out)) return 3
   if ((outTransfer && PLAIN_DEPOSIT.test(into)) || (intoTransfer && PLAIN_WITHDRAWAL.test(out))) return 2
   return 0
 }

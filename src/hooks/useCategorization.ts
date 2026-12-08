@@ -53,7 +53,9 @@ export function useCategorization(apiKey: string): CategorizationState {
     [files],
   )
 
-  const hasCategorized = allTransactions.some((tx) => tx.subcategory !== '')
+  // A held Transfer keeps its classification in beforeTransfer, so a categorized row that pairs
+  // still counts.
+  const hasCategorized = allTransactions.some((tx) => (tx.beforeTransfer ?? tx).subcategory !== '')
 
   const parseFailedFiles = files.filter(
     (f) => (f.rawRows?.length ?? 0) > 0 && f.transactions.length === 0,

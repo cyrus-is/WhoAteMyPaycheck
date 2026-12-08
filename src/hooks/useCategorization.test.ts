@@ -326,7 +326,7 @@ describe('useCategorization — offline-first classification', () => {
     }
   })
 
-  it("keeps Claude's answer over an offline match even when it comes back without a subcategory", async () => {
+  it("keeps Claude's answer over an offline match even when it comes back without a subcategory, as files change", async () => {
     vi.doMock('../lib/categorize', () => ({
       categorizeTransactions: vi.fn(async (transactions: { id: string }[]) =>
         transactions.map((tx) => ({ id: tx.id, category: 'Shopping', subcategory: '' })),
@@ -349,7 +349,36 @@ describe('useCategorization — offline-first classification', () => {
       await act(async () => {
         await result.current.handleCategorize()
       })
-      expect(row()).toMatchObject({ category: 'Shopping', subcategory: '' })
+      expect(row()).toMatchObject({ category: 'Shopping', subcategory: 'Shopping' })
+      await act(async () => {
+        await result.current.handleFiles([debitCreditFile('savings.csv', ['02/01/2024,DEPOSIT,,75.00'])])
+      })
+      expect(row()).toMatchObject({ category: 'Shopping', subcategory: 'Shopping' })
+    } finally {
+      vi.doUnmock('../lib/categorize')
+    }
+  })
+
+  it('still counts as categorized when every categorized row pairs as a transfer', async () => {
+    vi.doMock('../lib/categorize', () => ({
+      categorizeTransactions: vi.fn(async (transactions: { id: string }[]) =>
+        transactions.map((tx) => ({ id: tx.id, category: 'Shopping', subcategory: 'Online shopping' })),
+      ),
+    }))
+    try {
+      const { result } = renderHook(() => useCategorization('sk-ant-test-key'))
+      await act(async () => {
+        await result.current.handleFiles([debitCreditFile('checking.csv', ['01/10/2024,NORTHWIND TRNSFR,500.00,'])])
+      })
+      await act(async () => {
+        await result.current.handleCategorize()
+      })
+      expect(result.current.hasCategorized).toBe(true)
+      await act(async () => {
+        await result.current.handleFiles([debitCreditFile('savings.csv', ['01/11/2024,DEPOSIT,,500.00'])])
+      })
+      expect(result.current.allTransactions.find((tx) => tx.description === 'NORTHWIND TRNSFR')?.category).toBe('Transfer')
+      expect(result.current.hasCategorized).toBe(true)
     } finally {
       vi.doUnmock('../lib/categorize')
     }
