@@ -103,7 +103,7 @@ function samePeerTransfer(out: string, into: string): boolean {
 }
 
 const NOT_A_CARD = String.raw`(?!.*\b(?:mortgage|mtg|loans?|lending|heloc|home\s+equity|escrow|lease|ins|insurance|p\s*&\s*c|auto\s+(?:loan|fin|finance)|purchase|pur|pos|dda|checkcard|check\s+card|debit\s+(?:card|crd|purchase)|dbt\s+(?:card|crd)|visa\s+debit|atm|fee)\b)`
-const CARD_TOKEN = String.raw`\bcrd\s*(?:des:\s*)?(?:auto\s*pay|epay|pmt|pymt)\b|\bto\s+credit\s*card\b|\bcrcardpmt\b|\bcc\s*(?:pmt|pymt|payment)\b|\bccpa?ymt\b|\bcardmember\s*serv|\bcard\s*(?:srvc|svcs?|services?)\b|\bapplecard\b|\bbarclaycard\b|\bcredit\s*card\s*(?:auto\s*pay|pmt|pymt|payment|epay)\b|\bcreditcard\b|\bcard\s*(?:pmt|pymt|autopay|auto\s*pay)\b`
+const CARD_TOKEN = String.raw`\bcrd\s*(?:des:\s*)?(?:auto\s*pay|epay|pmt|pymt)\b|\bto\s+crd\b|\bto\s+credit\s*card\b|\bcrcardpmt\b|\bcc\s*(?:pmt|pymt|payment)\b|\bccpa?ymt\b|\bcardmember\s*serv|\bcard\s*(?:srvc|svcs?|services?)\b|\bapplecard\b|\bbarclaycard\b|\bcredit\s*card\s*(?:auto\s*pay|pmt|pymt|payment|epay)\b|\bcreditcard\b|\bcard\s*(?:pmt|pymt|autopay|auto\s*pay)\b`
 /** Issuers that don't make car or home loans: their name with payment wording is a card payment. */
 const CARD_ISSUER = String.raw`\b(?:amex|american\s+express|discover|citi(?!\s*bike)|barclays|synchrony)\b`
 /**
@@ -112,11 +112,12 @@ const CARD_ISSUER = String.raw`\b(?:amex|american\s+express|discover|citi(?!\s*b
  * (BANK_PAYMENT); with only a card word it may be a debit-card purchase at a venue named for
  * the bank ("VISA ... CAPITAL ONE ARENA").
  */
-const BANK_ISSUER = String.raw`\b(?:chase|wells\s+fargo|bank\s+of\s+america|bk\s+of\s+amer|us\s+bank|capital\s+one)\b`
+const BANK_ISSUER = String.raw`\b(?:chase|wells\s+fargo|bank\s+of\s+america|bk\s+of\s+amer|us\s+bank|capital\s+one|td\s+bank|pnc|truist|fifth\s+third|keybank|citizens\s+bank|navy\s+federal)\b`
 const CARD_WORD = String.raw`\b(?:card|visa|mastercard)\b`
 const PAY = String.raw`\b(?:autopay|auto\s*pay|pmt|pymt|payment|e-?payment|epay)\b`
 /**
- * How a bank account words a payment to a card issuer: card-specific tokens; a card-only
+ * How a bank account words a payment to a card issuer: card-specific tokens ("Online Banking
+ * payment to CRD 1234"); a card-only
  * issuer's name with payment wording in either order ("CITI AUTOPAY", "ACH PMT AMEX"); or a
  * bank's name with a card word and payment wording ("Payment to Chase card ending in 1234",
  * "BK OF AMER VISA ONLINE PMT"). Not a bare "EPAY", which utilities use too, nor "CARD PAYMENT", which UK banks
@@ -170,6 +171,13 @@ const dayNumber = (d: Date): number => Date.UTC(d.getFullYear(), d.getMonth(), d
 
 const toCents = (amount: number): number => Math.round(amount * 100)
 
+/**
+ * A card's side of a payment worded as a transfer from the paying account: Apple Card writes
+ * "INTERNET TRANSFER FROM ACCOUNT ENDING IN 1234". Not any transfer in ("TRANSFER FROM
+ * BROKERAGE"), which is the far side of some other move.
+ */
+const CARD_SIDE_TRANSFER = /\btransfer\s+from\s+(?:acct|account)\s+ending\s+(?:in\s+)?\d{2,}\b/i
+
 /** A payment that bounced or was undone: never the card side of a payment that went through. */
 const REVERSED = /\b(?:reversal|reversed|returned?|refund(?:ed)?|chargeback|nsf)\b/i
 
@@ -177,13 +185,14 @@ const isCardPaymentReceived = (tx: Transaction): boolean =>
   tx.type === 'credit' && !REVERSED.test(tx.description) && CARD_PAYMENT_RECEIVED.some((p) => p.test(tx.description))
 
 /**
- * A card statement's thank-you line that starts with the payment wording ("PAYMENT THANK YOU",
- * "AUTOPAY PAYMENT - THANK YOU"), whatever its sign: a card file's sign convention can be
- * misread when it has few rows. Billers put their own name first ("COMCAST PAYMENT THANK YOU"),
- * so a bank-side bill isn't caught.
+ * A card statement's thank-you line, whatever its sign: a card file's sign convention can be
+ * misread when it has few rows. Only the bare line ("PAYMENT THANK YOU", "AUTOPAY PAYMENT -
+ * THANK YOU", "PAYMENT RECEIVED - THANK YOU"), with nothing but punctuation and numbers around
+ * the words. A biller names itself before or after the payment word ("COMCAST PAYMENT THANK
+ * YOU", "ONLINE PAYMENT TO CITY WATER - THANK YOU"), so a bank-side bill isn't caught.
  */
 const CARD_THANK_YOU_LINE =
-  /^(?!.*\bfrom\b)\W*(?:(?:autopay|auto\s*pay|automatic|online|mobile|electronic|internet|web|e-?)\s+)?payment\b.*\bthank(?:\s*you\b|\s*$)|^(?!.*\bfrom\b)\W*thank\s*you\s+for\s+(?:your\s+)?payment/i
+  /^\W*(?:(?:autopay|auto\s*pay|automatic|online|mobile|electronic|internet|web|e-?)\s+)?payment(?:\s+received)?[^a-z]*thank(?:\s*you)?[^a-z]*$|^\W*thank\s*you\s+for\s+(?:your\s+)?payment[^a-z]*$/i
 const isCardThankYouLine = (tx: Transaction): boolean =>
   !REVERSED.test(tx.description) && CARD_THANK_YOU_LINE.test(tx.description)
 
@@ -197,9 +206,9 @@ const isCardThankYouLine = (tx: Transaction): boolean =>
  *  3 — a card-side payment line, or terser card-side wording naming the same bank, with a
  *      bank's payment that could also be a loan ("CAPITAL ONE ONLINE PMT"). Below the real
  *      card payments, so a car loan only pairs with a card line nothing better claimed; or a
- *      card payment debit with a credit worded as a transfer from the user's own account (Apple
- *      Card writes "INTERNET TRANSFER FROM ACCOUNT ENDING IN 1234"). Below a transfer worded on
- *      both sides, so a real transfer between the user's accounts pairs first;
+ *      card payment debit with a card side worded as a transfer from the paying account
+ *      (CARD_SIDE_TRANSFER). Below a transfer worded on both sides, so a real transfer between
+ *      the user's accounts pairs first;
  *  2 — a transfer word on one side and a plain deposit or withdrawal on the other;
  * Never: a peer payment with anything else; a card-side payment line with a bill or a bare
  * transfer (the line is a transfer on its own, so pairing would only hide the debit); ACH
@@ -221,7 +230,7 @@ function pairStrength(debit: Transaction, credit: Transaction): number {
   const outTransfer = ownTransfer(out)
   const intoTransfer = ownTransfer(into)
   if (outTransfer && intoTransfer) return 4
-  if (intoTransfer && CARD_PAYMENT_SENT.test(out)) return 3
+  if (CARD_SIDE_TRANSFER.test(into) && CARD_PAYMENT_SENT.test(out)) return 3
   if ((outTransfer && PLAIN_DEPOSIT.test(into)) || (intoTransfer && PLAIN_WITHDRAWAL.test(out))) return 2
   return 0
 }

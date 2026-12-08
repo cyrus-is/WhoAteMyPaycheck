@@ -185,8 +185,10 @@ export function useCategorization(apiKey: string): CategorizationState {
       )
 
       const resultMap = new Map(results.map((r) => [r.id, r]))
+      // classifyOffline keeps every answer and gives a row with none the offline layers, so a
+      // row released mid-run ends up as it would if released after the run.
       setFiles((prev) =>
-        prev.map((file) => ({
+        classifyOffline(prev.map((file) => ({
           ...file,
           transactions: file.transactions.map((tx) => {
             const result = resultMap.get(tx.id)
@@ -205,7 +207,7 @@ export function useCategorization(apiKey: string): CategorizationState {
             if (modeChangedRun && heldAtStart.has(tx.id)) return { ...tx, ...notAnswered }
             return tx
           }),
-        })),
+        }))),
       )
       setLastCategorizedMode(categorizationMode)
       setAppState('done')

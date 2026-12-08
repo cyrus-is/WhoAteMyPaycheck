@@ -248,10 +248,11 @@ describe('detectTransfers — card payments', () => {
     expect(detectTransfers(txns).has('rent')).toBe(false)
   })
 
-  it('flags a thank-you debit only when it starts with the payment wording, as a card line does', () => {
+  it('flags a thank-you debit only as the bare card line', () => {
     // A light-use card file can have its sign misread; a biller puts its own name first.
     expect(detectTransfers([makeTx({ id: 'card', type: 'debit', description: 'AUTOPAY PAYMENT - THANK YOU' })]).has('card')).toBe(true)
     expect(detectTransfers([makeTx({ id: 'bill', type: 'debit', description: 'COMCAST PAYMENT THANK YOU' })]).size).toBe(0)
+    expect(detectTransfers([makeTx({ id: 'bill', type: 'debit', description: 'ONLINE PAYMENT TO CITY WATER - THANK YOU' })]).size).toBe(0)
     expect(detectTransfers([makeTx({ id: 'in', type: 'credit', description: 'THANK YOU FOR YOUR PAYMENT FROM ACME' })]).size).toBe(0)
   })
 
@@ -334,6 +335,26 @@ describe('detectTransfers — card payments', () => {
     const txns = [
       makeTx({ id: 'chk', type: 'debit', amount: 812.4, sourceFile: 'checking.csv', date: new Date('2024-03-04'), description: 'APPLECARD GSBANK PAYMENT 1234' }),
       makeTx({ id: 'card', type: 'credit', amount: 812.4, sourceFile: 'apple.csv', date: new Date('2024-03-05'), description: 'ACH DEPOSIT INTERNET TRANSFER FROM ACCOUNT ENDING IN 1234' }),
+    ]
+    expect([...detectTransfers(txns)].sort()).toEqual(['card', 'chk'])
+  })
+
+  it('does not let any transfer in take an unpaired card payment', () => {
+    const txns = [
+      makeTx({ id: 'chk', type: 'debit', amount: 500, sourceFile: 'checking.csv', date: new Date('2024-03-04'), description: 'CHASE CREDIT CRD AUTOPAY' }),
+      makeTx({ id: 'sav', type: 'credit', amount: 500, sourceFile: 'savings.csv', date: new Date('2024-03-06'), description: 'TRANSFER FROM BROKERAGE' }),
+    ]
+    expect(detectTransfers(txns).has('chk')).toBe(false)
+  })
+
+  it.each([
+    ['Online Banking payment to CRD 1234 Confirmation# 1234567890', 'PAYMENT - THANK YOU'],
+    ['TD BANK CARD PAYMENT', 'PAYMENT RECEIVED - THANK YOU'],
+    ['PNC CARD PAYMENT 1234', 'ONLINE PAYMENT THANK YOU'],
+  ])('pairs the bank-side card payment %j with the card line %j', (out, into) => {
+    const txns = [
+      makeTx({ id: 'chk', type: 'debit', amount: 500, sourceFile: 'checking.csv', date: new Date('2024-03-04'), description: out }),
+      makeTx({ id: 'card', type: 'credit', amount: 500, sourceFile: 'card.csv', date: new Date('2024-03-05'), description: into }),
     ]
     expect([...detectTransfers(txns)].sort()).toEqual(['card', 'chk'])
   })
