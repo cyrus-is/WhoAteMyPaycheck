@@ -25,6 +25,8 @@ const TRANSFER_PATTERNS = [
  * Phase 1, credits only — the line a card issuer writes on the card statement when a payment
  * arrives. It is never income. Issuers vary the punctuation: "PAYMENT THANK YOU", "ONLINE
  * PAYMENT - THANK YOU", "AUTOMATIC PAYMENT - THANK YOU", "THANK YOU FOR YOUR PAYMENT".
+ * Card-side wording these miss ("MOBILE PYMT") can still pair with a bank-account debit
+ * worded like a card payment (see isPairable).
  *
  * The bank-account side of the same payment (a debit) is a transfer only when Phase 2 pairs it
  * with this line. Unpaired, it is the only record of that card's spending in the loaded files,
@@ -32,7 +34,7 @@ const TRANSFER_PATTERNS = [
  */
 const CARD_PAYMENT_RECEIVED = [
   /autopay\s+payment/i,                // "AUTOPAY PAYMENT - THANK YOU" (Amex)
-  /payment\W+thank\s*you/i,
+  /\bpayment\b.*\bthank\s*you\b/i,     // "PAYMENT THANK YOU", "PAYMENT RECEIVED - THANK YOU"
   /thank\s*you\s+for\s+(?:your\s+)?payment/i,
   /credit\s+card\s+payment/i,
   /\bautopay\b.*\bcredit\b/i,          // "AUTOPAY CREDIT" variations
@@ -43,11 +45,16 @@ const CARD_PAYMENT_RECEIVED = [
 const TRANSFER_WORD = /\b(?:transfer|xfer|trnsfr|trf|tfr)\b/i
 const P2P_WORD = /\bzelle\b|\bvenmo\b|cash\s*app/i
 const ACH_WORD = /\bach\b/i
-const MONEY_MOVEMENT_WORD =
-  /\b(?:transfer|xfer|trnsfr|trf|tfr|deposit|dep|withdrawal|payment|pymt|pmt|ach|debit|credit)\b/i
-/** How a bank account words a payment to a card issuer. */
+/** The other side of a transfer: not generic "payment" or "debit", which every bill has. */
+const MONEY_MOVEMENT_WORD = /\b(?:transfer|xfer|trnsfr|trf|tfr|deposit|dep|ach)\b/i
+const PAYMENT_WORD = /\b(?:payment|pymt|pmt)\b/i
+/**
+ * How a bank account words a payment to a card issuer: card-specific tokens, or an issuer's
+ * name with payment wording. Not a bare "EPAY", which utilities and billers use too, nor
+ * "CARD PAYMENT", which UK banks write on every debit-card purchase.
+ */
 const CARD_PAYMENT_SENT =
-  /\bcrd\b|\bcrcardpmt\b|\bcardmember\b|\bapplecard\b|\bcredit\s*card\b|\bcreditcard\b|\be-?payment\b|\bepay\b|\bcard\s*(?:pmt|pymt|payment|autopay|auto\s*pay)\b|\b(?:amex|american\s+express|discover|citi|capital\s+one|barclaycard|synchrony)\b.*\b(?:autopay|auto\s*pay|pmt|pymt|payment)\b/i
+  /\bcrd\s*(?:auto\s*pay|epay|pmt|pymt)\b|\bcrcardpmt\b|\bcardmember\s*serv|\bapplecard\b|\bcredit\s*card\s*(?:auto\s*pay|pmt|pymt|payment|epay)\b|\bcreditcard\b|\bcard\s*(?:pmt|pymt|autopay|auto\s*pay)\b|\b(?:amex|american\s+express|discover|citi|capital\s+one|barclaycard|synchrony)\b.*\b(?:autopay|auto\s*pay|pmt|pymt|payment|e-?payment|epay)\b/i
 const LOAN_WORD = /\bmortgage\b|\bmtg\b|\bloan\b/i
 /** Paychecks are never one side of an internal transfer, even when the amount matches. */
 const PAYROLL = /\bpayroll\b|\bpayrl\b|\bpaycheck\b|\bdir(?:ect)?\s*dep(?:osit)?\b|\bsalary\b|\badp\b|\bgusto\b|\bpaychex\b/i
@@ -67,7 +74,8 @@ const isCardPaymentReceived = (tx: Transaction): boolean =>
 /**
  * Whether a debit and a credit of the same amount read like two sides of one transfer:
  * - a card-side payment line pairs only with a debit worded like a card payment or transfer,
- *   so it can't claim a same-amount bill ("PAYMENT TO DENTIST") or purchase;
+ *   so it can't claim a same-amount bill ("PAYMENT TO DENTIST") or purchase; and a debit
+ *   worded like a card payment pairs with any payment-worded credit ("MOBILE PYMT");
  * - a peer payment pairs only with a peer payment or transfer, so a friend's Zelle can't claim
  *   a same-amount bill ("VERIZON AUTOPAY");
  * - anything else needs a transfer word on one side and money-movement wording on the other,
@@ -76,9 +84,9 @@ const isCardPaymentReceived = (tx: Transaction): boolean =>
 function isPairable(debit: Transaction, credit: Transaction): boolean {
   const out = debit.description
   const into = credit.description
-  if (isCardPaymentReceived(credit)) {
-    return (CARD_PAYMENT_SENT.test(out) && !LOAN_WORD.test(out)) || TRANSFER_WORD.test(out)
-  }
+  const cardPaymentSent = CARD_PAYMENT_SENT.test(out) && !LOAN_WORD.test(out)
+  if (isCardPaymentReceived(credit)) return cardPaymentSent || TRANSFER_WORD.test(out)
+  if (cardPaymentSent && PAYMENT_WORD.test(into)) return true
   if (P2P_WORD.test(out) || P2P_WORD.test(into)) {
     return (P2P_WORD.test(out) || TRANSFER_WORD.test(out)) && (P2P_WORD.test(into) || TRANSFER_WORD.test(into))
   }

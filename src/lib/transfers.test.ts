@@ -132,6 +132,35 @@ describe('detectTransfers — card payments', () => {
     expect(ids.has('pay')).toBe(true)
     expect(ids.has('buy')).toBe(false)
   })
+  it('pairs the card payment, not a same-amount utility e-payment', () => {
+    const txns = [
+      makeTx({ id: 'phone', type: 'debit', amount: 200, sourceFile: 'checking.csv', date: new Date('2024-04-02'), description: 'VERIZON WIRELESS EPAY' }),
+      makeTx({ id: 'autopay', type: 'debit', amount: 200, sourceFile: 'checking.csv', date: new Date('2024-04-05'), description: 'NORTHWIND CRD AUTOPAY' }),
+      makeTx({ id: 'card', type: 'credit', amount: 200, sourceFile: 'card.csv', date: new Date('2024-04-02'), description: 'PAYMENT THANK YOU' }),
+    ]
+    expect([...detectTransfers(txns)].sort()).toEqual(['autopay', 'card'])
+  })
+
+  it('pairs a card payment with card-side wording no Phase 1 pattern knows', () => {
+    const txns = [
+      makeTx({ id: 'chk', type: 'debit', amount: 1200, sourceFile: 'checking.csv', date: new Date('2024-04-02'), description: 'NORTHWIND BANK CRCARDPMT' }),
+      makeTx({ id: 'card', type: 'credit', amount: 1200, sourceFile: 'card.csv', date: new Date('2024-04-03'), description: 'NORTHWIND MOBILE PYMT' }),
+    ]
+    expect([...detectTransfers(txns)].sort()).toEqual(['card', 'chk'])
+  })
+
+  it('flags "PAYMENT RECEIVED - THANK YOU" on the card side', () => {
+    const ids = detectTransfers([makeTx({ id: 'p', type: 'credit', description: 'PAYMENT RECEIVED - THANK YOU' })])
+    expect(ids.has('p')).toBe(true)
+  })
+
+  it('does not read a UK debit-card purchase ("CARD PAYMENT TO") as a card bill payment', () => {
+    const txns = [
+      makeTx({ id: 'shop', type: 'debit', amount: 50, sourceFile: 'current.csv', date: new Date('2024-04-02'), description: 'CARD PAYMENT TO TESCO' }),
+      makeTx({ id: 'friend', type: 'credit', amount: 50, sourceFile: 'savings.csv', date: new Date('2024-04-03'), description: 'PAYMENT FROM SAM' }),
+    ]
+    expect(detectTransfers(txns).size).toBe(0)
+  })
 })
 
 describe('detectTransfers — cross-file pairing', () => {
@@ -180,6 +209,16 @@ describe('detectTransfers — cross-file pairing', () => {
       makeTx({ id: 'refund', type: 'credit', amount: 42.17, sourceFile: 'card.csv', date: new Date('2024-02-02'), description: 'GADGET NOOK RETURN' }),
     ]
     expect(detectTransfers(txns).size).toBe(0)
+  })
+
+  it('does not let a transfer-in claim a same-amount purchase or bill', () => {
+    const txns = [
+      makeTx({ id: 'in', type: 'credit', amount: 200, sourceFile: 'savings.csv', date: new Date('2024-04-02'), description: 'ONLINE TRANSFER FROM CHK' }),
+      makeTx({ id: 'buy', type: 'debit', amount: 200, sourceFile: 'card.csv', date: new Date('2024-04-02'), description: 'DEBIT CARD PURCHASE BEST BUY' }),
+      makeTx({ id: 'bill', type: 'debit', amount: 200, sourceFile: 'card.csv', date: new Date('2024-04-02'), description: 'PAYMENT TO DENTIST' }),
+      makeTx({ id: 'out', type: 'debit', amount: 200, sourceFile: 'checking.csv', date: new Date('2024-04-05'), description: 'EXT TRNSFR TO SAV' }),
+    ]
+    expect([...detectTransfers(txns)].sort()).toEqual(['in', 'out'])
   })
 
   it('does not pair an ATM withdrawal with a check deposit', () => {
