@@ -1,6 +1,5 @@
-import type { LoadedFile } from './types'
+import type { LoadedFile, Transaction } from './types'
 import { detectTransfers } from './transfers'
-import { defaultCategory } from './classification'
 import { classifyByMerchant } from './merchantLookup'
 import { classifyByBankCategory } from './bankCategory'
 import { classifyByDictionary } from './merchantDict'
@@ -15,20 +14,22 @@ import { classifyByDictionary } from './merchantDict'
  * the merchant — it's a mid-confidence hint, not truth.
  *
  * Transfer pairing is one-to-one, so adding or removing a file can move a row's partner or
- * take it away. A row the detector flagged for `previous` but not for `next` goes back to the
- * parser default and through the layers again, rather than staying a Transfer by inertia.
+ * take it away. A row the detector flags keeps the classification it had in `beforeTransfer`;
+ * when the detector stops flagging it, that classification comes back (a Claude answer
+ * included) instead of the row staying a Transfer by inertia.
  */
-export function classifyOffline(previous: LoadedFile[], next: LoadedFile[]): LoadedFile[] {
-  const transferIds = detectTransfers(next.flatMap((f) => f.transactions))
-  const previousTransferIds = detectTransfers(previous.flatMap((f) => f.transactions))
+export function classifyOffline(files: LoadedFile[]): LoadedFile[] {
+  const transferIds = detectTransfers(files.flatMap((f) => f.transactions))
 
-  return next.map((file) => ({
+  return files.map((file) => ({
     ...file,
     transactions: file.transactions.map((current) => {
-      if (transferIds.has(current.id)) return { ...current, category: 'Transfer' }
-      const tx = previousTransferIds.has(current.id)
-        ? { ...current, category: defaultCategory(current.type), subcategory: '', source: undefined }
-        : current
+      if (transferIds.has(current.id)) {
+        if (current.beforeTransfer) return current
+        const { category, subcategory, source } = current
+        return { ...current, category: 'Transfer', beforeTransfer: { category, subcategory, source } }
+      }
+      const tx = released(current)
       if (tx.category === 'Transfer' || tx.subcategory !== '') return tx
       const dictMatch = classifyByDictionary(tx.description, tx.type)
       if (dictMatch) return { ...tx, category: dictMatch.category, subcategory: dictMatch.subcategory }
@@ -41,4 +42,11 @@ export function classifyOffline(previous: LoadedFile[], next: LoadedFile[]): Loa
       return tx
     }),
   }))
+}
+
+/** The row as it was before the detector held it as a Transfer; unchanged if it wasn't held. */
+function released(tx: Transaction): Transaction {
+  if (!tx.beforeTransfer) return tx
+  const { beforeTransfer, ...rest } = tx
+  return { ...rest, ...beforeTransfer }
 }

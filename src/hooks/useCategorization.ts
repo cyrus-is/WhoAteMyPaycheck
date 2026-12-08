@@ -131,7 +131,7 @@ export function useCategorization(apiKey: string): CategorizationState {
         const fresh = loaded.filter((f) => !existingNames.has(f.name))
         const next = [...prev, ...fresh]
 
-        return classifyOffline(prev, next)
+        return classifyOffline(next)
       })
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Failed to read file')
@@ -141,7 +141,7 @@ export function useCategorization(apiKey: string): CategorizationState {
   }, [])
 
   const handleRemove = useCallback((id: string) => {
-    setFiles((prev) => classifyOffline(prev, prev.filter((f) => f.id !== id)))
+    setFiles((prev) => classifyOffline(prev.filter((f) => f.id !== id)))
   }, [])
 
   const handleClearAll = useCallback(() => {

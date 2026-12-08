@@ -32,16 +32,30 @@ const categoryOf = (files: LoadedFile[], id: string) =>
 
 describe('classifyOffline', () => {
   it('marks both sides of a cross-file pair as Transfer and classifies the rest', () => {
-    const result = classifyOffline([], [checking, savings])
+    const result = classifyOffline([checking, savings])
     expect(categoryOf(result, 'out')?.category).toBe('Transfer')
     expect(categoryOf(result, 'in')?.category).toBe('Transfer')
     expect(categoryOf(result, 'coffee')?.category).toBe('Dining')
   })
 
   it('releases a row whose partner file is removed', () => {
-    const before = classifyOffline([], [checking, savings])
-    const afterRemove = classifyOffline(before, before.filter((f) => f.name !== 'savings.csv'))
+    const before = classifyOffline([checking, savings])
+    const afterRemove = classifyOffline(before.filter((f) => f.name !== 'savings.csv'))
     expect(categoryOf(afterRemove, 'out')).toMatchObject({ category: 'Other', subcategory: '' })
     expect(categoryOf(afterRemove, 'coffee')?.category).toBe('Dining')
+  })
+
+  it('restores the classification a row had before it was paired, a Claude answer included', () => {
+    const classified: LoadedFile = {
+      ...checking,
+      transactions: checking.transactions.map((tx) =>
+        tx.id === 'out' ? { ...tx, category: 'Shopping', subcategory: 'Online Retail' } : tx,
+      ),
+    }
+    const paired = classifyOffline([classified, savings])
+    expect(categoryOf(paired, 'out')?.category).toBe('Transfer')
+    const released = classifyOffline(paired.filter((f) => f.name !== 'savings.csv'))
+    expect(categoryOf(released, 'out')).toMatchObject({ category: 'Shopping', subcategory: 'Online Retail' })
+    expect(categoryOf(released, 'out')?.beforeTransfer).toBeUndefined()
   })
 })
