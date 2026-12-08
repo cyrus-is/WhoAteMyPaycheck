@@ -178,4 +178,13 @@ describe('normalizeVendorName — peer payments', () => {
   it('stops the payee at an account word', () => {
     expect(normalizeVendorName('ZELLE TO ALEX DOE ACCT XXXX1234')).toBe(normalizeVendorName('ZELLE TO ALEX DOE'))
   })
+
+  it('labels a payee the same however the bank spells the name', () => {
+    expect(normalizeVendorName('ZELLE TO JOSÉ GARCÍA')).toBe(normalizeVendorName('ZELLE TO JOSE GARCIA'))
+    expect(normalizeVendorName('Online Transfer to ALEX DOE via Zelle')).toBe(normalizeVendorName('ZELLE TO ALEX DOE'))
+    expect(normalizeVendorName('ZELLE TO 张伟')).not.toBe(normalizeVendorName('ZELLE TO 李娜'))
+  })
+  it("does not take an ACH line's holder name for the payee", () => {
+    expect(normalizeVendorName('VENMO PAYMENT 230105 1023456789 ALEX DOE')).toBe(normalizeVendorName('VENMO PAYMENT'))
+  })
 })

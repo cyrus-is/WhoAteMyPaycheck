@@ -751,4 +751,42 @@ describe('classifyByMerchant — bills, card payments and peer payments', () => 
   it.each(['AMEX EPAYMENT RETURNED', 'CITI AUTOPAY PAYMENT REVERSAL'])('does not label the bounced payment %j a card payment', (description) => {
     expect(classifyByMerchant(description, 'debit')?.subcategory).not.toBe('Card Payment')
   })
+
+  describe('assessment', () => {
+    const sub = (d: string, t: 'debit' | 'credit' = 'debit') => classifyByMerchant(d, t)?.subcategory
+    const cat = (d: string, t: 'debit' | 'credit' = 'debit') => classifyByMerchant(d, t)?.category
+    it("labels Venmo's credit card and BofA's DES: wording as card payments", () => {
+      for (const d of ['BILLPAY VENMO CREDIT CARD', 'SYNCB VENMO PMT', 'AMERICAN EXPRESS DES:ACH PMT ID:A1234 INDN:JANE DOE CO ID:1133133497 WEB', 'TARGET CARD PMT', 'CREDIT CARD PAYMENT']) {
+        expect(sub(d), d).toBe('Card Payment')
+      }
+    })
+    it("leaves a biller's own card wording, a card purchase and a processor's fee to their own rules", () => {
+      expect(cat('TUITION CC PAYMENT')).toBe('Education')
+      expect(cat('DAYCARE CREDIT CARD PAYMENT')).toBe('Childcare')
+      expect(cat('RENT CREDIT CARD PAYMENT')).toBe('Housing')
+      for (const d of ['CHECKCARD 0115 CITY OF ANYTOWN CC PAYMENT', 'ELAVON CARD SVCS PMT', 'MERCHANT CARD SERVICES PYMT', 'HEARTLAND CARD SERVICES ACH PMT', 'RECURRING PAYMENT AUTHORIZED ON 01/05 CHASE FITNESS CLUB CARD 1234']) {
+        expect(sub(d), d).not.toBe('Card Payment')
+      }
+    })
+    it('files a bounced payment where the payment went, and never labels the bounce itself a payment', () => {
+      for (const d of ['AMEX EPAYMENT RETURN', 'CARD PMT RTN', 'AMEX AUTOPAY BOUNCED']) expect(sub(d), d).not.toBe('Card Payment')
+      expect(sub('AMEX EPAYMENT ACH PMT RETURN', 'credit')).toBe('Card Payment')
+      expect(sub('CHASE CREDIT CRD AUTOPAY RETURN', 'credit')).toBe('Card Payment')
+      expect(cat('ACH DEBIT ROCKET MORTGAGE REVERSAL', 'credit')).toBe('Housing')
+      expect(cat('ACH DEBIT TO SAVINGS RETURNED', 'credit')).toBe('Transfer')
+      expect(sub('ACH CREDIT RETURN CONTOSO GYM', 'credit')).not.toBe('Payroll')
+    })
+    it('reads moves to your own accounts, and leaves thrift loans visible', () => {
+      for (const d of ['ONLINE TRANSFER TO VENMO', 'ACH DEBIT TO CHECKING', 'ACH DEBIT TO SAV 1234', 'ACH DEBIT ROTH IRA CONTRIBUTION', 'ACH DEBIT HSA CONTRIBUTION', 'ACH DEBIT HYSA', 'ACH DEBIT AUTO SAVE TO SAVINGS', 'ACH DEBIT ALLY BANK TRANSFER', 'ACH DEBIT ROBINHOOD', 'ACH DEBIT (WEB) FID BKG SVC LLC MONEYLINE']) {
+        expect(cat(d), d).toBe('Transfer')
+      }
+      for (const d of ['ACH PAYMENT PEOPLES SAVINGS 0012345', 'ACH DEBIT TO SAV-ON DRUGS', 'ACH PAYMENT IRA COHEN DDS', 'ACH DEBIT BALANCE TRANSFER FEE']) {
+        expect(cat(d), d).not.toBe('Transfer')
+      }
+    })
+    it('keeps gig payouts as pay, and mortgage life insurance out of Housing', () => {
+      expect(sub('ACH CREDIT ROVER CASHOUT', 'credit')).toBe('Payroll')
+      expect(cat('MORTGAGE PROTECTION LIFE INS')).not.toBe('Housing')
+    })
+  })
 })

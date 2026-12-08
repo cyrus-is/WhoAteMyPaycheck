@@ -21,7 +21,7 @@
  */
 import type { Category } from './types'
 import { normalizeMerchant } from './merchant'
-import { CARD_PAYMENT_SENT, isPeerPayment } from './transfers'
+import { CARD_PAYMENT_SENT, isPeerPayment, isReturnedItem } from './transfers'
 
 export interface MerchantDictMatch {
   category: Category
@@ -105,7 +105,8 @@ export function classifyByDictionary(
   if (isPeerPayment(rawDescription)) return null
   // Nor anything worded like a store card's payment ("TARGET CARD PMT"): merchantLookup labels the
   // clearest as card payments, and the rest go to its other rules or to Claude, not to a brand.
-  if (type !== 'credit' && CARD_PAYMENT_SENT.test(rawDescription)) return null
+  // A card payment that bounced, coming back as a credit, goes where the payment went too.
+  if (CARD_PAYMENT_SENT.test(rawDescription) && (type !== 'credit' || isReturnedItem(rawDescription))) return null
 
   const { tokens } = normalizeMerchant(rawDescription)
   if (tokens.length === 0) return null

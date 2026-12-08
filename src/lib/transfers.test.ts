@@ -887,12 +887,13 @@ describe('detectTransfers — peer payments', () => {
     expect(pair('ZELLE TO ST JOHN US', 'ZELLE FROM JANE JOHN ST US')).toBe(false)
   })
 
-  it('does not hide a returned peer payment as a transfer', () => {
+  it('nets a returned peer payment with the payment it undoes, and leaves a lone return visible', () => {
     const txns = [
       makeTx({ id: 'out', type: 'debit', amount: 100, description: 'ZELLE TO JANE DOE' }),
       makeTx({ id: 'ret', type: 'credit', amount: 100, description: 'ZELLE PAYMENT RETURNED JANE DOE' }),
     ]
-    expect(detectTransfers(txns).size).toBe(0)
+    expect(detectTransfers(txns)).toEqual(new Set(['out', 'ret']))
+    expect(detectTransfers([txns[1]]).size).toBe(0)
   })
 
   it('reads card wording in a peer payment memo as the memo, not a card payment', () => {
@@ -1040,5 +1041,87 @@ describe('detectTransfers — peer payments', () => {
       makeTx({ id: 'in', type: 'credit', amount: 250, description: into, sourceFile: 'savings.csv', date: new Date('2024-01-16') }),
     ]
     expect(detectTransfers(txns)).toEqual(new Set(['out', 'in']))
+  })
+
+  describe('assessment: peer returns net with the payment they undo, in one file', () => {
+    const pair = (out: string, back: string, extra: Partial<Transaction> = {}) => [
+      makeTx({ id: 'out', type: 'debit', amount: 125, description: out, sourceFile: 'chk.csv', date: new Date('2024-03-01') }),
+      makeTx({ id: 'back', type: 'credit', amount: 125, description: back, sourceFile: 'chk.csv', date: new Date('2024-03-08'), ...extra }),
+    ]
+    it.each([
+      ['Zelle payment to JANE DOE JPM99B1C2D3E4', 'Zelle payment to JANE DOE JPM99B1C2D3E4'],
+      ['ZELLE TO JANE DOE FOR RENT', 'ZELLE PAYMENT RETURNED JANE DOE'],
+      ['ZELLE TO JANE DOE', 'Zelle payment to JANE DOE expired'],
+      ['ZELLE TO JANE DOE', 'ZELLE FUNDS RETURNED JANE DOE'],
+      ['VENMO *JANE DOE', 'POS REFUND VENMO*JANE DOE'],
+      ['CASH APP*JANE DOE*4155551234', 'CASH APP*JANE DOE*4155551234'],
+    ])('nets %j with %j', (out, back) => {
+      expect(detectTransfers(pair(out, back))).toEqual(new Set(['out', 'back']))
+    })
+    it('does not net across files, amounts, people or more than 30 days', () => {
+      expect(detectTransfers(pair('ZELLE PAYMENT', 'ZELLE PAYMENT')).has('out')).toBe(true)
+      expect(detectTransfers(pair('ZELLE PAYMENT', 'ZELLE PAYMENT', { sourceFile: 'sav.csv' })).has('out')).toBe(false)
+      expect(detectTransfers(pair('ZELLE TO JANE DOE', 'ZELLE TO JANE DOE', { amount: 126 })).has('out')).toBe(false)
+      expect(detectTransfers(pair('ZELLE TO JANE DOE', 'ZELLE FROM JOHN ROE')).has('out')).toBe(false)
+      expect(detectTransfers(pair('ZELLE TO JANE DOE', 'ZELLE TO JANE DOE', { date: new Date('2024-04-15') })).has('out')).toBe(false)
+    })
+  })
+
+  describe('assessment: peer pairing and top-ups', () => {
+    const across = (out: string, into: string) => [
+      makeTx({ id: 'out', type: 'debit', amount: 250, description: out, sourceFile: 'chk.csv', date: new Date('2024-01-15') }),
+      makeTx({ id: 'in', type: 'credit', amount: 250, description: into, sourceFile: 'sav.csv', date: new Date('2024-01-16') }),
+    ]
+    it.each([
+      ['ZELLE PAYMENT TO: ALEX DOE', 'ZELLE PAYMENT FROM: ALEX DOE'],
+      ['ZELLE SEND ALEX DOE', 'ZELLE CREDIT ALEX DOE'],
+      ['Online Transfer to ALEX DOE via Zelle', 'DEPOSIT ZELLE ALEX DOE'],
+      ['ZELLE TO MARY-ANN LEE', 'ZELLE FROM MARYANN LEE'],
+      ["ZELLE TO PAT O'BRIEN", 'ZELLE FROM PAT O BRIEN'],
+      ['ZELLE TO JOSÉ GARCIA', 'ZELLE FROM JOSE GARCIA'],
+      ['ZELLE TO ALEX DOE', 'INSTANT PAYMENT FROM ALEX DOE'],
+      ['BILLPAY VENMO CREDIT CARD', 'PAYMENT THANK YOU'],
+      ['ACH DEBIT CITI AUTOPAY PAYMENT', 'AUTOPAY 000000000012345RAUTOPAY AUTO-PMT'],
+      ['ACH DEBIT DISCOVER E-PAYMENT', 'DIRECTPAY FULL BALANCESEE DETAILS OF YOUR NEXT DIRECTPAY BELOW'],
+      ['ACH DEBIT SYNCHRONY BANK PAYMENT', 'ONLINE PYMT-THANK YOU'],
+      ['ACH DEBIT US BANK CARD PMT', 'WEB AUTOMTC PAYMENT'],
+    ])('pairs %j with %j', (out, into) => {
+      expect(detectTransfers(across(out, into))).toEqual(new Set(['out', 'in']))
+    })
+    it('does not pair different people', () => {
+      expect(detectTransfers(across('ZELLE TO JANE DOE', 'ZELLE FROM JOHN DOE')).has('out')).toBe(false)
+      expect(detectTransfers(across('ZELLE TO JANE DOE', 'INSTANT PAYMENT FROM ALEX DOE')).has('out')).toBe(false)
+    })
+    it.each(['ONLINE TRANSFER TO VENMO', 'TRANSFER TO CASH APP SAVINGS XXXX1234', 'VENMO *ADD-FUNDS', 'CASH APP*BITCOIN'])(
+      'treats %j as a move into the app',
+      (description) => {
+        expect(detectTransfers([makeTx({ id: 't', type: 'debit', amount: 40, description })]).has('t')).toBe(true)
+      },
+    )
+  })
+
+  describe('assessment: return wording, read with the row direction', () => {
+    const flagged = (description: string, type: 'debit' | 'credit') =>
+      detectTransfers([makeTx({ id: 'x', type, amount: 60, description })]).has('x')
+    it('reads a trailing word against the payee side', () => {
+      expect(flagged('VENMO FROM JANE DOE concert cancelled', 'credit')).toBe(true)
+      expect(flagged('ZELLE FROM JANE DOE RETURN', 'debit')).toBe(true)
+      expect(flagged('ZELLE PAYMENT TO JANE DOE RETURN', 'credit')).toBe(false)
+    })
+    it.each(['ZELLE TO JANE DOE RETURNED CONF ABCDEF', 'ZELLE TO JANE DOE RETURNED NY', 'Zelle payment to JANE DOE for "Rent"; Conf# u3k8q2xa RETURNED'])(
+      'reads %j as a returned payment',
+      (description) => {
+        expect(flagged(description, 'credit')).toBe(false)
+      },
+    )
+    it('reads a long run of TO words quickly', () => {
+      const long = 'ZELLE TO ' + 'TO '.repeat(3333)
+      const start = performance.now()
+      detectTransfers([
+        makeTx({ id: 'a', type: 'debit', amount: 5, description: long, sourceFile: 'a.csv' }),
+        makeTx({ id: 'b', type: 'credit', amount: 5, description: long, sourceFile: 'b.csv' }),
+      ])
+      expect(performance.now() - start).toBeLessThan(1000)
+    })
   })
 })

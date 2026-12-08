@@ -98,4 +98,31 @@ describe('apiDescription', () => {
   it('strips a card number written in groups of four', () => {
     expect(apiDescription('POS 4532 0000 1111 2222 STARBUCKS')).toBe('POS STARBUCKS')
   })
+
+  describe('assessment', () => {
+    it('reads a long run of spaces quickly', () => {
+      const start = performance.now()
+      apiDescription('ACCT' + ' '.repeat(2000) + 'X')
+      apiDescription('SAVINGS' + ' '.repeat(10000) + 'X')
+      expect(performance.now() - start).toBeLessThan(200)
+    })
+    it.each([
+      ['CONTOSO ENERGY DES:BILL PAY INDN:JANE\nDOE CO ID:1234567890 PPD', /JANE|DOE/],
+      ['CARD PURCHASE 01/02 CONTOSO CURIOS SEATTLE WA CARD 1234', /1234/],
+      ['NORTHWIND ACCT **** 1234', /1234/],
+      ['PURCHASE 411111XXXXXX1111 CONTOSO CAFE', /\d/],
+      ['NORTHWIND LOAN PMT ACCT-123456', /\d/],
+      ['ZELLE PAYMENT TO JANE DOE +1 415 555 1234', /\d/],
+      ['ZELLE TO (415) 555-1234', /\d/],
+      ['ACH DEBIT CONTOSO ENERGY ACCT …1234', /1234/],
+      ['ACH DEBIT CONTOSO ENERGY ACCT XXXX#1234', /1234/],
+    ])('strips the private part of %j', (description, leak) => {
+      expect(apiDescription(description)).not.toMatch(leak)
+    })
+    it('keeps a payee in BofA ID field, and years and pay periods', () => {
+      expect(apiDescription('PAYPAL DES:ECHECK ID:1800FLOWERS INDN:JANE DOE CO ID:PAYPALEC77 WEB')).toContain('1800FLOWERS')
+      expect(apiDescription('CONTOSO ISD 2024-25 ATHLETIC FEE')).toBe('CONTOSO ISD 2024-25 ATHLETIC FEE')
+      expect(apiDescription('PAY PERIOD ENDING 0131')).toBe('PAY PERIOD ENDING 0131')
+    })
+  })
 })

@@ -107,4 +107,13 @@ describe('classifyOffline', () => {
     }
     expect(withOfflineAnswer(paid)).toMatchObject({ category: 'Other', subcategory: 'Card Payment' })
   })
+
+  it("files a store card's bounced payment with its payment, not under the store, with the dictionary loaded", async () => {
+    await loadMerchantDict()
+    const bounced: Transaction = {
+      id: 'b', date: new Date(2024, 0, 10), description: 'TARGET CARD PMT RETURN', amount: 90,
+      type: 'credit', category: 'Income', subcategory: '', sourceFile: 'checking.csv',
+    }
+    expect(withOfflineAnswer(bounced)).toMatchObject({ category: 'Other', subcategory: 'Card Payment' })
+  })
 })
