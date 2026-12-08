@@ -64,4 +64,10 @@ describe('classifyOffline', () => {
     }
     expect(categoryOf(classifyOffline([answered]), 'coffee')).toMatchObject({ category: 'Shopping', subcategory: '' })
   })
+
+  it("fills a credit Claude skipped (categorize's Other placeholder) from the offline layers", () => {
+    const skipped = loadedFile('checking.csv', [{ id: 'pay', description: 'STARBUCKS 1234', amount: 6.5, type: 'credit', date: new Date(2024, 0, 11) }])
+    const placeholder: LoadedFile = { ...skipped, transactions: skipped.transactions.map((tx) => ({ ...tx, category: 'Other', subcategory: '' })) }
+    expect(categoryOf(classifyOffline([placeholder]), 'pay')?.subcategory).not.toBe('')
+  })
 })

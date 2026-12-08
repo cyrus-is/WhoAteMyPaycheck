@@ -70,10 +70,11 @@ const namesOwnAccount = (target: string): boolean =>
 /**
  * Transfer wording that moves the user's own money: not one to or from a person ("WEB TFR TO A
  * LEE", "TFR FROM PARTNER"), which has a name after TO/FROM and nothing naming an account. That
- * pays or repays someone, so it never pairs as a transfer between the user's accounts.
+ * pays or repays someone, so it never pairs as a transfer between the user's accounts. Nor does
+ * a returned or reversed transfer, which undoes one.
  */
 const ownTransfer = (description: string): boolean => {
-  if (!TRANSFER_WORD.test(description)) return false
+  if (!TRANSFER_WORD.test(description) || REVERSED.test(description)) return false
   const target = targetOf(description)
   return target === undefined || namesOwnAccount(target)
 }
@@ -263,7 +264,9 @@ function pairStrength(debit: Transaction, credit: Transaction): number {
   if (P2P_WORD.test(out) || P2P_WORD.test(into)) return samePeerTransfer(out, into) ? 4 : 0
   if (isCardPaymentReceived(credit)) {
     if (CARD_PAYMENT_SENT.test(out)) return 5
-    return BANK_PAYMENT.test(out) ? 3 : 0
+    // A bank's payment may be a car loan, and loose thank-you wording may be income: only a
+    // card line that stands on its own pairs with one.
+    return isCardLine(credit) && BANK_PAYMENT.test(out) ? 3 : 0
   }
   if (isCardSidePayment(into)) {
     if (CARD_PAYMENT_SENT.test(out)) return 4

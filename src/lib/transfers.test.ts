@@ -448,6 +448,25 @@ describe('detectTransfers — card payments', () => {
     expect(detectTransfers(txns).size).toBe(0)
   })
 
+  it('does not pair loose thank-you income with a bank payment that may be a loan', () => {
+    const txns = [
+      makeTx({ id: 'loan', type: 'debit', amount: 350, sourceFile: 'checking.csv', date: new Date('2024-04-02'), description: 'CAPITAL ONE ONLINE PMT' }),
+      makeTx({ id: 'in', type: 'credit', amount: 350, sourceFile: 'joint.csv', date: new Date('2024-04-03'), description: 'INVOICE 1042 PAYMENT - THANK YOU' }),
+    ]
+    expect(detectTransfers(txns).size).toBe(0)
+  })
+
+  it('does not pair a returned transfer as the user moving money', () => {
+    const txns = [
+      makeTx({ id: 'out', type: 'debit', amount: 300, sourceFile: 'checking.csv', date: new Date('2024-03-04'), description: 'ONLINE TRANSFER TO SAV' }),
+      makeTx({ id: 'back', type: 'credit', amount: 300, sourceFile: 'apple.csv', date: new Date('2024-03-05'), description: 'RETURNED ACH DEPOSIT INTERNET TRANSFER FROM ACCOUNT ENDING IN 1234' }),
+      makeTx({ id: 'dep', type: 'credit', amount: 300, sourceFile: 'other.csv', date: new Date('2024-03-08'), description: 'DEPOSIT' }),
+    ]
+    // The transfer out pairs with the plain deposit, not with the returned line.
+    const ids = detectTransfers(txns)
+    expect(ids.has('dep')).toBe(true)
+  })
+
   it('does not pair two transfers that each name a person', () => {
     const txns = [
       makeTx({ id: 'rent', type: 'debit', amount: 1200, sourceFile: 'checking.csv', date: new Date('2024-04-02'), description: 'WEB TFR TO A LEE' }),

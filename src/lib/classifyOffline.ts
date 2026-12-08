@@ -3,7 +3,7 @@ import { detectTransfers } from './transfers'
 import { classifyByMerchant } from './merchantLookup'
 import { classifyByBankCategory } from './bankCategory'
 import { classifyByDictionary } from './merchantDict'
-import { defaultCategory } from './classification'
+import { isUnclassifiedDefault } from './classification'
 
 /**
  * Free, key-free offline layers — transfer detection, the shipped merchant dictionary, the
@@ -36,12 +36,13 @@ export function classifyOffline(files: LoadedFile[]): LoadedFile[] {
 }
 
 /**
- * A row with no answer yet (the parser's default category, no subcategory), answered by the
- * offline layers if one of them knows it. An answer that came back without a subcategory
- * ("Shopping") is still an answer, and is kept.
+ * A row with no answer yet (isUnclassifiedDefault: the parser's default, or categorize's
+ * "Other" placeholder for a row Claude skipped), answered by the offline layers if one of them
+ * knows it. An answer that came back without a subcategory ("Shopping") is still an answer,
+ * and is kept.
  */
 export function withOfflineAnswer(tx: Transaction): Transaction {
-  if (tx.category !== defaultCategory(tx.type) || tx.subcategory !== '') return tx
+  if (!isUnclassifiedDefault(tx)) return tx
   const dictMatch = classifyByDictionary(tx.description, tx.type)
   if (dictMatch) return { ...tx, category: dictMatch.category, subcategory: dictMatch.subcategory }
   const match = classifyByMerchant(tx.description, tx.type)
