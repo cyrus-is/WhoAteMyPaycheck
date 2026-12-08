@@ -644,6 +644,19 @@ describe('detectTransfers — cross-file pairing', () => {
     expect([...pair('SQUARE CASH TO ALEX DOE', 'SQUARE CASH FROM ALEX DOE')].sort()).toEqual(['in', 'out'])
   })
 
+  it('pairs a peer payment sent only with one received from the same person on the same service', () => {
+    const paired = (out: string, into: string) =>
+      detectTransfers([
+        makeTx({ id: 'out', type: 'debit', amount: 60, sourceFile: 'joint.csv', date: new Date('2024-02-01'), description: out }),
+        makeTx({ id: 'in', type: 'credit', amount: 60, sourceFile: 'personal.csv', date: new Date('2024-02-02'), description: into }),
+      ]).has('out')
+    expect(paired('Zelle payment to Alex Doe JPM99AB12', 'Zelle payment from ALEX DOE BAC7Q2Z')).toBe(true)
+    expect(paired('SQUARE CASH TO ALEX DOE', 'SQUARE CASH FROM ALEX DOE')).toBe(true)
+    expect(paired('ZELLE TO JANE SITTER', 'ZELLE FROM ROOMMATE')).toBe(false)
+    expect(paired('Zelle payment to Sitter JPM99A1', 'Zelle payment from Roommate JPM99B2')).toBe(false)
+    expect(paired('ZELLE TO ALEX DOE', 'VENMO FROM ALEX DOE')).toBe(false)
+  })
+
   it('does not let a peer payment take a transfer-worded credit', () => {
     const txns = [
       makeTx({ id: 'zelle', type: 'debit', amount: 1200, sourceFile: 'checking.csv', date: new Date('2024-02-01'), description: 'ZELLE TO LANDLORD' }),
@@ -770,13 +783,5 @@ describe('detectTransfers — peer payments', () => {
     const ids = detectTransfers(txns)
     expect(ids.has('in')).toBe(true)
     expect(ids.has('out')).toBe(false)
-  })
-
-  it("pairs a peer payment to the user's own account in another loaded file", () => {
-    const txns = [
-      makeTx({ id: 'sent', type: 'debit', amount: 500, sourceFile: 'joint.csv', date: new Date('2024-06-01'), description: 'ZELLE TO K' }),
-      makeTx({ id: 'got', type: 'credit', amount: 500, sourceFile: 'personal.csv', date: new Date('2024-06-01'), description: 'ZELLE FROM C' }),
-    ]
-    expect([...detectTransfers(txns)].sort()).toEqual(['got', 'sent'])
   })
 })

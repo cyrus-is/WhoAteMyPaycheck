@@ -59,8 +59,9 @@ const VENDOR_INDICATOR_PATTERNS: RegExp[] = [
 export function isMerchantCredit(description: string): boolean {
   // A classified merchant is only a "credit that isn't income" if the merchant itself is
   // a spending category (Amazon, Tesco…) — classifyByMerchant also resolves real income
-  // (payroll, freelance, bonuses…), which must NOT be excluded here.
-  const match = classifyByMerchant(description)
+  // (payroll, freelance, bonuses…), which must NOT be excluded here. Typed as a credit so
+  // debit-only rules (a brokerage contribution, a card payment) don't claim money coming in.
+  const match = classifyByMerchant(description, 'credit')
   if (match && match.category !== 'Income') return true
   return VENDOR_INDICATOR_PATTERNS.some((pattern) => pattern.test(description))
 }

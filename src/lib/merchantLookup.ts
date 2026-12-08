@@ -719,8 +719,9 @@ const TRANSFER: MerchantRule[] = [
   // Money put into a brokerage or robo-advisor is saving, not spending. Debit-only: money
   // coming back (a sale, a dividend, RSU proceeds) is income the user should see. Names that
   // other businesses share (Fidelity & Guaranty Life, Merrill Gardens, Vanguard Cleaning) need
-  // brokerage wording next to them, and a fee or subscription is spending.
-  { name: 'Brokerage Contribution', pattern: /^(?!.*\b(?:FEE|FEES|SUBSCRIPTION|INS|INSURANCE|LIFE|TITLE|ANNUITY)\b)(?:.*\b(?:WEALTHFRONT|BETTERMENT|M1\s*FINANCE|E\s*\*?\s*TRADE)\b|.*\b(?:VANGUARD|FIDELITY|SCHWAB|MERRILL|ACORNS)\b.*\b(?:INVEST\w*|BROKERAGE|BROKER|CONTRIB\w*|MONEYLINK|BUY|IRA|ROTH|401K|529|ACH|TRANSFER|XFER|TFR|EDEPOSIT|DEPOSIT)\b)/i, category: 'Transfer', subcategory: 'Transfer', generic: true, requiresDebit: true },
+  // brokerage wording next to them: not a bare ACH, which any bill paid electronically carries.
+  // A fee, subscription, insurance, loan or rent row is spending.
+  { name: 'Brokerage Contribution', pattern: /^(?!.*\b(?:FEE|FEES|SUBSCRIPTION|INS|INSURANCE|LIFE|TITLE|ANNUITY|MORTGAGE|MTG|LOAN|RENT)\b)(?:.*\b(?:WEALTHFRONT|BETTERMENT|M1\s*FINANCE|E\s*\*?\s*TRADE)\b|.*\b(?:VANGUARD|FIDELITY|SCHWAB|MERRILL|ACORNS)\b.*\b(?:INVEST\w*|BROKERAGE|BROKER|CONTRIB\w*|MONEYLINK|BUY|IRA|ROTH|401K|529|TRANSFER|XFER|TFR)\b)/i, category: 'Transfer', subcategory: 'Transfer', generic: true, requiresDebit: true },
   // --- Generic keyword rule (PR-2 §2.A) ---
   { name: 'Account Transfer',     pattern: /\bTRANSFER\s*(?:TO|FROM)\s*(?:CHECKING|SAVINGS?|SAV|ACCT|ACCOUNT)\b/i, category: 'Transfer', subcategory: 'Transfer', generic: true },
 ]

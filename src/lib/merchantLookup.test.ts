@@ -511,6 +511,9 @@ describe('classifyByMerchant — bills, card payments and peer payments', () => 
     'FIDELITY NATIONAL TITLE',
     'ACORNS SUBSCRIPTION FEE',
     'VANGUARD CLEANING SYSTEMS',
+    'MERRILL GARDENS ACH DEBIT',
+    'VANGUARD CLEANING SYSTEMS ACH PMT',
+    'SCHWAB BANK MORTGAGE ACH',
   ])('does not mistake %j for a brokerage contribution', (description) => {
     expect(classifyByMerchant(description, 'debit')?.category).not.toBe('Transfer')
   })
@@ -531,5 +534,9 @@ describe('classifyByMerchant — bills, card payments and peer payments', () => 
     for (const description of ['MORTGAGE ESCROW REFUND', 'ROCKET MORTGAGE', 'MR COOPER ESCROW REFUND']) {
       expect(classifyByMerchant(description, 'credit')?.subcategory).not.toBe('Mortgage')
     }
+  })
+
+  it('keeps a USAA insurance autopay as auto insurance, not a card payment', () => {
+    expect(classifyByMerchant('USAA P&C AUTOPAY', 'debit')).toMatchObject({ category: 'Transport', subcategory: 'Auto Insurance' })
   })
 })

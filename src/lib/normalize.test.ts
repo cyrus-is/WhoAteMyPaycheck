@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { normalizeVendorName, normalizeSource } from './normalize'
+import { normalizeVendorName, normalizeSource, isMerchantCredit } from './normalize'
 import { classifyByMerchant } from './merchantLookup'
 
 describe('normalizeVendorName', () => {
@@ -142,5 +142,12 @@ describe('normalizeSource', () => {
 
   it('returns short unknown descriptions unchanged', () => {
     expect(normalizeSource('MISC CREDIT')).toBe('MISC CREDIT')
+  })
+})
+
+describe('isMerchantCredit — debit-only rules', () => {
+  it('does not treat money back from a brokerage as a merchant refund', () => {
+    expect(isMerchantCredit('FIDELITY INVESTMENTS ACH')).toBe(false)
+    expect(isMerchantCredit('SCHWAB BROKERAGE MONEYLINK')).toBe(false)
   })
 })
