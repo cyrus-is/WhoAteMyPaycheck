@@ -16,4 +16,10 @@ describe('apiDescription', () => {
   it('leaves an ordinary description alone', () => {
     expect(apiDescription('OBSCURE VENDOR 1234')).toBe('OBSCURE VENDOR 1234')
   })
+
+  it("strips Chase's holder name and trace numbers", () => {
+    expect(
+      apiDescription('ORIG CO NAME:NORTHWIND CORP ORIG ID:1234567890 DESC DATE:240102 CO ENTRY DESCR:PAYROLL SEC:PPD TRACE#:021000020000001 EED:240102 IND ID:000123 IND NAME:ALEX DOE TRN: 0021000020TC'),
+    ).toBe('ORIG CO NAME:NORTHWIND CORP DESC DATE:240102 CO ENTRY DESCR:PAYROLL SEC:PPD')
+  })
 })

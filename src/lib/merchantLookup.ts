@@ -14,7 +14,7 @@
 
 import type { Category } from './types'
 import { normalizeMerchant, PROCESSOR_PREFIXES, stripProcessorPrefix } from './merchant'
-import { CARD_PAYMENT_SENT } from './transfers'
+import { CARD_PAYMENT_SENT, CARD_PAYMENT_TOKEN } from './transfers'
 
 // Re-exported for callers/tests that used to import processor-prefix handling from here —
 // the canonical implementation now lives in merchant.ts alongside the rest of normalization.
@@ -723,19 +723,23 @@ const TRANSFER: MerchantRule[] = [
   // "CREDIT" was dropped earlier for the same reason: ACH credits are often payroll or
   // freelance income (§1.4a #10).
   { name: 'ACH Transfer',         pattern: notPeerPayment(/ACH\s*TRANSFER/),                     category: 'Transfer', subcategory: 'Transfer' },
+  // An ACH debit to the user's own savings at another bank ("ACH DEBIT MARCUS SAVINGS", "ONLINE ACH
+  // DEBIT EXT ACCT 1234"); a bill paid by ACH names a biller, not an account type.
+  { name: 'ACH to Savings',       pattern: notPeerPayment(/^(?=.*\bACH\s*(?:DEBIT|PMT|PAYMENT)\b)(?!.*\b(?:INS|INSURANCE|LOAN|MORTGAGE|MTG|CARD|CRD|BILL|UTIL\w*|TAX)\b).*\b(?:SAVINGS|SAV|MONEY\s*(?:MARKET|MKT)|MMKT|BROKERAGE|EXT(?:ERNAL)?\s+(?:ACCT|ACCOUNT))\b/), category: 'Transfer', subcategory: 'Transfer', generic: true, requiresDebit: true },
   // A credit card payment made from a bank account. transfers.ts pairs it with the card's own
   // statement when that file is loaded, and both sides become a Transfer. Unpaired, it's the
   // only record of that card's spending in the loaded files, so it counts as spending under
   // its own label rather than vanishing. Debit-only: the card side is a transfers.ts match.
   // Same wording as the pairing, so a row reads as a card payment here exactly when it can pair.
-  { name: 'Card Payment',         pattern: CARD_PAYMENT_SENT,                               category: 'Other', subcategory: 'Card Payment', generic: true, requiresDebit: true },
+  // A peer payment only with a card token: a payee can be named like an issuer ("Zelle payment to Citi Garcia").
+  { name: 'Card Payment',         pattern: new RegExp(`^(?:(?!.*(?:${PEER_APP.source}))|(?=.*(?:${CARD_PAYMENT_TOKEN.source})))${CARD_PAYMENT_SENT.source}`, 'i'), category: 'Other', subcategory: 'Card Payment', generic: true, requiresDebit: true },
   // Money put into a brokerage or robo-advisor is saving, not spending. Debit-only: money
   // coming back (a sale, a dividend, RSU proceeds) is income the user should see. Names that
   // other businesses share (Fidelity & Guaranty Life, Merrill Gardens, Vanguard Cleaning) need
   // brokerage wording next to them: not a bare ACH, which any bill paid electronically carries.
   // A fee, subscription, insurance, loan or rent row is spending, and a donor-advised fund
   // gift ("FIDELITY CHARITABLE") is a donation.
-  { name: 'Brokerage Contribution', pattern: /^(?!.*\b(?:FEE|FEES|SUBSCRIPTION|INS|INSURANCE|LIFE|TITLE|ANNUITY|MORTGAGE|MTG|LOAN|RENT|CHARITABLE|CHARITY|DONATION|DONOR|GIFT|GRANT)\b)(?:.*\b(?:WEALTHFRONT|BETTERMENT|M1\s*FINANCE|E\s*\*\s*TRADE|ETRADE)\b|.*\b(?:VANGUARD|FIDELITY|SCHWAB|MERRILL|ACORNS)\b.*\b(?:INVEST\w*|BROKERAGE|BROKER|CONTRIB\w*|MONEYLINK|BUY|IRA|ROTH|401K|529|TRANSFER|XFER|TFR)\b)/i, category: 'Transfer', subcategory: 'Transfer', generic: true, requiresDebit: true },
+  { name: 'Brokerage Contribution', pattern: /^(?!.*\b(?:FEE|FEES|SUBSCRIPTION|INS|INSURANCE|LIFE|TITLE|ANNUITY|MORTGAGE|MTG|LOAN|RENT|CHARITABLE|CHARITY|DONATION|DONOR|GIFT|GRANT|529|COLLEGE|EDUCATION)\b)(?:.*\b(?:WEALTHFRONT|BETTERMENT|M1\s*FINANCE|E\s*\*\s*TRADE|ETRADE)\b|.*\b(?:VANGUARD|FIDELITY|SCHWAB|MERRILL|ACORNS)\b.*\b(?:INVEST(?:MENTS?|ING|OR|ORS)?|BROKERAGE|BROKER|CONTRIB\w*|MONEYLINK|BUY|IRA|ROTH|401K|TRANSFER|XFER|TFR)\b)/i, category: 'Transfer', subcategory: 'Transfer', generic: true, requiresDebit: true },
   // --- Generic keyword rule (PR-2 §2.A) ---
   { name: 'Account Transfer',     pattern: notPeerPayment(/\bTRANSFER\s*(?:TO|FROM)\s*(?:CHECKING|SAVINGS?|SAV|ACCT|ACCOUNT)\b/), category: 'Transfer', subcategory: 'Transfer', generic: true },
 ]

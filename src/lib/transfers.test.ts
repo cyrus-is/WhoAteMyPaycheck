@@ -856,4 +856,20 @@ describe('detectTransfers — peer payments', () => {
     ]
     expect(detectTransfers(other).has('out')).toBe(false)
   })
+
+  it('does not count a state code as a name word', () => {
+    const txns = [
+      makeTx({ id: 'out', type: 'debit', amount: 50, sourceFile: 'checking.csv', date: new Date('2024-02-01'), description: 'ZELLE TO SAM CA' }),
+      makeTx({ id: 'in', type: 'credit', amount: 50, sourceFile: 'savings.csv', date: new Date('2024-02-03'), description: 'ZELLE FROM SAM CA' }),
+    ]
+    expect(detectTransfers(txns).has('out')).toBe(false)
+  })
+
+  it('treats a peer payment to a payee named like an issuer as a peer payment', () => {
+    const txns = [
+      makeTx({ id: 'out', type: 'debit', amount: 300, sourceFile: 'checking.csv', date: new Date('2024-02-01'), description: 'Zelle payment to Citi Garcia JPM99' }),
+      makeTx({ id: 'card', type: 'credit', amount: 300, sourceFile: 'card.csv', date: new Date('2024-02-02'), description: 'PAYMENT THANK YOU' }),
+    ]
+    expect(detectTransfers(txns).has('out')).toBe(false)
+  })
 })

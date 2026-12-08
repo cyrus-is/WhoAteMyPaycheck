@@ -317,7 +317,7 @@ describe('categorizeTransactions — peer payments stay offline', () => {
     mockCreate.mockReset()
   })
 
-  it("never sends a peer payment, or its recipient's name, to the API", async () => {
+  it("categorization never sends a peer payment, or its recipient's name, to the API", async () => {
     // A mode-change re-run sends every non-Transfer row; outgoing Zelle/Venmo rows are no
     // longer Transfers, so the offline layer must resolve them before any request is built.
     const mockCreate = await getMockCreate()

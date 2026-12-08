@@ -566,4 +566,27 @@ describe('classifyByMerchant — bills, card payments and peer payments', () => 
   it.each(['VENMO *ADDFUNDS', 'CASH APP*ADD CASH'])('treats the top-up %j as a transfer', (description) => {
     expect(classifyByMerchant(description, 'debit')?.category).toBe('Transfer')
   })
+
+  it.each([
+    ['ACH DEBIT MARCUS SAVINGS', 'Transfer'],
+    ['ONLINE ACH DEBIT EXT ACCT 1234', 'Transfer'],
+  ])('keeps an ACH debit to your own savings, %j, a transfer', (description, category) => {
+    expect(classifyByMerchant(description, 'debit')?.category).toBe(category)
+  })
+
+  it.each(['ACH DEBIT NORTHWIND INS', 'ACH DEBIT CITY WATER UTIL'])('leaves the ACH bill %j alone', (description) => {
+    expect(classifyByMerchant(description, 'debit')?.category).not.toBe('Transfer')
+  })
+
+  it.each(['VANGUARD 529 PLAN CONTRIB', 'FIDELITY 529 COLLEGE', 'FIDELITY INVESTIGATIONS LLC'])(
+    'does not file %j as a brokerage transfer',
+    (description) => {
+      expect(classifyByMerchant(description, 'debit')?.category).not.toBe('Transfer')
+    },
+  )
+
+  it('files a Zelle to a payee named like an issuer as a peer payment, and a Venmo card payment as a card payment', () => {
+    expect(classifyByMerchant('Zelle payment to Citi Garcia JPM99', 'debit')?.subcategory).toBe('Peer Payment')
+    expect(classifyByMerchant('VENMO CREDIT CARD PMT', 'debit')?.subcategory).toBe('Card Payment')
+  })
 })
