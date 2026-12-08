@@ -58,4 +58,8 @@ describe('apiDescription', () => {
     expect(apiDescription('NORTHWIND ACCT# 1234-5678-9012')).toBe('NORTHWIND ACCT')
     expect(apiDescription('NORTHWIND PAYMENT ID NBR: 99887766')).toBe('NORTHWIND PAYMENT ID NBR:')
   })
+
+  it('strips a holder name that contains an ACH entry code word', () => {
+    expect(apiDescription('NORTHWIND INDN:JOHN POP SMITH CO ID:123 PPD')).toBe('NORTHWIND PPD')
+  })
 })

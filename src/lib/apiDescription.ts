@@ -3,9 +3,9 @@ const FIELD_LABEL = String.raw`(?:INDN|IND\s*NAME|IND\s*ID|ORIG\s*CO\s*NAME|ORIG
 /**
  * The account holder's name or ID in a bank-added field, as in BofA's ACH lines ("... INDN:ALEX
  * DOE CO ID:9000313004 PPD") and Chase's ("... IND ID:ALEX DOE IND NAME:ALEX DOE TRN: ..."): it
- * runs to the next field, an ACH entry code, or the end.
+ * runs to the next field, or to an ACH entry code that ends the line ("POP" can be a name).
  */
-const HOLDER_NAME = new RegExp(String.raw`\b(?:INDN|IND\s*NAME|IND\s*ID)\s*:.*?(?=\s+${FIELD_LABEL}|\s+(?:PPD|CCD|WEB|TEL|ARC|BOC|POP)\b|$)`, 'gi')
+const HOLDER_NAME = new RegExp(String.raw`\b(?:INDN|IND\s*NAME|IND\s*ID)\s*:.*?(?=\s+${FIELD_LABEL}|\s+(?:PPD|CCD|WEB|TEL|ARC|BOC|POP)\s*$|$)`, 'gi')
 /** Fields that identify the holder or the entry, one token each ("IND ID:ALEXDOE", "CO ID:PAYPALSI77", "TRACE#:0210000200"). */
 const ID_FIELD = /\b(?:(?:CO|ORIG)\s*ID|TRACE\s*#?|EED|TRN)\s*:\s*\S*/gi
 /** BofA's bare "ID:" field, one token: an account number, or the payee ("ID:UBER"). */

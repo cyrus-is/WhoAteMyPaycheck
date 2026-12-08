@@ -101,8 +101,8 @@ export function classifyByDictionary(
   type?: 'debit' | 'credit',
 ): MerchantDictMatch | null {
   if (!dictIndex) return null
-  // Every entry is a brand, and a peer payment sent names a person ("ZELLE TO PARIS HILTON").
-  if (type !== 'credit' && isPeerPayment(rawDescription)) return null
+  // Every entry is a brand, and a peer payment names a person ("ZELLE TO PARIS HILTON").
+  if (isPeerPayment(rawDescription)) return null
 
   const { tokens } = normalizeMerchant(rawDescription)
   if (tokens.length === 0) return null

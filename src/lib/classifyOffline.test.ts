@@ -89,4 +89,13 @@ describe('classifyOffline', () => {
     }
     expect(withOfflineAnswer(sent)).toMatchObject({ category: 'Other', subcategory: 'Peer Payment' })
   })
+
+  it("files a returned peer payment from a payee whose surname is a brand with the peer payments", async () => {
+    await loadMerchantDict()
+    const returned: Transaction = {
+      id: 'r', date: new Date(2024, 0, 10), description: 'ZELLE PAYMENT RETURNED PARIS HILTON', amount: 80,
+      type: 'credit', category: 'Income', subcategory: '', sourceFile: 'checking.csv',
+    }
+    expect(withOfflineAnswer(returned)).toMatchObject({ category: 'Other', subcategory: 'Peer Payment' })
+  })
 })

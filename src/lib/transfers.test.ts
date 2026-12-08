@@ -910,4 +910,22 @@ describe('detectTransfers — peer payments', () => {
     expect(flagged.has('sent')).toBe(false)
     expect(flagged.has('ret')).toBe(false)
   })
+
+  it('needs two name words of three or more letters, unless both sides match exactly', () => {
+    const pair = (out: string, into: string) =>
+      detectTransfers([
+        makeTx({ id: 'out', type: 'debit', amount: 100, sourceFile: 'a.csv', date: new Date('2024-02-01'), description: out }),
+        makeTx({ id: 'in', type: 'credit', amount: 100, sourceFile: 'b.csv', date: new Date('2024-02-01'), description: into }),
+      ]).has('out')
+    expect(pair('ZELLE TO DOE NY', 'ZELLE FROM JOHN DOE NY')).toBe(false)
+    expect(pair('ZELLE TO WEI MA', 'ZELLE FROM WEI MA')).toBe(true)
+  })
+
+  it('hides a received peer payment taken back, as it hides the payment', () => {
+    const txns = [
+      makeTx({ id: 'got', type: 'credit', amount: 100, description: 'ZELLE FROM JANE DOE' }),
+      makeTx({ id: 'back', type: 'debit', amount: 100, description: 'ZELLE REVERSAL FROM JANE DOE' }),
+    ]
+    expect([...detectTransfers(txns)].sort()).toEqual(['back', 'got'])
+  })
 })

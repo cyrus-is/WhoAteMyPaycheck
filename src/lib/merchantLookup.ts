@@ -711,8 +711,10 @@ const TRANSFER: MerchantRule[] = [
   // still reaches its Housing rule. A payment to the user's own account elsewhere is caught
   // by transfers.ts's cross-file pairing when both accounts are loaded. Generic: the app's name
   // isn't the vendor, so display grouping uses the payee, not one "Zelle" bucket.
-  // A returned peer payment undoes one sent: filed with it, so the two cancel.
+  // A peer payment sent, returned: filed with the payments it undoes, so the two cancel.
   { name: 'Peer Payment Returned', pattern: new RegExp(`^(?=.*(?:${PEER_APP.source}))(?=${PEER_RETURNED.source})`, 'i'), category: 'Other', subcategory: 'Peer Payment', generic: true, requiresCredit: true },
+  // A payment received, taken back: undoes a transfer, so it is one.
+  { name: 'Peer Receipt Reversed', pattern: new RegExp(`^(?=.*(?:${PEER_APP.source}))(?=${PEER_RETURNED.source})`, 'i'), category: 'Transfer', subcategory: 'Transfer', generic: true, requiresDebit: true },
   { name: 'Venmo',                pattern: /\bVENMO\b/i,                                    category: 'Transfer', subcategory: 'Transfer', generic: true, requiresCredit: true },
   { name: 'Zelle',                pattern: /\bZELLE\b/i,                                    category: 'Transfer', subcategory: 'Transfer', generic: true, requiresCredit: true },
   { name: 'Cash App',             pattern: /\bCASH\s*APP\b|SQUARE\s*CASH/i,                     category: 'Transfer', subcategory: 'Transfer', generic: true, requiresCredit: true },
@@ -721,7 +723,8 @@ const TRANSFER: MerchantRule[] = [
   { name: 'Wire Transfer',        pattern: notPeerPayment(/WIRE\s*(?:TRANSFER|TRF|PAYMENT)/),    category: 'Transfer', subcategory: 'Transfer' },
   // Only "ACH TRANSFER" says transfer. "ACH DEBIT" and "ACH PMT" are how banks label any
   // bill paid by ACH (a mortgage, tuition, a utility), so those rows fall through to the
-  // merchant rules, or get paired by transfers.ts when the other account is loaded too.
+  // merchant rules. transfers.ts doesn't pair on ACH alone either: a move worded only that way
+  // ("ACH DEBIT ALLY BANK") stays visible until the user corrects it.
   // "CREDIT" was dropped earlier for the same reason: ACH credits are often payroll or
   // freelance income (§1.4a #10).
   { name: 'ACH Transfer',         pattern: notPeerPayment(/ACH\s*TRANSFER/),                     category: 'Transfer', subcategory: 'Transfer' },
@@ -898,13 +901,13 @@ export const ALL_RULES: MerchantRule[] = [
 // ---------------------------------------------------------------------------
 
 function matchRules(text: string, type: 'debit' | 'credit' | undefined): ClassificationResult | null {
-  // A peer payment sent names a person, whose surname can be a brand ("ZELLE TO PARIS HILTON"):
-  // only the generic keyword rules (rent, daycare, donation, ...) read it.
-  const peerSent = type !== 'credit' && isPeerPayment(text)
+  // A peer payment names a person, whose surname can be a brand ("ZELLE TO PARIS HILTON"):
+  // only the generic keyword rules (rent, daycare, donation, the peer rules) read it.
+  const peer = isPeerPayment(text)
   for (const rule of ALL_RULES) {
     if (rule.requiresCredit && type === 'debit') continue
     if (rule.requiresDebit && type === 'credit') continue
-    if (peerSent && !rule.generic) continue
+    if (peer && !rule.generic) continue
     if (rule.pattern.test(text)) {
       return {
         category: rule.category,

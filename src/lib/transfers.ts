@@ -131,7 +131,9 @@ const counterparty = (description: string): { words: string[]; anchored: boolean
 /**
  * A peer payment pairs only with one on the same service naming the same person, in full: a
  * transfer to yourself ("ZELLE TO ALEX DOE" / "ZELLE FROM ALEX DOE"). At least two name words,
- * all of them on the other side too. A first name alone could be anyone, and two payments to
+ * all of them on the other side too; two of three or more letters, unless both sides name
+ * exactly the same words ("WEI MA"), since a two-letter word may be a state ("DOE NY"). A
+ * first name alone could be anyone, and two payments to
  * and from different people that happen to match in amount (round amounts are common) are not
  * one transfer, even when the people share a surname or a memo.
  */
@@ -143,7 +145,8 @@ function samePeerTransfer(out: string, into: string): boolean {
   // A line with no TO/FROM may carry a city ("VENMO PAYMENT NEW YORK NY"): one side must name the person.
   if (!a.anchored && !b.anchored) return false
   const [shorter, longer] = [new Set(a.words), new Set(b.words)].sort((x, y) => x.size - y.size)
-  return shorter.size >= 2 && [...shorter].every((w) => longer.has(w))
+  if (shorter.size < 2 || ![...shorter].every((w) => longer.has(w))) return false
+  return [...shorter].filter((w) => w.length >= 3).length >= 2 || shorter.size === longer.size
 }
 
 const PEER_APP_NAMES = ['Zelle', 'Venmo', 'Cash App']
@@ -361,9 +364,10 @@ export function detectTransfers(transactions: Transaction[]): Set<string> {
   for (const tx of transactions) {
     // A peer payment sent is spending however it's worded ("ZELLE TRANSFER TO ..."): only a
     // pair in Phase 2 makes it a transfer. One received is a transfer, and so is topping up
-    // the user's own balance ("VENMO ADDFUNDS"); one returned undoes a payment, so it isn't.
+    // the user's own balance ("VENMO ADDFUNDS"). A return undoes the other direction: a
+    // payment sent coming back isn't one, a payment received taken back is.
     const flagged = isPeerPayment(tx.description)
-      ? (tx.type === 'credit' && !PEER_RETURNED.test(tx.description)) || WALLET_TOP_UP.test(tx.description)
+      ? (tx.type === 'credit') !== PEER_RETURNED.test(tx.description) || WALLET_TOP_UP.test(tx.description)
       : isCardLine(tx) || TRANSFER_PATTERNS.some((p) => p.test(tx.description))
     if (flagged) {
       transferIds.add(tx.id)

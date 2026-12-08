@@ -630,4 +630,8 @@ describe('classifyByMerchant — bills, card payments and peer payments', () => 
     expect(classifyByMerchant('ZELLE TO JANE DOE FOR PHONE TOP UP', 'debit')?.subcategory).toBe('Peer Payment')
     expect(classifyByMerchant('VENMO ADDFUNDS', 'debit')?.category).toBe('Transfer')
   })
+
+  it('files a received peer payment taken back as a transfer', () => {
+    expect(classifyByMerchant('ZELLE REVERSAL FROM JANE DOE', 'debit')?.category).toBe('Transfer')
+  })
 })
