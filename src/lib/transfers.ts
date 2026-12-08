@@ -42,7 +42,7 @@ const CARD_PAYMENT_RECEIVED = [
  * words on real income, so these count only when paired with a debit worded like a card
  * payment, never on their own in Phase 1.
  */
-const CARD_SIDE_PAYMENT = /\b(?:mobile|online|web|internet|electronic|automatic)\s+(?:pymt|pmt|payment)\b(?!.*\b(?:from|refund|reversal)\b)/i
+const CARD_SIDE_PAYMENT = /^(?!.*\b(?:from|refund|reversal)\b).*\b(?:mobile|online|web|internet|electronic|automatic)\s+(?:pymt|pmt|payment)\b/i
 
 // Phase 2 vocabulary. A pair needs specific evidence that two rows are one transfer: hiding two
 // real rows as a false pair is worse than leaving a true pair unmatched, which stays visible.
@@ -85,7 +85,7 @@ function samePeerTransfer(out: string, into: string): boolean {
   return new Set(nameWords(into).filter((w) => names.has(w))).size >= 2
 }
 
-const NOT_A_CARD = String.raw`(?!.*\b(?:mortgage|mtg|loans?|lending|heloc|home\s+equity|escrow|lease|ins|insurance|p\s*&\s*c|auto\s+(?:loan|fin|finance))\b)`
+const NOT_A_CARD = String.raw`(?!.*\b(?:mortgage|mtg|loans?|lending|heloc|home\s+equity|escrow|lease|ins|insurance|p\s*&\s*c|auto\s+(?:loan|fin|finance)|purchase|pos|checkcard|check\s+card|debit\s+card|atm|fee)\b)`
 const CARD_TOKEN = String.raw`\bcrd\s*(?:des:\s*)?(?:auto\s*pay|epay|pmt|pymt)\b|\bto\s+credit\s*card\b|\bcrcardpmt\b|\bcc\s*(?:pmt|pymt|payment)\b|\bccpa?ymt\b|\bcardmember\s*serv|\bcard\s*(?:srvc|svcs?|services?)\b|\bapplecard\b|\bbarclaycard\b|\bcredit\s*card\s*(?:auto\s*pay|pmt|pymt|payment|epay)\b|\bcreditcard\b|\bcard\s*(?:pmt|pymt|autopay|auto\s*pay)\b`
 /** Issuers that don't make car or home loans: their name with payment wording is a card payment. */
 const CARD_ISSUER = String.raw`\b(?:amex|american\s+express|discover|citi(?!\s*bike)|barclays|synchrony)\b`

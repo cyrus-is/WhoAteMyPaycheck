@@ -230,6 +230,24 @@ describe('detectTransfers — card payments', () => {
     expect([...detectTransfers(txns)].sort()).toEqual(['card', 'crd'])
   })
 
+  it('does not read a refund or income worded "ONLINE PAYMENT" as the card side of a payment', () => {
+    for (const description of ['REFUND ONLINE PAYMENT ACME', 'FROM NORTHWIND CLIENT ONLINE PMT']) {
+      const txns = [
+        makeTx({ id: 'chk', type: 'debit', amount: 412.5, sourceFile: 'checking.csv', date: new Date('2024-04-02'), description: 'CHASE CREDIT CRD AUTOPAY' }),
+        makeTx({ id: 'in', type: 'credit', amount: 412.5, sourceFile: 'joint.csv', date: new Date('2024-04-04'), description }),
+      ]
+      expect(detectTransfers(txns).has('in')).toBe(false)
+    }
+  })
+
+  it('does not read a debit-card purchase at a bank-named merchant as a card payment', () => {
+    const txns = [
+      makeTx({ id: 'cafe', type: 'debit', amount: 25, sourceFile: 'checking.csv', date: new Date('2024-04-02'), description: 'DEBIT CARD PURCHASE CAPITAL ONE CAFE' }),
+      makeTx({ id: 'card', type: 'credit', amount: 25, sourceFile: 'card.csv', date: new Date('2024-04-03'), description: 'PAYMENT THANK YOU' }),
+    ]
+    expect(detectTransfers(txns).has('cafe')).toBe(false)
+  })
+
   it('pairs a bank card payment with the card\'s terse line only when both name the bank', () => {
     const pair = (out: string, into: string) =>
       detectTransfers([

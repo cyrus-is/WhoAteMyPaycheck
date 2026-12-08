@@ -552,7 +552,7 @@ export function App() {
             onOverride={cat.handleOverride}
           />
         ) : (
-          <RawTable files={cat.files} onRemove={cat.handleRemove} disabled={cat.appState === 'categorizing'} />
+          <RawTable files={cat.files} onRemove={cat.handleRemove} />
         )}
       </main>
 
