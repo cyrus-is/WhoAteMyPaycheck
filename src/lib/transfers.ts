@@ -162,18 +162,18 @@ export function peerVendor(description: string): string | undefined {
 /** Money moved from a bank account into the user's own peer-app balance. */
 const WALLET_TOP_UP = /\badd\s*(?:funds|cash|money)\b|\baddfunds\b|\btop\s*-?\s*up\b/i
 
-/** A peer-app payment, not a payment to a peer app's credit card ("VENMO CREDIT CARD PMT", CARD_PAYMENT_TOKEN). */
+/** A peer-app payment, not a payment to a peer app's credit card ("VENMO CREDIT CARD PMT", PEER_CARD_PAYMENT). */
 const isPeerPayment = (description: string): boolean =>
-  P2P_WORD.test(description) && !CARD_PAYMENT_TOKEN.test(description)
+  P2P_WORD.test(description) && !PEER_CARD_PAYMENT.test(description)
 
 const NOT_A_CARD = String.raw`(?!.*\b(?:mortgage|mtg|loans?|lending|heloc|home\s+equity|escrow|lease|ins|insurance|p\s*&\s*c|auto\s+(?:loan|fin|finance)|purchase|pur|pos|dda|checkcard|check\s+card|debit\s+(?:card|crd|purchase)|dbt\s+(?:card|crd)|visa\s+debit|atm|fee)\b)`
 const CARD_TOKEN = String.raw`\bcrd\s*(?:des:\s*)?(?:auto\s*pay|epay|pmt|pymt)\b|\bto\s+crd\b|\bto\s+credit\s*card\b|\bcrcardpmt\b|\bcc\s*(?:pmt|pymt|payment)\b|\bccpa?ymt\b|\bcardmember\s*serv|\bcard\s*(?:srvc|svcs?|services?)\b|\bapplecard\b|\bbarclaycard\b|\bcredit\s*card\s*(?:auto\s*pay|pmt|pymt|payment|epay)\b|\bcreditcard\b|\bcard\s*(?:pmt|pymt|autopay|auto\s*pay)\b`
 /**
- * A card-payment token on its own. A peer payment counts as a card payment only with one of
- * these ("VENMO CREDIT CARD PMT"), not for a payee named like an issuer ("Zelle payment to Citi
- * Garcia").
+ * A peer-app line that pays a card: a card-payment token ("VENMO CREDIT CARD PMT") before any
+ * memo, which starts at FOR or a quote ("ZELLE TO JANE DOE FOR CARD PMT" pays Jane). Not a
+ * payee named like an issuer ("Zelle payment to Citi Garcia").
  */
-export const CARD_PAYMENT_TOKEN = new RegExp(CARD_TOKEN, 'i')
+export const PEER_CARD_PAYMENT = new RegExp(String.raw`^(?:(?!\bfor\b|["']).)*(?:${CARD_TOKEN})`, 'i')
 /** Issuers that don't make car or home loans: their name with payment wording is a card payment. */
 const CARD_ISSUER = String.raw`\b(?:amex|american\s+express|discover|citi(?!\s*bike)|barclays|synchrony)\b`
 /**

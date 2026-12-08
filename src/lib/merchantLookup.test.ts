@@ -606,4 +606,9 @@ describe('classifyByMerchant — bills, card payments and peer payments', () => 
     expect(classifyByMerchant('ZELLE TO COUNTY PROPERTY TAX', 'debit')?.subcategory).toBe('Property Tax')
     expect(classifyByMerchant('VENMO DONATION CHARITY', 'debit')?.subcategory).toBe('Donation')
   })
+
+  it('files a peer payment with card wording in its memo as a peer payment', () => {
+    expect(classifyByMerchant('ZELLE TO JANE DOE FOR CARD PMT', 'debit')?.subcategory).toBe('Peer Payment')
+    expect(classifyByMerchant('VENMO CREDIT CARD PMT', 'debit')?.subcategory).toBe('Card Payment')
+  })
 })

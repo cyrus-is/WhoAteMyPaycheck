@@ -1,19 +1,19 @@
 /** Field labels banks put in ACH lines (BofA's "INDN:", Chase's "IND NAME:", "TRN:", "TRACE#:"). */
 const FIELD_LABEL = String.raw`(?:INDN|IND\s*NAME|IND\s*ID|ORIG\s*CO\s*NAME|ORIG\s*ID|CO\s*ID|ID|DES|DESC\s*DATE|CO\s*ENTRY\s*DESCR|SEC|TRACE\s*#?|EED|TRN)\s*:`
 /**
- * The account holder's name in a bank-added field, as in BofA's ACH lines ("... INDN:ALEX DOE
- * CO ID:9000313004 PPD") and Chase's ("... IND NAME:ALEX DOE TRN: ..."): it runs to the next
- * field, an ACH entry code, or the end.
+ * The account holder's name or ID in a bank-added field, as in BofA's ACH lines ("... INDN:ALEX
+ * DOE CO ID:9000313004 PPD") and Chase's ("... IND ID:ALEX DOE IND NAME:ALEX DOE TRN: ..."): it
+ * runs to the next field, an ACH entry code, or the end.
  */
-const HOLDER_NAME = new RegExp(String.raw`\b(?:INDN|IND\s*NAME)\s*:.*?(?=\s+${FIELD_LABEL}|\s+(?:PPD|CCD|WEB|TEL|ARC|BOC|POP)\b|$)`, 'gi')
+const HOLDER_NAME = new RegExp(String.raw`\b(?:INDN|IND\s*NAME|IND\s*ID)\s*:.*?(?=\s+${FIELD_LABEL}|\s+(?:PPD|CCD|WEB|TEL|ARC|BOC|POP)\b|$)`, 'gi')
 /** Fields that identify the holder or the entry, one token each ("IND ID:ALEXDOE", "CO ID:PAYPALSI77", "TRACE#:0210000200"). */
-const ID_FIELD = /\b(?:(?:CO|IND|ORIG)\s*ID|TRACE\s*#?|EED|TRN)\s*:\s*\S*/gi
+const ID_FIELD = /\b(?:(?:CO|ORIG)\s*ID|TRACE\s*#?|EED|TRN)\s*:\s*\S*/gi
 /** BofA's bare "ID:" field, one token: an account number, or the payee ("ID:UBER"). */
 const BARE_ID = /\bID\s*:\s*(\S*)/gi
 /** A masked account number anywhere ("ACCT XXXX1234", "XXXX 1234", "ACCT ...1234", "Confirmation# *****5678"). */
 const MASKED_NUMBER = /(^|[^A-Za-z0-9])[X*.]{2,}\s?\d{2,}/gi
-/** An account number after an account word ("ACCT 0012345678", "ACCOUNT #: 1234"); the word stays. */
-const ACCOUNT_NUMBER = /\b(ACCT|ACCOUNT|A\/C)(\s*(?:#|NO\.?|NUMBER)?\s*:?\s*)\d{4,}\b/gi
+/** An account number after an account word ("ACCT 0012345678", "TO CHK 1234567890", "ENDING IN 1234"); the word stays. */
+const ACCOUNT_NUMBER = /\b(ACCT|ACCOUNT|A\/C|CHK|CHECKING|SAV|SAVINGS|ENDING(?:\s+IN)?)(\s*(?:#|NO\.?|NUMBER)?\s*:?\s*)\d{4,}\b/gi
 
 /**
  * A description as sent to the API: the merchant's words, without the holder's name or

@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest'
-import { classifyOffline } from './classifyOffline'
+import { classifyOffline, withOfflineAnswer } from './classifyOffline'
+import { loadMerchantDict } from './merchantDict'
 import { defaultCategory } from './classification'
 import type { LoadedFile, Transaction } from './types'
 
@@ -69,5 +70,14 @@ describe('classifyOffline', () => {
     const skipped = loadedFile('checking.csv', [{ id: 'pay', description: 'STARBUCKS 1234', amount: 6.5, type: 'credit', date: new Date(2024, 0, 11) }])
     const placeholder: LoadedFile = { ...skipped, transactions: skipped.transactions.map((tx) => ({ ...tx, category: 'Other', subcategory: '' })) }
     expect(categoryOf(classifyOffline([placeholder]), 'pay')?.subcategory).not.toBe('')
+  })
+
+  it('files a returned peer payment with the payments it undoes, with the dictionary loaded', async () => {
+    await loadMerchantDict()
+    const returned: Transaction = {
+      id: 'ret', date: new Date(2024, 0, 10), description: 'ZELLE PAYMENT RETURNED JANE DOE', amount: 100,
+      type: 'credit', category: 'Income', subcategory: '', sourceFile: 'checking.csv',
+    }
+    expect(withOfflineAnswer(returned)).toMatchObject({ category: 'Other', subcategory: 'Peer Payment' })
   })
 })

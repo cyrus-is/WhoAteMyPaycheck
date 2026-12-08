@@ -44,4 +44,10 @@ describe('apiDescription', () => {
   it('has no regex lookbehind, which Safari before 16.4 cannot parse', () => {
     expect(source).not.toMatch(/\(\?<[!=]/)
   })
+
+  it('strips account numbers after CHK, SAV or ENDING IN, and a whole holder ID', () => {
+    expect(apiDescription('ONLINE TRANSFER TO CHK 1234567890')).toBe('ONLINE TRANSFER TO CHK')
+    expect(apiDescription('PAYMENT FROM ACCOUNT ENDING IN 1234')).toBe('PAYMENT FROM ACCOUNT ENDING IN')
+    expect(apiDescription('NORTHWIND CORP SEC:WEB IND ID:ALEX DOE IND NAME:ALEX DOE')).toBe('NORTHWIND CORP SEC:WEB')
+  })
 })

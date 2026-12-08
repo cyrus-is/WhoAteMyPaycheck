@@ -890,4 +890,12 @@ describe('detectTransfers — peer payments', () => {
     ]
     expect(detectTransfers(txns).size).toBe(0)
   })
+
+  it('reads card wording in a peer payment memo as the memo, not a card payment', () => {
+    const txns = [
+      makeTx({ id: 'o', type: 'debit', amount: 300, sourceFile: 'chk.csv', date: new Date('2024-02-01'), description: 'ZELLE TO JANE DOE FOR CARD PMT' }),
+      makeTx({ id: 'c', type: 'credit', amount: 300, sourceFile: 'card.csv', date: new Date('2024-02-01'), description: 'PAYMENT THANK YOU' }),
+    ]
+    expect(detectTransfers(txns).has('o')).toBe(false)
+  })
 })
