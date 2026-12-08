@@ -18,7 +18,7 @@ const BARE_ID = /\bID\s*:\s*(\S*)/gi
  */
 const MASKED_NUMBER = /(^|[^A-Za-z0-9])(?:[X*.]{2,}[\s-]?\d{4,}|X[\s-]?\d{4,}|\*\d{4,}(?![A-Za-z0-9]))/gi
 /** An account number after an account word ("ACCT 0012345678", "ACCOUNT 123 456 7890", "ENDING IN 1234"); the word stays. */
-const ACCOUNT_NUMBER = /\b(ACCT|ACCOUNT|A\/C|CHK|CHECKING|SAV|SAVINGS|ENDING(?:\s+IN)?)(\s*(?:#|NO\.?|NBR|NUM(?:BER)?)?\s*:?\s*)\d[\d\s-]{2,}\d\b/gi
+const ACCOUNT_NUMBER = /\b(ACCT|ACCOUNT|A\/C|CHK|CHECKING|SAV|SAVINGS|ENDING(?:\s+IN)?)(\s*(?:#|NO\.?|NBR|NUM(?:BER)?)?\s*:?\s*)(?:\d{2,4}(?:\s\d{3,4})+|\d[\d-]{2,}\d)\b/gi
 /**
  * Any run of seven or more digits, hyphens allowed ("ID NBR: 99887766", "1234-5678-9012"): an
  * account, reference or phone number, which says nothing about the merchant. Shorter runs stay

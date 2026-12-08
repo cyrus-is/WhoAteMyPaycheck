@@ -107,8 +107,8 @@ const NOT_A_NAME = new Set([
   // Not state codes, though: some are surnames ("WEI MA", "OH", "DE").
   'JR', 'SR', 'ST', 'US', 'MR', 'MRS', 'II', 'III', 'IV',
   // A returned payment's wording, so it is shown under the payee it undoes.
-  'RETURN', 'RETURNED', 'REVERSAL', 'REVERSED', 'REFUND', 'REFUNDED', 'CHARGEBACK', 'NSF', 'ITEM',
-  'DES',
+  'RETURN', 'RETURNED', 'RTN', 'REVERSAL', 'REVERSED', 'REFUND', 'REFUNDED', 'CHARGEBACK', 'NSF', 'ITEM',
+  'DES', 'SEND',
 ])
 /** Name-like words: confirmation codes carry digits, so they are dropped. */
 const nameWords = (description: string): string[] =>
@@ -188,7 +188,7 @@ const CARD_TOKEN = String.raw`\bcrd\s*(?:des:\s*)?(?:auto\s*pay|epay|pmt|pymt)\b
  */
 export const PEER_CARD_PAYMENT = new RegExp(String.raw`^(?:(?!\bfor\b|"|\s').)*(?:${CARD_TOKEN})`, 'i')
 /** Issuers that don't make car or home loans: their name with payment wording is a card payment. */
-const CARD_ISSUER = String.raw`\b(?:amex|american\s+express|discover|citi(?!\s*bike)|barclays|synchrony)\b`
+const CARD_ISSUER = String.raw`\b(?:amex|american\s+express|discover|citi(?!\s*(?:bike|field))|barclays|synchrony)\b`
 /**
  * Banks that also lend for cars and homes. Next to "card", "visa" or "mastercard" and payment
  * wording their name is a card payment; with only payment wording it may be a loan
@@ -262,18 +262,19 @@ const toCents = (amount: number): number => Math.round(amount * 100)
 const CARD_SIDE_TRANSFER = /\btransfer\s+from\s+(?:acct|account)\s+ending\s+(?:in\s+)?\d{2,}\b/i
 
 /** A payment that bounced or was undone: never the card side of a payment that went through. */
-export const REVERSED = /\b(?:reversal|reversed|returned?|refund(?:ed)?|chargeback|nsf)\b/i
+const REVERSED = /\b(?:reversal|reversed|returned?|refund(?:ed)?|chargeback|nsf)\b/i
 /** A bank's word for a payment that came back; not "refund", which a memo or a repayment uses too. */
-const RETURN_WORD = /\b(?:reversal|reversed|return(?:ed)?|chargeback|nsf)\b/i
+const RETURN_WORD = /\b(?:reversal|reversed|return(?:ed)?|rtn|chargeback|nsf)\b/i
 const RETURN_FEE = /\b(?:fees?|charge)\b/i
 /** Where a peer line's memo starts: FOR, a quote, or an apostrophe after a space (not "O'BRIEN"). */
 const MEMO_START = /\bfor\b|"|\s'/i
 /** A reference after a return word: a token with a digit, or a label ("CONF", "REF #"). */
-const isReference = (token: string): boolean => /\d/.test(token) || /^(?:conf|ref|trace|id|no)?[#:.-]*$/i.test(token)
+const isReference = (token: string): boolean => /\d/.test(token) || /^(?:conf|ref|trace|id|no|on)?[#:.-]*$/i.test(token)
 /**
- * A peer payment returned or reversed: a bank's return word among the app's own words that start
- * the line, before any name ("ZELLE PAYMENT RETURNED JANE DOE"), or as the line's last word, a
- * reference aside ("ZELLE PAYMENT TO JANE DOE RETURNED CONF 4X9Q2"). Not elsewhere after a name,
+ * A peer payment returned or reversed: a bank's return word before the payee, which starts at TO,
+ * FROM, "*" or ";" ("WF ZELLE RETURNED TO JANE DOE"), or, on a line with none of those, among the
+ * app's own words after its name ("ZELLE PMT RTN JANE DOE"); or as the line's last word, a
+ * reference or date aside ("ZELLE PAYMENT TO JANE DOE RETURNED ON 01/10"). Not elsewhere after a name,
  * where it is a memo ("ZELLE TO JANE DOE RETURN TRIP", "CASH APP*JANE DOE RETURN TRIP"), nor
  * after FOR or a quote; not "REFUND" ("ZELLE REFUND FROM JOHN DOE" and "ZELLE FROM JOHN DOE
  * REFUND" are both someone paying the user back). Not a fee for a return ("ZELLE RETURNED
@@ -284,9 +285,15 @@ export function isPeerReturned(description: string): boolean {
   const memo = MEMO_START.exec(description)
   const text = memo ? description.slice(0, memo.index) : description
   if (RETURN_FEE.test(text)) return false
-  for (const word of text.split(/[^a-z]+/i).filter(Boolean)) {
-    if (!NOT_A_NAME.has(word.toUpperCase())) break
-    if (RETURN_WORD.test(word)) return true
+  const payee = /\b(?:to|from)\b|[*;]/i.exec(text)
+  if (payee) {
+    if (RETURN_WORD.test(text.slice(0, payee.index))) return true
+  } else {
+    const app = P2P_WORD.exec(text)
+    for (const word of text.slice(app ? app.index + app[0].length : 0).split(/[^a-z]+/i).filter(Boolean)) {
+      if (!NOT_A_NAME.has(word.toUpperCase())) break
+      if (RETURN_WORD.test(word)) return true
+    }
   }
   const tokens = text.trim().split(/\s+/)
   while (tokens.length > 0 && isReference(tokens[tokens.length - 1])) tokens.pop()

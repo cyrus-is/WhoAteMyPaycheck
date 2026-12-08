@@ -693,4 +693,13 @@ describe('classifyByMerchant — bills, card payments and peer payments', () => 
   it.each(['ZELLE TO JOHN ARENA', 'ZELLE TO MARY SPA', 'VENMO TO JOHN DINER'])('files %j, a payee whose surname is a keyword, as a peer payment', (description) => {
     expect(classifyByMerchant(description, 'debit')?.subcategory).toBe('Peer Payment')
   })
+
+  it('files a returned mortgage payment where the payment went', () => {
+    expect(classifyByMerchant('ZELLE TO JOHN SMITH MORTGAGE', 'debit')?.category).toBe('Housing')
+    expect(classifyByMerchant('ZELLE PAYMENT RETURNED JOHN SMITH MORTGAGE', 'credit')?.category).toBe('Housing')
+  })
+
+  it('does not read Citi Field as Citi', () => {
+    expect(classifyByMerchant('CITI FIELD PARKING PAYMENT', 'debit')?.subcategory).not.toBe('Card Payment')
+  })
 })

@@ -79,4 +79,9 @@ describe('apiDescription', () => {
     expect(apiDescription('PIER 1 IMPORTS X12')).toBe('PIER 1 IMPORTS X12')
     expect(apiDescription('XX 12 CAFE')).toBe('XX 12 CAFE')
   })
+
+  it('stops an account number at a date', () => {
+    expect(apiDescription('NORTHWIND ACCT 1234 01/10')).toBe('NORTHWIND ACCT 01/10')
+    expect(apiDescription('NORTHWIND ACCT 1234 5678 9012')).toBe('NORTHWIND ACCT')
+  })
 })

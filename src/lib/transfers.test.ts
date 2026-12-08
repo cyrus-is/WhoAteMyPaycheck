@@ -988,4 +988,11 @@ describe('detectTransfers — peer payments', () => {
     ]
     expect(detectTransfers(txns).has('in')).toBe(true)
   })
+
+  it.each(['ZELLE PAYMENT TO JANE DOE RETURNED ON 01/10', 'ZELLE SEND RETURNED JANE DOE', 'P2P ZELLE RETURNED JANE DOE', 'ZELLE PMT RTN JANE DOE', 'WF ZELLE RETURNED TO JANE DOE'])(
+    'reads %j as a returned payment, not money received',
+    (description) => {
+      expect(detectTransfers([makeTx({ id: 'r', type: 'credit', amount: 100, description })]).size).toBe(0)
+    },
+  )
 })

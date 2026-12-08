@@ -704,6 +704,8 @@ const notReturned = (text: string): boolean => !isPeerReturned(text)
  * restaurant or a clinic, whose words are surnames too ("ZELLE TO JOHN ARENA").
  */
 const PEER_CATEGORIES: ReadonlySet<Category> = new Set<Category>(['Housing', 'Childcare', 'Education', 'Other', 'Transfer'])
+/** Where a peer payment's keyword rules can send it, so its return goes there too. */
+const RETURN_LANDS_IN: ReadonlySet<Category> = new Set<Category>(['Housing', 'Childcare', 'Education'])
 /**
  * A transfer-wording rule that leaves peer payments alone. A peer payment sent is spending
  * however it's worded ("ZELLE TO ... ACH TRANSFER"); one received is claimed earlier, by its
@@ -916,9 +918,11 @@ function matchRules(text: string, type: 'debit' | 'credit' | undefined): Classif
   // A peer payment names a person, whose surname can be a brand ("ZELLE TO PARIS HILTON") or a
   // keyword ("JOHN ARENA"): only the PEER_CATEGORIES keyword rules read it.
   const peer = isPeerPayment(text)
+  // A peer payment returned lands where the payment did, a debit-only rule's too ("... MORTGAGE").
+  const peerReturn = peer && type === 'credit' && isPeerReturned(text)
   for (const rule of ALL_RULES) {
     if (rule.requiresCredit && type === 'debit') continue
-    if (rule.requiresDebit && type === 'credit') continue
+    if (rule.requiresDebit && type === 'credit' && !(peerReturn && RETURN_LANDS_IN.has(rule.category))) continue
     if (peer && !(rule.generic && PEER_CATEGORIES.has(rule.category))) continue
     if (rule.pattern.test(text) && (!rule.when || rule.when(text))) {
       return {
