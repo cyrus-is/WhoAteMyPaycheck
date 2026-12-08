@@ -733,4 +733,18 @@ describe('classifyByMerchant — bills, card payments and peer payments', () => 
     expect(classifyByMerchant('ZELLE TO CHARITY JONES', 'debit')?.subcategory).toBe('Peer Payment')
     expect(classifyByMerchant('SQUARE CASHIER', 'debit')?.subcategory).not.toBe('Peer Payment')
   })
+
+  it.each(['ELAVON CARD SERVICES', 'AMEX TRAVEL PAYMENT', 'CITI TRENDS PAYMENT'])(
+    'does not label %j a card payment: a fee or another business of the issuer',
+    (description) => {
+      expect(classifyByMerchant(description, 'debit')?.subcategory).not.toBe('Card Payment')
+    },
+  )
+
+  it.each(['AMERICAN EXPRESS ACH PMT', 'ACH PMT AMEX', 'SYNCHRONY BANK PAYMENT', 'CITI AUTOPAY PAYMENT', 'CHASE CREDIT CRD AUTOPAY', 'PAYMENT TO CHASE CARD ENDING IN 1234', 'CARD SERVICES PMT'])(
+    'labels %j a card payment',
+    (description) => {
+      expect(classifyByMerchant(description, 'debit')?.subcategory).toBe('Card Payment')
+    },
+  )
 })

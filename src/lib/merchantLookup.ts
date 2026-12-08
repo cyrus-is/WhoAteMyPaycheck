@@ -14,7 +14,7 @@
 
 import type { Category } from './types'
 import { normalizeMerchant, PROCESSOR_PREFIXES, stripProcessorPrefix } from './merchant'
-import { CARD_PAYMENT_SENT, isPeerPayment, isPeerReturned, PEER_CARD_PAYMENT, WALLET_TOP_UP } from './transfers'
+import { CARD_PAYMENT_LABEL, isPeerPayment, isPeerReturned, PEER_CARD_PAYMENT, WALLET_TOP_UP } from './transfers'
 
 // Re-exported for callers/tests that used to import processor-prefix handling from here —
 // the canonical implementation now lives in merchant.ts alongside the rest of normalization.
@@ -759,7 +759,7 @@ const TRANSFER: MerchantRule[] = [
   // Same wording as the pairing, so a row reads as a card payment here exactly when it can pair.
   // A peer payment only with a card token before its memo: a payee can be named like an issuer
   // ("Zelle payment to Citi Garcia"), and a memo can say anything ("... FOR CARD PMT").
-  { name: 'Card Payment',         pattern: new RegExp(`^(?:(?!.*(?:${PEER_APP.source}))|(?=${PEER_CARD_PAYMENT.source}))${CARD_PAYMENT_SENT.source}`, 'i'), when: notSavingsMove, category: 'Other', subcategory: 'Card Payment', generic: true, requiresDebit: true },
+  { name: 'Card Payment',         pattern: new RegExp(`^(?:(?!.*(?:${PEER_APP.source}))|(?=${PEER_CARD_PAYMENT.source}))${CARD_PAYMENT_LABEL.source}`, 'i'), when: notSavingsMove, category: 'Other', subcategory: 'Card Payment', generic: true, requiresDebit: true },
   // Money put into a brokerage or robo-advisor is saving, not spending. Debit-only: money
   // coming back (a sale, a dividend, RSU proceeds) is income the user should see. Names that
   // other businesses share (Fidelity & Guaranty Life, Merrill Gardens, Vanguard Cleaning) need

@@ -33,7 +33,7 @@ const LONG_NUMBER = /\b\d[\d-]{5,}\d\b/g
  * payee in it ("PAYPAL DES:INST XFER ID:UBER ..."), and that word is what categorizes the row.
  */
 export function apiDescription(description: string): string {
-  return description
+  const scrubbed = description
     .replace(HOLDER_NAME, '')
     .replace(ID_FIELD, '')
     .replace(BARE_ID, (field, value: string) => (/\d/.test(value) ? '' : field))
@@ -42,4 +42,6 @@ export function apiDescription(description: string): string {
     .replace(LONG_NUMBER, '')
     .replace(/\s+/g, ' ')
     .trim()
+  // A line that was nothing but a holder field or a number still says so, not a blank.
+  return scrubbed === '' ? 'NO DESCRIPTION' : scrubbed
 }

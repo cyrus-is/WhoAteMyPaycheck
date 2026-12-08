@@ -174,4 +174,8 @@ describe('normalizeVendorName — peer payments', () => {
   it('shows a returned peer payment under the payee it undoes', () => {
     expect(normalizeVendorName('ZELLE PAYMENT RETURNED JANE DOE')).toBe(normalizeVendorName('ZELLE TO JANE DOE'))
   })
+
+  it('stops the payee at an account word', () => {
+    expect(normalizeVendorName('ZELLE TO ALEX DOE ACCT XXXX1234')).toBe(normalizeVendorName('ZELLE TO ALEX DOE'))
+  })
 })

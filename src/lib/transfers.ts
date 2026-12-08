@@ -123,7 +123,8 @@ const nameWords = (description: string): string[] =>
  * The counterparty's name words: what follows TO or FROM; failing those, a "*" or ";" after
  * the app's name ("CASH APP*JANE DOE"); failing those, the whole line ("ZELLE PAYMENT ALEX
  * DOE", whose app and payment words aren't names; "anchored" is false then). Up to a bank field ("DES:", "ID:", "INDN:",
- * which can carry the account holder's own name), a memo ("for ...", a quote) or a reference.
+ * which can carry the account holder's own name), an account word ("ACCT"), a memo ("for ...", a
+ * quote) or a reference.
  */
 interface Counterparty {
   words: string[]
@@ -133,7 +134,7 @@ interface Counterparty {
 const counterparty = (description: string): Counterparty => {
   const anchor = /\b(?:to|from)\s+(.*)$/i.exec(description)?.[1] ?? /[*;]\s*(.*)$/.exec(description)?.[1]
   const after = anchor ?? description
-  return { words: nameWords(after.split(/\b(?:des|id|indn|co\s*id|conf|ref|memo|for)\b|["#:]/i)[0]), anchored: anchor !== undefined }
+  return { words: nameWords(after.split(/\b(?:des|id|indn|co\s*id|conf|ref|memo|for|acct|account|chk|checking|sav|savings|ending)\b|["#:]/i)[0]), anchored: anchor !== undefined }
 }
 /**
  * A peer payment pairs only with one on the same service naming the same person, in full: a
@@ -181,12 +182,15 @@ export const isPeerPayment = (description: string): boolean =>
   P2P_WORD.test(description) && !PEER_CARD_PAYMENT.test(description)
 
 const NOT_A_CARD = String.raw`(?!.*\b(?:mortgage|mtg|loans?|lending|heloc|home\s+equity|escrow|lease|ins|insurance|p\s*&\s*c|auto\s+(?:loan|fin|finance)|purchase|pur|pos|dda|checkcard|check\s+card|debit\s+(?:card|crd|purchase)|dbt\s+(?:card|crd)|visa\s+debit|atm|fee|gift|amex\s+send|ln)\b)`
-const CARD_TOKEN = String.raw`\bcrd\s*(?:des:\s*)?(?:auto\s*pay|epay|pmt|pymt)\b|\bto\s+crd\b|\bto\s+credit\s*card\b|\bcrcardpmt\b|\bcc\s*(?:pmt|pymt|payment)\b|\bccpa?ymt\b|\bcardmember\s*serv|\bcard\s*(?:srvc|svcs?|services?)\b|\bapplecard\b|\bbarclaycard\b|\bcredit\s*card\s*(?:auto\s*pay|pmt|pymt|payment|epay)\b|\bcreditcard\b|\bcard\s*(?:pmt|pymt|autopay|auto\s*pay)\b`
+/** A processor's "CARD SERVICES" too names card payments, but also merchant fees ("ELAVON CARD SERVICES"). */
+const CARD_SERVICES = String.raw`\bcard\s*(?:srvc|svcs?|services?)\b`
+const CARD_TOKEN_CORE = String.raw`\bcrd\s*(?:des:\s*)?(?:auto\s*pay|epay|pmt|pymt)\b|\bto\s+crd\b|\bto\s+credit\s*card\b|\bcrcardpmt\b|\bcc\s*(?:pmt|pymt|payment)\b|\bccpa?ymt\b|\bcardmember\s*serv|\bapplecard\b|\bbarclaycard\b|\bcredit\s*card\s*(?:auto\s*pay|pmt|pymt|payment|epay)\b|\bcreditcard\b|\bcard\s*(?:pmt|pymt|autopay|auto\s*pay)\b`
 /**
  * A peer-app line that pays a card: a card-payment token ("VENMO CREDIT CARD PMT") before any
  * memo, which starts at FOR or a quote ("ZELLE TO JANE DOE FOR CARD PMT" pays Jane). Not a
  * payee named like an issuer ("Zelle payment to Citi Garcia").
  */
+const CARD_TOKEN = `${CARD_TOKEN_CORE}|${CARD_SERVICES}`
 export const PEER_CARD_PAYMENT = new RegExp(String.raw`^(?:(?!\bfor\b|"|\s').)*(?:${CARD_TOKEN})`, 'i')
 /** Issuers that don't make car or home loans: their name with payment wording is a card payment. */
 const CARD_ISSUER = String.raw`\b(?:amex|american\s+express|discover|citi(?!\s*(?:bike|field))|barclays|synchrony)\b`
@@ -209,6 +213,17 @@ const PAY = String.raw`\b(?:autopay|auto\s*pay|pmt|pymt|payment|e-?payment|epay)
  */
 export const CARD_PAYMENT_SENT = new RegExp(
   `^${NOT_A_CARD}(?:.*(?:${CARD_TOKEN}|${CARD_ISSUER}.*${PAY}|${PAY}.*${CARD_ISSUER})|(?=.*${PAY}).*(?:${BANK_ISSUER}.*${CARD_WORD}|${CARD_WORD}.*${BANK_ISSUER}))`,
+  'i',
+)
+/**
+ * A card payment by its wording alone, to label one the card's own file doesn't show: narrower
+ * than CARD_PAYMENT_SENT, which pairs only with a card-side line. A processor's "CARD SERVICES"
+ * only with payment wording; an issuer's name with payment wording only next to it, bank and
+ * channel words aside ("AMERICAN EXPRESS ACH PMT", "SYNCHRONY BANK PAYMENT", "ACH PMT AMEX"), not
+ * across another business's name ("AMEX TRAVEL PAYMENT", "CITI TRENDS PAYMENT").
+ */
+export const CARD_PAYMENT_LABEL = new RegExp(
+  `^${NOT_A_CARD}(?:.*(?:${CARD_TOKEN_CORE}|${CARD_SERVICES}(?=.*${PAY})|${CARD_ISSUER}(?:\\s+(?:bank|ach|online|mobile|web|electronic|e|card|crd|us|usa|des:))*\\s*${PAY}|${PAY}(?:\\s+(?:to|ach|online|web))*\\s+${CARD_ISSUER}(?:\\s+(?:card|crd|bank))*(?![\\s-]*[a-z]))|(?=.*${PAY}).*(?:${BANK_ISSUER}.*${CARD_WORD}|${CARD_WORD}.*${BANK_ISSUER}))`,
   'i',
 )
 /**
@@ -268,6 +283,9 @@ const REVERSED = /\b(?:reversal|reversed|returned?|refund(?:ed)?|chargeback|nsf)
 const RETURN_WORD = /\b(?:reversal|reversed|return(?:ed)?|rtn|cancell?ed|chargeback|nsf)\b/i
 /** A return word a bank appends, even after a memo; not a bare "RETURN", which a memo can end with. */
 const TRAILING_RETURN = /\b(?:reversal|reversed|returned|rtn|cancell?ed|chargeback|nsf)\b/i
+/** After a FOR memo, a bank's appended word; not CANCELLED, which a memo ends with too ("FOR FLIGHT CANCELLED"). */
+const MEMO_END_RETURN = /\b(?:reversal|reversed|returned|rtn|chargeback|nsf)\b/i
+const QUOTE = /"|\s'/
 const RETURN_FEE = /\b(?:fees?|charge)\b/i
 /** Where a peer line's memo starts: FOR, a quote, or an apostrophe after a space (not "O'BRIEN"). */
 const MEMO_START = /\bfor\b|"|\s'/i
@@ -278,9 +296,10 @@ const isReference = (token: string): boolean => /\d/.test(token) || /^(?:conf|re
  * FROM, "*" or ";" ("WF ZELLE RETURNED TO JANE DOE"), or, on a line with none of those, among the
  * app's own words after its name ("ZELLE PMT RTN JANE DOE"); or a bank's word (RETURNED, not a bare
  * RETURN) as the line's last word, a reference or date aside ("ZELLE PAYMENT TO JANE DOE RETURNED
- * ON 01/10"), even after a memo ("ZELLE TO JOHN DOE FOR RENT RETURNED"). Not elsewhere after a name,
- * where it is a memo ("ZELLE TO JANE DOE RETURN TRIP", "CASH APP*JANE DOE RETURN TRIP"), nor
- * after FOR or a quote; not "REFUND" ("ZELLE REFUND FROM JOHN DOE" and "ZELLE FROM JOHN DOE
+ * ON 01/10"), before a memo ("... RETURNED FOR RENT") or appended after a FOR memo ("ZELLE TO JOHN
+ * DOE FOR RENT RETURNED", not CANCELLED there). Not elsewhere after a name, where it is a memo
+ * ("ZELLE TO JANE DOE RETURN TRIP", "CASH APP*JANE DOE RETURN TRIP"), nor in a quote ("VENMO TO
+ * JANE \"concert cancelled\""), nor elsewhere after FOR; not "REFUND" ("ZELLE REFUND FROM JOHN DOE" and "ZELLE FROM JOHN DOE
  * REFUND" are both someone paying the user back). Not a fee for a return ("ZELLE RETURNED
  * PAYMENT FEE"), which is spending; a fee in the memo doesn't count. Code, not a regex: a pattern
  * for "the last word, a reference aside" backtracked exponentially on a long run of references.
@@ -304,8 +323,13 @@ export function isPeerReturned(description: string): boolean {
       if (RETURN_WORD.test(word)) return true
     }
   }
-  // At the end, even after a memo, only a bank's word: a memo can end in RETURN ("TAX RETURN").
-  return TRAILING_RETURN.test(lastWord(description))
+  // At the end, only a bank's word: a memo can end in RETURN ("TAX RETURN"). Before any memo
+  // ("... RETURNED FOR RENT"); after FOR, a bank's appended word other than CANCELLED ("... FOR
+  // RENT RETURNED"); never in a quote, which the user wrote ("concert cancelled").
+  if (TRAILING_RETURN.test(lastWord(text))) return true
+  if (memo === null) return false
+  const quote = QUOTE.exec(description)
+  return MEMO_END_RETURN.test(lastWord(quote ? description.slice(0, quote.index) : description))
 }
 
 /** The last word of a line, references and dates aside. */

@@ -89,4 +89,9 @@ describe('apiDescription', () => {
     expect(apiDescription('SQ *1849 COFFEE')).toBe('SQ *1849 COFFEE')
     expect(apiDescription('XX 2024 GALA')).toBe('XX 2024 GALA')
   })
+
+  it('says so when nothing is left', () => {
+    expect(apiDescription('00123456789')).toBe('NO DESCRIPTION')
+    expect(apiDescription('IND NAME:ALEX DOE')).toBe('NO DESCRIPTION')
+  })
 })

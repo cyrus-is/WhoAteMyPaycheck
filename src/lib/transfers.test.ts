@@ -1015,4 +1015,17 @@ describe('detectTransfers — peer payments', () => {
     ]
     expect([...detectTransfers(txns)]).toEqual(['in'])
   })
+
+  it('reads a quoted memo, or CANCELLED after FOR, as a memo', () => {
+    const txns = [
+      makeTx({ id: 'sent', type: 'debit', amount: 60, description: 'VENMO TO JANE DOE "concert cancelled"' }),
+      makeTx({ id: 'got', type: 'credit', amount: 45, description: 'ZELLE FROM JANE DOE "ticket cancelled"' }),
+      makeTx({ id: 'got2', type: 'credit', amount: 30, description: 'ZELLE FROM JANE DOE FOR FLIGHT CANCELLED' }),
+    ]
+    expect([...detectTransfers(txns)].sort()).toEqual(['got', 'got2'])
+  })
+
+  it('reads a return word just before a memo as a return', () => {
+    expect(detectTransfers([makeTx({ id: 'r', type: 'credit', amount: 100, description: 'ZELLE PAYMENT TO JANE DOE RETURNED FOR RENT' })]).size).toBe(0)
+  })
 })
