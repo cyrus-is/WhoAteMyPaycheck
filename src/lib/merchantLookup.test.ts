@@ -446,3 +446,58 @@ describe('rule coverage', () => {
     }
   })
 })
+
+describe('classifyByMerchant — bills, card payments and peer payments', () => {
+  it.each([
+    ['ZELLE*JANE SITTER', 'debit', 'Other', 'Peer Payment'],
+    ['VENMO PAYMENT 1024', 'debit', 'Other', 'Peer Payment'],
+    ['CASH APP*SAM', 'debit', 'Other', 'Peer Payment'],
+    ['ZELLE FROM SAM', 'credit', 'Transfer', 'Transfer'],
+    ['VENMO CASHOUT', 'credit', 'Transfer', 'Transfer'],
+  ] as const)('a peer payment %j as a %s is %s', (description, type, category, subcategory) => {
+    expect(classifyByMerchant(description, type)).toMatchObject({ category, subcategory })
+  })
+
+  it.each([
+    'NORTHWIND CREDIT CRD AUTOPAY',
+    'AMEX EPAYMENT ACH PMT',
+    'AMERICAN EXPRESS ACH PMT',
+    'CAPITAL ONE CRCARDPMT',
+    'DISCOVER E-PAYMENT',
+    'CARDMEMBER SERV WEB PYMT',
+    'CREDIT CARD PAYMENT',
+  ])('an unpaired card payment %j from a bank account stays visible as spending', (description) => {
+    expect(classifyByMerchant(description, 'debit')).toMatchObject({ category: 'Other', subcategory: 'Card Payment' })
+  })
+
+  it('no longer files every ACH debit or ACH payment as a Transfer', () => {
+    expect(classifyByMerchant('ACH DEBIT NORTHWIND HOME LOAN', 'debit')?.category).toBe('Housing')
+    expect(classifyByMerchant('CITY UTILITIES ACH PMT', 'debit')?.category).not.toBe('Transfer')
+    expect(classifyByMerchant('ACH TRANSFER TO SAVINGS', 'debit')?.category).toBe('Transfer')
+  })
+
+  it.each([
+    'CHASE HOME MORTGAGE PMT',
+    'ROCKET MORTGAGE ACH DEBIT',
+    'MR COOPER WEB PMT',
+    'PENNYMAC CASH MGMT',
+    'SHELLPOINT MTG SVC',
+    'LOANCARE PAYMENT',
+    'NORTHWIND MTG PYMT',
+  ])('classifies the mortgage payment %j as Housing', (description) => {
+    expect(classifyByMerchant(description, 'debit')).toMatchObject({ category: 'Housing', subcategory: 'Mortgage' })
+  })
+
+  it.each(['FACTS MGMT CO', 'SMART TUITION ACH DEBIT', 'NORTHWIND ACADEMY TUITION'])(
+    'classifies the tuition payment %j as Education',
+    (description) => {
+      expect(classifyByMerchant(description, 'debit')).toMatchObject({ category: 'Education', subcategory: 'Tuition' })
+    },
+  )
+
+  it('treats money into a brokerage as a transfer, and money out of one as not', () => {
+    expect(classifyByMerchant('VANGUARD BUY INVESTMENT', 'debit')?.category).toBe('Transfer')
+    expect(classifyByMerchant('ACH DEBIT WEALTHFRONT', 'debit')?.category).toBe('Transfer')
+    expect(classifyByMerchant('FIDELITY NETBENEFITS RSU SALE', 'credit')?.category).not.toBe('Transfer')
+  })
+})

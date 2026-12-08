@@ -7,9 +7,6 @@ import type { Transaction } from './types'
  * expenses (e.g. "PAYMENT TO DENTIST", "INSURANCE AUTOPAY"). Only exact bank phrases below.
  */
 const TRANSFER_PATTERNS = [
-  /\bzelle\b/i,
-  /\bvenmo\b/i,
-  /cashapp|cash\s+app/i,
   /\bpaypal\s+transfer/i,              // "PayPal Transfer" — not "PayPal *MERCHANT"
   /online\s+transfer/i,
   /account\s+transfer/i,
@@ -287,8 +284,10 @@ function pairStrength(debit: Transaction, credit: Transaction): number {
 /**
  * Match transactions that are transfers between the user's own accounts.
  *
- * Phase 1 flags descriptions that are transfers on their own (TRANSFER_PATTERNS), and
- * a card statement's payment line (isCardLine).
+ * Phase 1 flags descriptions that are transfers on their own (TRANSFER_PATTERNS), a card
+ * statement's payment line (isCardLine), and peer payments received (P2P_WORD on a credit).
+ * A peer payment sent usually pays a person (a sitter, a cleaner), which is spending; one to
+ * the user's own account elsewhere is caught by Phase 2 when both files are loaded.
  *
  * Phase 2 pairs a debit in one file with a credit in another: the two sides of one transfer
  * or card payment. A pair needs the exact same amount to the cent, dates at most
@@ -305,7 +304,8 @@ export function detectTransfers(transactions: Transaction[]): Set<string> {
   const transferIds = new Set<string>()
 
   for (const tx of transactions) {
-    if (isCardLine(tx) || TRANSFER_PATTERNS.some((p) => p.test(tx.description))) {
+    const p2pReceived = tx.type === 'credit' && P2P_WORD.test(tx.description)
+    if (p2pReceived || isCardLine(tx) || TRANSFER_PATTERNS.some((p) => p.test(tx.description))) {
       transferIds.add(tx.id)
     }
   }

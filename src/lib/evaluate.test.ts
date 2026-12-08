@@ -157,7 +157,7 @@ describe('offline classification eval harness', () => {
     const CORPUS_LAYER1_COVERAGE_FLOOR = 0.939 // measured 1253/1333 = 94.00%
     const CORPUS_LAYER1_ACCURACY_FLOOR = 0.997 // measured 1250/1253 = 99.76%
 
-    const CORPUS_LAYER0_COVERAGE_FLOOR = 0.044 // measured 59/1333 = 4.43%
+    const CORPUS_LAYER0_COVERAGE_FLOOR = 0.036 // measured 49/1333 = 3.68% (outgoing peer payments moved to Layer 1)
     const CORPUS_LAYER0_ACCURACY_FLOOR = 1.0 // measured 59/59 = 100%
 
     // "Combined fixture coverage ... ≥ 93%" (§4 PR-5 acceptance) — measured on the 1003

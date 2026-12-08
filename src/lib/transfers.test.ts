@@ -17,9 +17,9 @@ function makeTx(overrides: Partial<Transaction>): Transaction {
 }
 
 describe('detectTransfers', () => {
-  it('flags Zelle transactions', () => {
+  it('flags Zelle payments received', () => {
     const txns = [
-      makeTx({ id: 'z1', description: 'Zelle payment to John' }),
+      makeTx({ id: 'z1', type: 'credit', description: 'Zelle payment from John' }),
       makeTx({ id: 'z2', description: 'Grocery Store' }),
     ]
     const ids = detectTransfers(txns)
@@ -27,8 +27,8 @@ describe('detectTransfers', () => {
     expect(ids.has('z2')).toBe(false)
   })
 
-  it('flags Venmo transactions', () => {
-    const txns = [makeTx({ id: 'v1', description: 'Venmo - payment' })]
+  it('flags Venmo payments received', () => {
+    const txns = [makeTx({ id: 'v1', type: 'credit', description: 'Venmo - payment' })]
     const ids = detectTransfers(txns)
     expect(ids.has('v1')).toBe(true)
   })
@@ -758,5 +758,25 @@ describe('detectTransfers — cross-file pairing', () => {
     const beyond = { ...within, date: new Date(2024, 4, 9) }
     expect(detectTransfers([debit, within]).has('in')).toBe(true)
     expect(detectTransfers([debit, beyond]).has('in')).toBe(false)
+  })
+})
+
+describe('detectTransfers — peer payments', () => {
+  it('treats a peer payment received as a transfer, and one sent as spending', () => {
+    const txns = [
+      makeTx({ id: 'in', type: 'credit', description: 'ZELLE FROM SAM' }),
+      makeTx({ id: 'out', type: 'debit', description: 'ZELLE*JANE SITTER' }),
+    ]
+    const ids = detectTransfers(txns)
+    expect(ids.has('in')).toBe(true)
+    expect(ids.has('out')).toBe(false)
+  })
+
+  it("pairs a peer payment to the user's own account in another loaded file", () => {
+    const txns = [
+      makeTx({ id: 'sent', type: 'debit', amount: 500, sourceFile: 'joint.csv', date: new Date('2024-06-01'), description: 'ZELLE TO K' }),
+      makeTx({ id: 'got', type: 'credit', amount: 500, sourceFile: 'personal.csv', date: new Date('2024-06-01'), description: 'ZELLE FROM C' }),
+    ]
+    expect([...detectTransfers(txns)].sort()).toEqual(['got', 'sent'])
   })
 })

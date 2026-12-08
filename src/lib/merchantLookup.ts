@@ -39,6 +39,9 @@ export interface MerchantRule {
    *  otherwise fire on debit-side text containing the same words (e.g. a brokerage
    *  "TRADE COMMISSION FEE" debit). */
   requiresCredit?: boolean
+  /** Restricts this rule to debit-type transactions: the same words mean something else
+   *  when money comes in (e.g. a brokerage sale, or a peer payment received). */
+  requiresDebit?: boolean
 }
 
 export interface ClassificationResult {
@@ -673,22 +676,46 @@ const HOUSING: MerchantRule[] = [
   { name: 'Renters Insurance',    pattern: /RENTERS?\s*INS/i,                               category: 'Housing', subcategory: 'Insurance' },
   { name: 'Home Insurance',       pattern: /HOME\s*(?:OWNERS?)?\s*INS/i,                    category: 'Housing', subcategory: 'Insurance' },
 
+  // --- Mortgage — servicers whose descriptors don't always say "mortgage" ---
+  { name: 'Mr. Cooper',           pattern: /\bMR\.?\s*COOPER\b|\bNATIONSTAR\b/i,             category: 'Housing', subcategory: 'Mortgage' },
+  { name: 'PennyMac',             pattern: /\bPENNYMAC\b/i,                                 category: 'Housing', subcategory: 'Mortgage' },
+  { name: 'LoanCare',             pattern: /\bLOANCARE\b/i,                                 category: 'Housing', subcategory: 'Mortgage' },
+  { name: 'NewRez / Shellpoint',  pattern: /\bNEWREZ\b|\bSHELLPOINT\b/i,                    category: 'Housing', subcategory: 'Mortgage' },
+  { name: 'Cenlar',               pattern: /\bCENLAR\b/i,                                   category: 'Housing', subcategory: 'Mortgage' },
+  { name: 'Dovenmuehle',          pattern: /\bDOVENMUEHLE\b/i,                              category: 'Housing', subcategory: 'Mortgage' },
+  { name: 'Mortgage (generic)',   pattern: /\bMORTGAGE\b|\bMTG\s*(?:PMT|PYMT|PAYMENT|LOAN)\b|\bHOME\s*(?:MTG|LOAN)\b/i, category: 'Housing', subcategory: 'Mortgage', generic: true },
+
   // --- Generic keyword rule (PR-2 §2.A) — rent/lease is the single largest line item
   // in most budgets and previously had no generic fallback rule at all. ---
   { name: 'Rent',                 pattern: /\bRENT\b(?!\s*A\s*CAR)|\bLEASE\b|\bLANDLORD\b|\bAPTS?\b|\bAPARTMENTS?\b|\bPROPERTY\s*MANAGEMENT\b/i, category: 'Housing', subcategory: 'Rent', generic: true },
 ]
 
 const TRANSFER: MerchantRule[] = [
-  { name: 'Venmo',                pattern: /\bVENMO\b/i,                                    category: 'Transfer', subcategory: 'Transfer' },
-  { name: 'Zelle',                pattern: /\bZELLE\b/i,                                    category: 'Transfer', subcategory: 'Transfer' },
-  { name: 'Cash App',             pattern: /CASH\s*APP|SQUARE\s*CASH/i,                     category: 'Transfer', subcategory: 'Transfer' },
+  // Peer-to-peer apps. Money in is usually a reimbursement or a move from the user's own
+  // account, so it stays a Transfer. Money out usually pays a person (a sitter, a cleaner),
+  // which is spending. A payment to the user's own account elsewhere is caught by
+  // transfers.ts's cross-file pairing when both accounts are loaded.
+  { name: 'Venmo',                pattern: /\bVENMO\b/i,                                    category: 'Transfer', subcategory: 'Transfer', requiresCredit: true },
+  { name: 'Zelle',                pattern: /\bZELLE\b/i,                                    category: 'Transfer', subcategory: 'Transfer', requiresCredit: true },
+  { name: 'Cash App',             pattern: /CASH\s*APP|SQUARE\s*CASH/i,                     category: 'Transfer', subcategory: 'Transfer', requiresCredit: true },
+  { name: 'Peer Payment',         pattern: /\bVENMO\b|\bZELLE\b|CASH\s*APP|SQUARE\s*CASH/i, category: 'Other', subcategory: 'Peer Payment', generic: true, requiresDebit: true },
   { name: 'PayPal Transfer',      pattern: /PAYPAL\s*(?:TRANSFER|INST\s*XFER)/i,            category: 'Transfer', subcategory: 'Transfer' },
   { name: 'Wise (TransferWise)',  pattern: /\bWISE\b.*(?:TRANSFER|PAYMENT)|TRANSFERWISE/i,  category: 'Transfer', subcategory: 'Transfer' },
   { name: 'Wire Transfer',        pattern: /WIRE\s*(?:TRANSFER|TRF|PAYMENT)/i,              category: 'Transfer', subcategory: 'Transfer' },
-  // "CREDIT" dropped from this alternation: ACH credits are frequently payroll/freelance
-  // income lacking the word "PAYROLL" and were being swallowed here with full confidence
-  // (§1.4a #10) — demoted to the narrower Income rules below (processed first anyway).
-  { name: 'ACH Transfer',         pattern: /ACH\s*(?:TRANSFER|DEBIT|PMT)/i,                 category: 'Transfer', subcategory: 'Transfer' },
+  // Only "ACH TRANSFER" says transfer. "ACH DEBIT" and "ACH PMT" are how banks label any
+  // bill paid by ACH (a mortgage, tuition, a utility), so those rows fall through to the
+  // merchant rules, or get paired by transfers.ts when the other account is loaded too.
+  // "CREDIT" was dropped earlier for the same reason: ACH credits are often payroll or
+  // freelance income (§1.4a #10).
+  { name: 'ACH Transfer',         pattern: /ACH\s*TRANSFER/i,                               category: 'Transfer', subcategory: 'Transfer' },
+  // A credit card payment made from a bank account. transfers.ts pairs it with the card's own
+  // statement when that file is loaded, and both sides become a Transfer. Unpaired, it's the
+  // only record of that card's spending in the loaded files, so it counts as spending under
+  // its own label rather than vanishing. Debit-only: the card side is a transfers.ts match.
+  { name: 'Card Payment',         pattern: /\bCRD\s*(?:AUTO\s*PAY|EPAY|PMT|PYMT)\b|\bCRCARDPMT\b|\b(?:AMEX|AMERICAN\s*EXPRESS)\b.*\b(?:E-?PAYMENT|ACH\s*PMT|AUTO\s*PAY)\b|\bDISCOVER\b.*\bE-?PAYMENT\b|\bCARDMEMBER\s*SERV|\bCREDIT\s*CARD\s*(?:AUTO\s*PAY|PMT|PYMT|PAYMENT)\b/i, category: 'Other', subcategory: 'Card Payment', generic: true, requiresDebit: true },
+  // Money put into a brokerage or robo-advisor is saving, not spending. Debit-only: money
+  // coming back (a sale, a dividend, RSU proceeds) is income the user should see.
+  { name: 'Brokerage Contribution', pattern: /\b(?:VANGUARD|FIDELITY|SCHWAB|WEALTHFRONT|BETTERMENT|ACORNS|M1\s*FINANCE|MERRILL)\b|\bE\s*\*\s*TRADE\b/i, category: 'Transfer', subcategory: 'Transfer', generic: true, requiresDebit: true },
   // --- Generic keyword rule (PR-2 §2.A) ---
   { name: 'Account Transfer',     pattern: /\bTRANSFER\s*(?:TO|FROM)\s*(?:CHECKING|SAVINGS?|SAV|ACCT|ACCOUNT)\b/i, category: 'Transfer', subcategory: 'Transfer', generic: true },
 ]
@@ -784,7 +811,8 @@ const EDUCATION: MerchantRule[] = [
   { name: 'College Board',        pattern: /COLLEGE\s*BOARD|COLLEGEBOARD/i,                    category: 'Education', subcategory: 'Test Prep' },
   { name: 'ACT Inc',              pattern: /\bACT\s*INC\b/i,                                  category: 'Education', subcategory: 'Test Prep' },
 
-  // --- Generic patterns ---
+  // --- K-12 tuition processors and generic tuition ---
+  { name: 'FACTS Tuition',        pattern: /\bFACTS\s*(?:MGMT|MANAGEMENT|TUITION)\b/i,       category: 'Education', subcategory: 'Tuition' },
   { name: 'Tuition (generic)',    pattern: /\bTUITION\b/i,                                    category: 'Education', subcategory: 'Tuition', generic: true },
 ]
 
@@ -841,6 +869,7 @@ export const ALL_RULES: MerchantRule[] = [
 function matchRules(text: string, type: 'debit' | 'credit' | undefined): ClassificationResult | null {
   for (const rule of ALL_RULES) {
     if (rule.requiresCredit && type === 'debit') continue
+    if (rule.requiresDebit && type === 'credit') continue
     if (rule.pattern.test(text)) {
       return {
         category: rule.category,
