@@ -12,10 +12,11 @@ const ID_FIELD = /\b(?:(?:CO|ORIG)\s*ID|TRACE\s*#?|EED|TRN)\s*:\s*\S*/gi
 /** BofA's bare "ID:" field, one token: an account number, or the payee ("ID:UBER"). */
 const BARE_ID = /\bID\s*:\s*(\S*)/gi
 /**
- * A masked account number anywhere ("XXXX1234", "XXXX-1234", "x1234", "...1234", "*****5678",
- * "*123456"). A lone "*" before a short number is a card processor's ("SQ *99 RANCH MARKET").
+ * A masked account number anywhere, four or more digits after the mask ("XXXX1234", "XXXX-1234",
+ * "x1234", "...1234", "*****5678", "*123456"). Not a short number after a lone "*" or a mask-like
+ * word: a card processor's ("SQ *99 RANCH MARKET") or a merchant's ("PIER 1 IMPORTS X12").
  */
-const MASKED_NUMBER = /(^|[^A-Za-z0-9])(?:[X*.]{2,}[\s-]?\d{2,}|X[\s-]?\d{2,}|\*\d{4,}(?![A-Za-z0-9]))/gi
+const MASKED_NUMBER = /(^|[^A-Za-z0-9])(?:[X*.]{2,}[\s-]?\d{4,}|X[\s-]?\d{4,}|\*\d{4,}(?![A-Za-z0-9]))/gi
 /** An account number after an account word ("ACCT 0012345678", "ACCOUNT 123 456 7890", "ENDING IN 1234"); the word stays. */
 const ACCOUNT_NUMBER = /\b(ACCT|ACCOUNT|A\/C|CHK|CHECKING|SAV|SAVINGS|ENDING(?:\s+IN)?)(\s*(?:#|NO\.?|NBR|NUM(?:BER)?)?\s*:?\s*)\d[\d\s-]{2,}\d\b/gi
 /**

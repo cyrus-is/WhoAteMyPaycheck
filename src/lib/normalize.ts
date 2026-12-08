@@ -5,7 +5,7 @@
  */
 
 import { classifyByMerchant } from './merchantLookup'
-import { peerVendor } from './transfers'
+import { peerParty } from './transfers'
 import { normalizeMerchant } from './merchant'
 
 /** Strip a disambiguating "(...)" suffix from a merchant rule name, e.g.
@@ -13,6 +13,18 @@ import { normalizeMerchant } from './merchant'
  *  merchantLookup.ts's rules readable for developers; they're not meant for display. */
 function cleanDisplayName(name: string): string {
   return name.replace(/\s*\([^)]*\)\s*$/, '')
+}
+
+/**
+ * The vendor a peer payment is shown under: the app and the payee ("Zelle Jane Sitter"), or the
+ * app alone when the line names nobody ("VENMO PAYMENT 1023456789": "Venmo"). Not the raw line,
+ * whose IDs and dates would make each payment its own vendor. Undefined for anything else.
+ */
+function peerVendor(description: string): string | undefined {
+  const party = peerParty(description)
+  if (!party) return undefined
+  const name = party.name.map((w) => w[0] + w.slice(1).toLowerCase()).join(' ')
+  return name === '' ? party.app : `${party.app} ${name}`
 }
 
 /**

@@ -679,4 +679,18 @@ describe('classifyByMerchant — bills, card payments and peer payments', () => 
     // A regex that backtracks exponentially on these takes far longer than this.
     expect(performance.now() - start).toBeLessThan(3000)
   })
+
+  it('files a returned rent payment where the payment went, so the two cancel', () => {
+    expect(classifyByMerchant('ZELLE TO OAKWOOD APTS RENT', 'debit')?.category).toBe('Housing')
+    expect(classifyByMerchant('ZELLE PAYMENT TO OAKWOOD APTS RENT RETURNED', 'credit')?.category).toBe('Housing')
+  })
+
+  it('reads return words after a name as a memo, and a fee in the memo as the memo', () => {
+    expect(classifyByMerchant('CASH APP*JANE DOE RETURN TRIP', 'debit')?.subcategory).toBe('Peer Payment')
+    expect(classifyByMerchant('ZELLE PAYMENT RETURNED JANE DOE FOR LATE FEE', 'credit')?.subcategory).toBe('Peer Payment')
+  })
+
+  it.each(['ZELLE TO JOHN ARENA', 'ZELLE TO MARY SPA', 'VENMO TO JOHN DINER'])('files %j, a payee whose surname is a keyword, as a peer payment', (description) => {
+    expect(classifyByMerchant(description, 'debit')?.subcategory).toBe('Peer Payment')
+  })
 })

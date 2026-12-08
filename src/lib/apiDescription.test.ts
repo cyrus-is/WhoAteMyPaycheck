@@ -74,4 +74,9 @@ describe('apiDescription', () => {
     expect(apiDescription('BILL PAY PAYEE NAME:NORTHWIND CABLE')).toBe('BILL PAY PAYEE NAME:NORTHWIND CABLE')
     expect(apiDescription('MERCHANT NAME: NORTHWIND COFFEE')).toBe('MERCHANT NAME: NORTHWIND COFFEE')
   })
+
+  it('keeps a short number after a mask-like word', () => {
+    expect(apiDescription('PIER 1 IMPORTS X12')).toBe('PIER 1 IMPORTS X12')
+    expect(apiDescription('XX 12 CAFE')).toBe('XX 12 CAFE')
+  })
 })

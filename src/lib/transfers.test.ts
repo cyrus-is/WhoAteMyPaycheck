@@ -971,4 +971,21 @@ describe('detectTransfers — peer payments', () => {
     expect(flagged.has('ref')).toBe(true)
     expect(flagged.has('conf')).toBe(false)
   })
+
+  it('reads return words after a name as a memo, and a fee in the memo as the memo', () => {
+    const txns = [
+      makeTx({ id: 'cash', type: 'debit', amount: 200, description: 'CASH APP*JANE DOE RETURN TRIP' }),
+      makeTx({ id: 'zelle', type: 'debit', amount: 210, description: 'ZELLE PAYMENT JANE DOE RETURN FLIGHT' }),
+      makeTx({ id: 'late', type: 'credit', amount: 100, description: 'ZELLE PAYMENT RETURNED JANE DOE FOR LATE FEE' }),
+    ]
+    expect(detectTransfers(txns).size).toBe(0)
+  })
+
+  it('still pairs a transfer whose memo says RETURN', () => {
+    const txns = [
+      makeTx({ id: 'out', type: 'debit', amount: 900, sourceFile: 'checking.csv', date: new Date('2024-04-01'), description: 'TRANSFER TO SAVINGS TAX RETURN' }),
+      makeTx({ id: 'in', type: 'credit', amount: 900, sourceFile: 'savings.csv', date: new Date('2024-04-01'), description: 'DEPOSIT' }),
+    ]
+    expect(detectTransfers(txns).has('in')).toBe(true)
+  })
 })

@@ -696,6 +696,14 @@ const HOUSING: MerchantRule[] = [
 
 /** A peer-to-peer app's name. Money received by one is a Transfer; money sent is spending. */
 const PEER_APP = /\bVENMO\b|\bZELLE\b|\bCASH\s*APP\b|SQUARE\s*CASH/i
+/** A peer payment received, not one sent and returned (that one is filed with the payments it undoes). */
+const notReturned = (text: string): boolean => !isPeerReturned(text)
+/**
+ * The categories whose keyword rules may read a peer line: what people pay each other for (rent,
+ * childcare, tuition, a donation, property tax) and the peer rules themselves. Not a venue, a
+ * restaurant or a clinic, whose words are surnames too ("ZELLE TO JOHN ARENA").
+ */
+const PEER_CATEGORIES: ReadonlySet<Category> = new Set<Category>(['Housing', 'Childcare', 'Education', 'Other', 'Transfer'])
 /**
  * A transfer-wording rule that leaves peer payments alone. A peer payment sent is spending
  * however it's worded ("ZELLE TO ... ACH TRANSFER"); one received is claimed earlier, by its
@@ -713,13 +721,11 @@ const TRANSFER: MerchantRule[] = [
   // still reaches its Housing rule. A payment to the user's own account elsewhere is caught
   // by transfers.ts's cross-file pairing when both accounts are loaded. Generic: the app's name
   // isn't the vendor, so display grouping uses the payee, not one "Zelle" bucket.
-  // A peer payment sent, returned: filed with the payments it undoes, so the two cancel.
-  { name: 'Peer Payment Returned', pattern: PEER_APP, when: isPeerReturned, category: 'Other', subcategory: 'Peer Payment', generic: true, requiresCredit: true },
   // A payment received, taken back: undoes a transfer, so it is one.
   { name: 'Peer Receipt Reversed', pattern: PEER_APP, when: isPeerReturned, category: 'Transfer', subcategory: 'Transfer', generic: true, requiresDebit: true },
-  { name: 'Venmo',                pattern: /\bVENMO\b/i,                                    category: 'Transfer', subcategory: 'Transfer', generic: true, requiresCredit: true },
-  { name: 'Zelle',                pattern: /\bZELLE\b/i,                                    category: 'Transfer', subcategory: 'Transfer', generic: true, requiresCredit: true },
-  { name: 'Cash App',             pattern: /\bCASH\s*APP\b|SQUARE\s*CASH/i,                     category: 'Transfer', subcategory: 'Transfer', generic: true, requiresCredit: true },
+  { name: 'Venmo',                pattern: /\bVENMO\b/i,                                    when: notReturned, category: 'Transfer', subcategory: 'Transfer', generic: true, requiresCredit: true },
+  { name: 'Zelle',                pattern: /\bZELLE\b/i,                                    when: notReturned, category: 'Transfer', subcategory: 'Transfer', generic: true, requiresCredit: true },
+  { name: 'Cash App',             pattern: /\bCASH\s*APP\b|SQUARE\s*CASH/i,                     when: notReturned, category: 'Transfer', subcategory: 'Transfer', generic: true, requiresCredit: true },
   { name: 'PayPal Transfer',      pattern: notPeerPayment(/PAYPAL\s*(?:TRANSFER|INST\s*XFER)/),  category: 'Transfer', subcategory: 'Transfer' },
   { name: 'Wise (TransferWise)',  pattern: /\bWISE\b.*(?:TRANSFER|PAYMENT)|TRANSFERWISE/i,  category: 'Transfer', subcategory: 'Transfer' },
   { name: 'Wire Transfer',        pattern: notPeerPayment(/WIRE\s*(?:TRANSFER|TRF|PAYMENT)/),    category: 'Transfer', subcategory: 'Transfer' },
@@ -856,6 +862,9 @@ const EDUCATION: MerchantRule[] = [
 const OTHER: MerchantRule[] = [
   { name: 'Donation',              pattern: /\bDONATION\b|\bCHARITY\b|\bRED\s*CROSS\b/i,       category: 'Other', subcategory: 'Donation', generic: true },
   { name: 'Property Tax',          pattern: /\bPROPERTY\s*TAX\b/i,                             category: 'Other', subcategory: 'Property Tax', generic: true },
+  // A peer payment sent, returned, when no keyword rule above claimed it: filed with the payments
+  // it undoes, so the two cancel. One whose payment went to Housing (rent) is claimed there too.
+  { name: 'Peer Payment Returned', pattern: PEER_APP, when: isPeerReturned, category: 'Other', subcategory: 'Peer Payment', generic: true, requiresCredit: true },
   // Money sent by a peer-to-peer app, when no generic keyword rule above recognized the payee.
   { name: 'Peer Payment',          pattern: PEER_APP, category: 'Other', subcategory: 'Peer Payment', generic: true, requiresDebit: true },
 ]
@@ -904,13 +913,13 @@ export const ALL_RULES: MerchantRule[] = [
 // ---------------------------------------------------------------------------
 
 function matchRules(text: string, type: 'debit' | 'credit' | undefined): ClassificationResult | null {
-  // A peer payment names a person, whose surname can be a brand ("ZELLE TO PARIS HILTON"):
-  // only the generic keyword rules (rent, daycare, donation, the peer rules) read it.
+  // A peer payment names a person, whose surname can be a brand ("ZELLE TO PARIS HILTON") or a
+  // keyword ("JOHN ARENA"): only the PEER_CATEGORIES keyword rules read it.
   const peer = isPeerPayment(text)
   for (const rule of ALL_RULES) {
     if (rule.requiresCredit && type === 'debit') continue
     if (rule.requiresDebit && type === 'credit') continue
-    if (peer && !rule.generic) continue
+    if (peer && !(rule.generic && PEER_CATEGORIES.has(rule.category))) continue
     if (rule.pattern.test(text) && (!rule.when || rule.when(text))) {
       return {
         category: rule.category,
