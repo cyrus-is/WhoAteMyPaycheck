@@ -258,8 +258,15 @@ const CARD_SIDE_TRANSFER = /\btransfer\s+from\s+(?:acct|account)\s+ending\s+(?:i
 
 /** A payment that bounced or was undone: never the card side of a payment that went through. */
 export const REVERSED = /\b(?:reversal|reversed|returned?|refund(?:ed)?|chargeback|nsf)\b/i
-/** A peer payment returned ("ZELLE PAYMENT RETURNED JANE DOE"), not one whose memo mentions a refund. */
-export const PEER_RETURNED = new RegExp(`${PEER_HEAD}(?:${REVERSED.source})`, 'i')
+/** A bank's word for a payment that came back; not "refund", which a memo uses too. */
+const RETURN_WORD = /\b(?:reversal|reversed|returned?|chargeback|nsf)\b/i
+/**
+ * A peer payment returned or reversed: return wording before the payee ("ZELLE PAYMENT RETURNED
+ * JANE DOE"), or a bank's return word after it ("ZELLE PAYMENT TO JANE DOE RETURNED"). Never in
+ * a memo, after FOR or a quote ("... FOR RETURNED ITEM", "\"refund for dinner\""), and not a
+ * "REFUND" after the payee ("ZELLE FROM JOHN DOE REFUND" is someone paying the user back).
+ */
+export const PEER_RETURNED = new RegExp(String.raw`${PEER_HEAD}(?:${REVERSED.source})|^(?:(?!\bfor\b|["']).)*(?:${RETURN_WORD.source})`, 'i')
 
 const isCardPaymentReceived = (tx: Transaction): boolean =>
   tx.type === 'credit' && !REVERSED.test(tx.description) && CARD_PAYMENT_RECEIVED.some((p) => p.test(tx.description))

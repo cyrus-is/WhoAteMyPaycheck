@@ -746,7 +746,8 @@ const TRANSFER: MerchantRule[] = [
   // brokerage wording next to them: not a bare ACH, which any bill paid electronically carries.
   // A fee, subscription, insurance, loan or rent row is spending, and a donor-advised fund
   // gift ("FIDELITY CHARITABLE") is a donation.
-  { name: 'Brokerage Contribution', pattern: /^(?!.*\b(?:FEE|FEES|SUBSCRIPTION|INS|INSURANCE|LIFE|TITLE|ANNUITY|MORTGAGE|MTG|LOAN|RENT|CHARITABLE|CHARITY|DONATION|DONOR|GIFT|GRANT|529|COLLEGE|EDUCATION)\b)(?:.*\b(?:WEALTHFRONT|BETTERMENT|M1\s*FINANCE|E\s*\*\s*TRADE|ETRADE)\b|.*\b(?:VANGUARD|FIDELITY|SCHWAB|MERRILL|ACORNS)\b.*\b(?:INVEST(?:MENTS?|ING|OR|ORS)?|BROKERAGE|BROKER|CONTRIB\w*|MONEYLINK|BUY|IRA|ROTH|401K|TRANSFER|XFER|TFR)\b)/i, category: 'Transfer', subcategory: 'Transfer', generic: true, requiresDebit: true },
+  // Not a peer payment: a payee's surname can be a broker's ("VENMO TO ANNA FIDELITY XFER").
+  { name: 'Brokerage Contribution', pattern: notPeerPayment(/^(?!.*\b(?:FEE|FEES|SUBSCRIPTION|INS|INSURANCE|LIFE|TITLE|ANNUITY|MORTGAGE|MTG|LOAN|RENT|CHARITABLE|CHARITY|DONATION|DONOR|GIFT|GRANT|529|COLLEGE|EDUCATION)\b)(?:.*\b(?:WEALTHFRONT|BETTERMENT|M1\s*FINANCE|E\s*\*\s*TRADE|ETRADE)\b|.*\b(?:VANGUARD|FIDELITY|SCHWAB|MERRILL|ACORNS)\b.*\b(?:INVEST(?:MENTS?|ING|OR|ORS)?|BROKERAGE|BROKER|CONTRIB\w*|MONEYLINK|BUY|IRA|ROTH|401K|TRANSFER|XFER|TFR)\b)/), category: 'Transfer', subcategory: 'Transfer', generic: true, requiresDebit: true },
   // --- Generic keyword rule (PR-2 §2.A) ---
   { name: 'Account Transfer',     pattern: notPeerPayment(/\bTRANSFER\s*(?:TO|FROM)\s*(?:CHECKING|SAVINGS?|SAV|ACCT|ACCOUNT)\b/), category: 'Transfer', subcategory: 'Transfer', generic: true },
 ]

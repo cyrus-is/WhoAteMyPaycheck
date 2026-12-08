@@ -21,7 +21,7 @@
  */
 import type { Category } from './types'
 import { normalizeMerchant } from './merchant'
-import { isPeerPayment } from './transfers'
+import { CARD_PAYMENT_SENT, isPeerPayment } from './transfers'
 
 export interface MerchantDictMatch {
   category: Category
@@ -103,6 +103,8 @@ export function classifyByDictionary(
   if (!dictIndex) return null
   // Every entry is a brand, and a peer payment names a person ("ZELLE TO PARIS HILTON").
   if (isPeerPayment(rawDescription)) return null
+  // Nor a store card's payment ("TARGET CARD PMT"): merchantLookup files it as a card payment.
+  if (type !== 'credit' && CARD_PAYMENT_SENT.test(rawDescription)) return null
 
   const { tokens } = normalizeMerchant(rawDescription)
   if (tokens.length === 0) return null

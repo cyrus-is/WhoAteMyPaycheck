@@ -62,4 +62,9 @@ describe('apiDescription', () => {
   it('strips a holder name that contains an ACH entry code word', () => {
     expect(apiDescription('NORTHWIND INDN:JOHN POP SMITH CO ID:123 PPD')).toBe('NORTHWIND PPD')
   })
+
+  it("keeps a card processor's star before a short number", () => {
+    expect(apiDescription('SQ *99 RANCH MARKET')).toBe('SQ *99 RANCH MARKET')
+    expect(apiDescription('NORTHWIND ACCT *123456')).toBe('NORTHWIND ACCT')
+  })
 })

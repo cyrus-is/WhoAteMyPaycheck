@@ -634,4 +634,15 @@ describe('classifyByMerchant — bills, card payments and peer payments', () => 
   it('files a received peer payment taken back as a transfer', () => {
     expect(classifyByMerchant('ZELLE REVERSAL FROM JANE DOE', 'debit')?.category).toBe('Transfer')
   })
+
+  it("files a return worded after the payee with the peer payments", () => {
+    expect(classifyByMerchant('ZELLE PAYMENT TO JANE DOE RETURNED', 'credit')).toMatchObject({ category: 'Other', subcategory: 'Peer Payment' })
+  })
+
+  it.each(['VENMO TO ANNA FIDELITY XFER', 'ZELLE TO ALEX SCHWAB FOR IRA CONTRIB'])(
+    'files %j, a payee named like a broker, as a peer payment',
+    (description) => {
+      expect(classifyByMerchant(description, 'debit')?.subcategory).toBe('Peer Payment')
+    },
+  )
 })

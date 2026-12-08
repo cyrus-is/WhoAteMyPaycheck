@@ -98,4 +98,13 @@ describe('classifyOffline', () => {
     }
     expect(withOfflineAnswer(returned)).toMatchObject({ category: 'Other', subcategory: 'Peer Payment' })
   })
+
+  it("files a store card's payment as a card payment, not the store", async () => {
+    await loadMerchantDict()
+    const paid: Transaction = {
+      id: 'c', date: new Date(2024, 0, 10), description: 'TARGET CARD PMT', amount: 300,
+      type: 'debit', category: 'Other', subcategory: '', sourceFile: 'checking.csv',
+    }
+    expect(withOfflineAnswer(paid)).toMatchObject({ category: 'Other', subcategory: 'Card Payment' })
+  })
 })

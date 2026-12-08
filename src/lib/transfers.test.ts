@@ -928,4 +928,14 @@ describe('detectTransfers — peer payments', () => {
     ]
     expect([...detectTransfers(txns)].sort()).toEqual(['back', 'got'])
   })
+
+  it("reads a bank's return word after the payee, but not a refund", () => {
+    const txns = [
+      makeTx({ id: 'ret', type: 'credit', amount: 100, description: 'ZELLE PAYMENT TO JANE DOE RETURNED' }),
+      makeTx({ id: 'back', type: 'credit', amount: 30, description: 'ZELLE FROM JOHN DOE REFUND' }),
+    ]
+    const flagged = detectTransfers(txns)
+    expect(flagged.has('ret')).toBe(false)
+    expect(flagged.has('back')).toBe(true)
+  })
 })
