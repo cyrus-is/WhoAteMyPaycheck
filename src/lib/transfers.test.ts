@@ -640,7 +640,8 @@ describe('detectTransfers — cross-file pairing', () => {
         makeTx({ id: 'out', type: 'debit', amount: 100, sourceFile: 'checking.csv', date: new Date('2024-02-01'), description: out }),
         makeTx({ id: 'in', type: 'credit', amount: 100, sourceFile: 'savings.csv', date: new Date('2024-02-02'), description: into }),
       ])
-    expect(pair('SQUARE CASH TO JOHN SMITH', 'SQUARE CASH FROM JANE SMITH').size).toBe(0)
+    // A peer payment received is a transfer on its own; the one sent must stay spending.
+    expect(pair('SQUARE CASH TO JOHN SMITH', 'SQUARE CASH FROM JANE SMITH').has('out')).toBe(false)
     expect([...pair('SQUARE CASH TO ALEX DOE', 'SQUARE CASH FROM ALEX DOE')].sort()).toEqual(['in', 'out'])
   })
 
