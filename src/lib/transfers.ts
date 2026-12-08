@@ -23,7 +23,9 @@ const TRANSFER_PATTERNS = [
 
 /** A card statement's "thank you" for a payment received. */
 const CARD_THANK_YOU = [
-  /^(?!.*\bfrom\b).*\bpayment\b.*\bthank\s*you\b/i, // "PAYMENT THANK YOU", "PAYMENT RECEIVED - THANK YOU"; not "PAYMENT FROM ACME - THANK YOU"
+  // "PAYMENT THANK YOU", "PAYMENT RECEIVED - THANK YOU", "AUTOMATIC PAYMENT - THANK" (cut short);
+  // not "PAYMENT FROM ACME - THANK YOU"
+  /^(?!.*\bfrom\b).*\bpayment\b.*\bthank(?:\s*you\b|\s*$)/i,
   /^(?!.*\bfrom\b).*thank\s*you\s+for\s+(?:your\s+)?payment/i,
 ]
 
@@ -58,9 +60,13 @@ const ownTransfer = (description: string): boolean => {
   const target = /\b(?:to|from)\s+(.*)$/i.exec(description)?.[1]
   return target === undefined || !/[a-z]{2,}/i.test(target) || ACCOUNT_REF.test(target)
 }
-/** A plain incoming deposit: not a check, cash, a bonus, a refund, or ACH income from a payer. */
+/**
+ * A plain incoming deposit: the line starts with the deposit wording ("DEPOSIT", "ONLINE DEP"),
+ * so a payer's name before it ("ACME CORP DEPOSIT") is income; and not a check, cash, a bonus,
+ * a refund, or ACH income.
+ */
 const PLAIN_DEPOSIT =
-  /^(?!.*\b(?:mobile|remote|check|cash|atm|bonus|rewards?|interest|dividend|refund|rebate|reimb\w*|claim|tax|irs|treas|ach|ppd|ccd)\b).*\b(?:deposit|dep)\b/i
+  /^(?!.*\b(?:mobile|remote|check|cash|atm|bonus|rewards?|interest|dividend|refund|rebate|reimb\w*|claim|tax|irs|treas|ach|ppd|ccd)\b)\W*(?:(?:online|ext(?:ernal)?|internal|branch|e-?)\s+)?(?:deposit|dep)\b/i
 /** A plain outgoing withdrawal: not a purchase, a bill, a premium or a loan payment. */
 const PLAIN_WITHDRAWAL =
   /^(?!.*\b(?:atm|cash|check|pos|purchase|card|ins|insurance|premium|loan|mortgage|mtg|tax|irs|bill|payment|pymt|pmt)\b).*\b(?:withdrawal|withdrwl|wd)\b/i
@@ -96,13 +102,15 @@ function samePeerTransfer(out: string, into: string): boolean {
   return new Set(nameWords(into).filter((w) => names.has(w))).size >= 2
 }
 
-const NOT_A_CARD = String.raw`(?!.*\b(?:mortgage|mtg|loans?|lending|heloc|home\s+equity|escrow|lease|ins|insurance|p\s*&\s*c|auto\s+(?:loan|fin|finance)|purchase|pos|checkcard|check\s+card|debit\s+card|atm|fee)\b)`
+const NOT_A_CARD = String.raw`(?!.*\b(?:mortgage|mtg|loans?|lending|heloc|home\s+equity|escrow|lease|ins|insurance|p\s*&\s*c|auto\s+(?:loan|fin|finance)|purchase|pur|pos|dda|checkcard|check\s+card|debit\s+(?:card|crd|purchase)|dbt\s+(?:card|crd)|visa\s+debit|atm|fee)\b)`
 const CARD_TOKEN = String.raw`\bcrd\s*(?:des:\s*)?(?:auto\s*pay|epay|pmt|pymt)\b|\bto\s+credit\s*card\b|\bcrcardpmt\b|\bcc\s*(?:pmt|pymt|payment)\b|\bccpa?ymt\b|\bcardmember\s*serv|\bcard\s*(?:srvc|svcs?|services?)\b|\bapplecard\b|\bbarclaycard\b|\bcredit\s*card\s*(?:auto\s*pay|pmt|pymt|payment|epay)\b|\bcreditcard\b|\bcard\s*(?:pmt|pymt|autopay|auto\s*pay)\b`
 /** Issuers that don't make car or home loans: their name with payment wording is a card payment. */
 const CARD_ISSUER = String.raw`\b(?:amex|american\s+express|discover|citi(?!\s*bike)|barclays|synchrony)\b`
 /**
- * Banks that also lend for cars and homes. Next to "card", "visa" or "mastercard" their name is
- * a card payment; with only payment wording it may be a loan (BANK_PAYMENT).
+ * Banks that also lend for cars and homes. Next to "card", "visa" or "mastercard" and payment
+ * wording their name is a card payment; with only payment wording it may be a loan
+ * (BANK_PAYMENT); with only a card word it may be a debit-card purchase at a venue named for
+ * the bank ("VISA ... CAPITAL ONE ARENA").
  */
 const BANK_ISSUER = String.raw`\b(?:chase|wells\s+fargo|bank\s+of\s+america|bk\s+of\s+amer|us\s+bank|capital\s+one)\b`
 const CARD_WORD = String.raw`\b(?:card|visa|mastercard)\b`
@@ -110,27 +118,40 @@ const PAY = String.raw`\b(?:autopay|auto\s*pay|pmt|pymt|payment|e-?payment|epay)
 /**
  * How a bank account words a payment to a card issuer: card-specific tokens; a card-only
  * issuer's name with payment wording in either order ("CITI AUTOPAY", "ACH PMT AMEX"); or a
- * bank's name next to a card word ("Payment to Chase card ending in 1234", "BK OF AMER VISA
- * ONLINE PMT"). Not a bare "EPAY", which utilities use too, nor "CARD PAYMENT", which UK banks
+ * bank's name with a card word and payment wording ("Payment to Chase card ending in 1234",
+ * "BK OF AMER VISA ONLINE PMT"). Not a bare "EPAY", which utilities use too, nor "CARD PAYMENT", which UK banks
  * write on every debit-card purchase; and never a loan, lease or insurance payment.
  */
 const CARD_PAYMENT_SENT = new RegExp(
-  `^${NOT_A_CARD}.*(?:${CARD_TOKEN}|${CARD_ISSUER}.*${PAY}|${PAY}.*${CARD_ISSUER}|${BANK_ISSUER}.*${CARD_WORD}|${CARD_WORD}.*${BANK_ISSUER})`,
+  `^${NOT_A_CARD}(?:.*(?:${CARD_TOKEN}|${CARD_ISSUER}.*${PAY}|${PAY}.*${CARD_ISSUER})|(?=.*${PAY}).*(?:${BANK_ISSUER}.*${CARD_WORD}|${CARD_WORD}.*${BANK_ISSUER}))`,
   'i',
 )
 /**
- * Terser card-side wording ("MOBILE PYMT", "CAPITAL ONE AUTOPAY PYMT", "Payment Received"): the
- * whole line, with at most an issuer's name before it and a reference number after. A bank
- * account can show the same words on real income ("ONLINE PAYMENT NORTHWIND CLIENT"), so these
- * count only when paired with a debit worded like a card payment, never on their own in Phase 1.
+ * Terser card-side wording ("MOBILE PYMT", "CAPITAL ONE AUTOPAY PYMT", "BA ELECTRONIC PAYMENT",
+ * "Payment Received"): the whole line, with at most an issuer's name before it and reference
+ * numbers after. A bank account can show the same words on real income ("ONLINE PAYMENT
+ * NORTHWIND CLIENT"), so these count only when paired with a debit worded like a card payment,
+ * never on their own in Phase 1.
  */
-const CARD_SIDE_PAYMENT = new RegExp(
-  `^(?!.*\\b(?:from|refund|reversal|returned)\\b)\\W*(?:(?:${BANK_ISSUER}|${CARD_ISSUER}|bank|card)\\s+)*` +
-    `(?:(?:mobile|online|web|internet|electronic|automatic|autopay|auto\\s*pay)\\s+(?:pymt|pmt|payment)|payment\\s+received)` +
-    // Reference tokens can't contain the separators, so the tail can't backtrack exponentially.
-    `(?:[\\s\\-#:]+[^\\s\\-#:]*\\d[^\\s\\-#:]*)*[\\s.\\-]*$`,
+const CARD_SIDE_HEAD = new RegExp(
+  `^(?!.*\\b(?:from|refund|reversal|returned)\\b)\\W*(?:(?:${BANK_ISSUER}|${CARD_ISSUER}|ba|bank|card)\\s+)*` +
+    `(?:(?:mobile|online|web|internet|electronic|automatic|autopay|auto\\s*pay)\\s+(?:pymt|pmt|payment)|payment\\s+received)\\b`,
   'i',
 )
+/** Words a bank puts before a reference number. */
+const REFERENCE_WORD = /^(?:conf|confirmation|ref|id|no|nbr|num|trace)$/i
+/**
+ * Card-side wording followed only by reference numbers. The tail is checked in code, one token
+ * at a time: as a regex it backtracked exponentially on long references and froze the tab.
+ */
+const isCardSidePayment = (description: string): boolean => {
+  const head = CARD_SIDE_HEAD.exec(description)
+  if (head === null) return false
+  return description
+    .slice(head[0].length)
+    .split(/[\s\-#:.]+/)
+    .every((token) => token === '' || /\d/.test(token) || REFERENCE_WORD.test(token))
+}
 /** A bank's name with payment wording ("CAPITAL ONE ONLINE PMT"): a card payment or a car loan. */
 const BANK_PAYMENT = new RegExp(`^${NOT_A_CARD}.*(?:${BANK_ISSUER}.*${PAY}|${PAY}.*${BANK_ISSUER})`, 'i')
 const BANK_NAME = new RegExp(BANK_ISSUER, 'i')
@@ -155,6 +176,17 @@ const REVERSED = /\b(?:reversal|reversed|returned?|refund(?:ed)?|chargeback|nsf)
 const isCardPaymentReceived = (tx: Transaction): boolean =>
   tx.type === 'credit' && !REVERSED.test(tx.description) && CARD_PAYMENT_RECEIVED.some((p) => p.test(tx.description))
 
+/**
+ * A card statement's thank-you line that starts with the payment wording ("PAYMENT THANK YOU",
+ * "AUTOPAY PAYMENT - THANK YOU"), whatever its sign: a card file's sign convention can be
+ * misread when it has few rows. Billers put their own name first ("COMCAST PAYMENT THANK YOU"),
+ * so a bank-side bill isn't caught.
+ */
+const CARD_THANK_YOU_LINE =
+  /^(?!.*\bfrom\b)\W*(?:(?:autopay|auto\s*pay|automatic|online|mobile|electronic|internet|web|e-?)\s+)?payment\b.*\bthank(?:\s*you\b|\s*$)|^(?!.*\bfrom\b)\W*thank\s*you\s+for\s+(?:your\s+)?payment/i
+const isCardThankYouLine = (tx: Transaction): boolean =>
+  !REVERSED.test(tx.description) && CARD_THANK_YOU_LINE.test(tx.description)
+
 
 /**
  * How strongly a same-amount debit and credit read as two sides of one transfer; 0 if not.
@@ -178,7 +210,7 @@ function pairStrength(debit: Transaction, credit: Transaction): number {
     if (CARD_PAYMENT_SENT.test(out)) return 5
     return BANK_PAYMENT.test(out) ? 3 : 0
   }
-  if (CARD_SIDE_PAYMENT.test(into)) {
+  if (isCardSidePayment(into)) {
     if (CARD_PAYMENT_SENT.test(out)) return 4
     const bank = bankNamed(out)
     if (BANK_PAYMENT.test(out) && bank !== undefined && bank === bankNamed(into)) return 3
@@ -211,7 +243,7 @@ export function detectTransfers(transactions: Transaction[]): Set<string> {
   const transferIds = new Set<string>()
 
   for (const tx of transactions) {
-    if (isCardPaymentReceived(tx) || TRANSFER_PATTERNS.some((p) => p.test(tx.description))) {
+    if (isCardPaymentReceived(tx) || isCardThankYouLine(tx) || TRANSFER_PATTERNS.some((p) => p.test(tx.description))) {
       transferIds.add(tx.id)
     }
   }

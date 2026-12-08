@@ -248,7 +248,9 @@ describe('detectTransfers — card payments', () => {
     expect(detectTransfers(txns).has('rent')).toBe(false)
   })
 
-  it('flags a thank-you line only as a credit: billers word bank-side debits that way too', () => {
+  it('flags a thank-you debit only when it starts with the payment wording, as a card line does', () => {
+    // A light-use card file can have its sign misread; a biller puts its own name first.
+    expect(detectTransfers([makeTx({ id: 'card', type: 'debit', description: 'AUTOPAY PAYMENT - THANK YOU' })]).has('card')).toBe(true)
     expect(detectTransfers([makeTx({ id: 'bill', type: 'debit', description: 'COMCAST PAYMENT THANK YOU' })]).size).toBe(0)
     expect(detectTransfers([makeTx({ id: 'in', type: 'credit', description: 'THANK YOU FOR YOUR PAYMENT FROM ACME' })]).size).toBe(0)
   })
@@ -272,14 +274,58 @@ describe('detectTransfers — card payments', () => {
     expect(detectTransfers(txns).size).toBe(0)
   })
 
-  it('reads a long hyphenated reference quickly', () => {
+  it('reads long, awkward descriptions quickly', () => {
+    // Each would backtrack for seconds in a regex that can split a long run more than one way.
+    const awkward = [
+      `ONLINE PAYMENT ${'A1234567890123 '.repeat(40)}XYZ`,
+      `MOBILE PYMT ${'1-'.repeat(60)}1 x`,
+      `${'BANK '.repeat(60)}x`,
+      `CHASE ${'CARD '.repeat(60)}x`,
+      `${'PAYMENT '.repeat(60)}THANK X`,
+      `TFR TO ${'A1 '.repeat(60)}x`,
+      `${'DEPOSIT '.repeat(60)}x`,
+      `ZELLE ${'TO '.repeat(60)}x`,
+    ]
     const txns = [
-      makeTx({ id: 'chk', type: 'debit', amount: 99, sourceFile: 'checking.csv', date: new Date('2024-04-02'), description: 'NORTHWIND CRCARDPMT' }),
-      makeTx({ id: 'card', type: 'credit', amount: 99, sourceFile: 'card.csv', date: new Date('2024-04-03'), description: `MOBILE PYMT ${'1-'.repeat(30)}1 x` }),
+      makeTx({ id: 'cardDebit', type: 'debit', amount: 99, sourceFile: 'checking.csv', date: new Date('2024-04-02'), description: 'NORTHWIND CRCARDPMT' }),
+      makeTx({ id: 'tfrDebit', type: 'debit', amount: 99, sourceFile: 'checking.csv', date: new Date('2024-04-02'), description: 'TRANSFER TO SAVINGS' }),
+      makeTx({ id: 'cardCredit', type: 'credit', amount: 99, sourceFile: 'card.csv', date: new Date('2024-04-03'), description: 'MOBILE PYMT' }),
+      makeTx({ id: 'depCredit', type: 'credit', amount: 99, sourceFile: 'savings.csv', date: new Date('2024-04-03'), description: 'DEPOSIT' }),
+      ...awkward.flatMap((description, i) => [
+        makeTx({ id: `c${i}`, type: 'credit', amount: 99, sourceFile: `in${i}.csv`, date: new Date('2024-04-03'), description }),
+        makeTx({ id: `d${i}`, type: 'debit', amount: 99, sourceFile: `out${i}.csv`, date: new Date('2024-04-03'), description }),
+      ]),
     ]
     const start = performance.now()
     detectTransfers(txns)
     expect(performance.now() - start).toBeLessThan(1000)
+  })
+
+  it('does not read a debit-card purchase at a venue named for a bank as a card payment', () => {
+    for (const description of ['VISA DDA PUR 469216 CAPITAL ONE ARENA WASHINGTON DC', 'CHASE BANK VISA DEBIT 1234 STARBUCKS']) {
+      const txns = [
+        makeTx({ id: 'buy', type: 'debit', amount: 87.5, sourceFile: 'checking.csv', date: new Date('2024-01-02'), description }),
+        makeTx({ id: 'card', type: 'credit', amount: 87.5, sourceFile: 'card.csv', date: new Date('2024-01-03'), description: 'PAYMENT THANK YOU' }),
+      ]
+      expect(detectTransfers(txns).has('buy')).toBe(false)
+    }
+  })
+
+  it('does not read a payer named before "DEPOSIT" as a plain deposit', () => {
+    const txns = [
+      makeTx({ id: 'out', type: 'debit', amount: 500, sourceFile: 'checking.csv', date: new Date('2024-01-02'), description: 'EXT TRNSFR TO BROKERAGE' }),
+      makeTx({ id: 'in', type: 'credit', amount: 500, sourceFile: 'joint.csv', date: new Date('2024-01-03'), description: 'ACME CORP DEPOSIT' }),
+    ]
+    expect(detectTransfers(txns).has('in')).toBe(false)
+  })
+
+  it('reads a card line cut short at "THANK", and BofA\'s card-side wording', () => {
+    expect(detectTransfers([makeTx({ id: 'p', type: 'credit', description: 'AUTOMATIC PAYMENT - THANK' })]).has('p')).toBe(true)
+    const txns = [
+      makeTx({ id: 'chk', type: 'debit', amount: 640, sourceFile: 'checking.csv', date: new Date('2024-01-02'), description: 'BK OF AMER VISA ONLINE PMT' }),
+      makeTx({ id: 'card', type: 'credit', amount: 640, sourceFile: 'card.csv', date: new Date('2024-01-03'), description: 'BA ELECTRONIC PAYMENT' }),
+    ]
+    expect([...detectTransfers(txns)].sort()).toEqual(['card', 'chk'])
   })
 
   it('does not pair two transfers that each name a person', () => {
