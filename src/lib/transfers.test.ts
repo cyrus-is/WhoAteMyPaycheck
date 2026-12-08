@@ -248,9 +248,9 @@ describe('detectTransfers — card payments', () => {
     expect(detectTransfers(txns).has('rent')).toBe(false)
   })
 
-  it('flags a card thank-you line even when a misread sign made it a debit', () => {
-    expect(detectTransfers([makeTx({ id: 'pay', type: 'debit', description: 'PAYMENT THANK YOU' })]).has('pay')).toBe(true)
-    expect(detectTransfers([makeTx({ id: 'bank', type: 'debit', description: 'CREDIT CARD PAYMENT' })]).has('bank')).toBe(false)
+  it('flags a thank-you line only as a credit: billers word bank-side debits that way too', () => {
+    expect(detectTransfers([makeTx({ id: 'bill', type: 'debit', description: 'COMCAST PAYMENT THANK YOU' })]).size).toBe(0)
+    expect(detectTransfers([makeTx({ id: 'in', type: 'credit', description: 'THANK YOU FOR YOUR PAYMENT FROM ACME' })]).size).toBe(0)
   })
 
   it.each(['CAPITAL ONE AUTOPAY PYMT', 'Payment Received'])(
@@ -263,6 +263,24 @@ describe('detectTransfers — card payments', () => {
       expect([...detectTransfers(txns)].sort()).toEqual(['card', 'chk'])
     },
   )
+
+  it('does not let a reference number make a person transfer look like an account transfer', () => {
+    const txns = [
+      makeTx({ id: 'rent', type: 'debit', amount: 1200, sourceFile: 'checking.csv', date: new Date('2024-04-02'), description: 'WEB TFR TO A LEE CONF 123456' }),
+      makeTx({ id: 'partner', type: 'credit', amount: 1200, sourceFile: 'joint.csv', date: new Date('2024-04-03'), description: 'TFR FROM PARTNER 998877' }),
+    ]
+    expect(detectTransfers(txns).size).toBe(0)
+  })
+
+  it('reads a long hyphenated reference quickly', () => {
+    const txns = [
+      makeTx({ id: 'chk', type: 'debit', amount: 99, sourceFile: 'checking.csv', date: new Date('2024-04-02'), description: 'NORTHWIND CRCARDPMT' }),
+      makeTx({ id: 'card', type: 'credit', amount: 99, sourceFile: 'card.csv', date: new Date('2024-04-03'), description: `MOBILE PYMT ${'1-'.repeat(30)}1 x` }),
+    ]
+    const start = performance.now()
+    detectTransfers(txns)
+    expect(performance.now() - start).toBeLessThan(1000)
+  })
 
   it('does not pair two transfers that each name a person', () => {
     const txns = [

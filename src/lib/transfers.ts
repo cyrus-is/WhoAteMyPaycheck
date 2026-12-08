@@ -21,15 +21,15 @@ const TRANSFER_PATTERNS = [
   /\bxfer\b/i,
 ]
 
-/** A card statement's "thank you" for a payment; no bank writes that on its own debits. */
+/** A card statement's "thank you" for a payment received. */
 const CARD_THANK_YOU = [
   /^(?!.*\bfrom\b).*\bpayment\b.*\bthank\s*you\b/i, // "PAYMENT THANK YOU", "PAYMENT RECEIVED - THANK YOU"; not "PAYMENT FROM ACME - THANK YOU"
-  /thank\s*you\s+for\s+(?:your\s+)?payment/i,
+  /^(?!.*\bfrom\b).*thank\s*you\s+for\s+(?:your\s+)?payment/i,
 ]
 
 /**
- * Phase 1 — the line a card issuer writes on the card statement when a payment arrives. It is
- * never income. Issuers vary the punctuation: "PAYMENT THANK YOU", "ONLINE PAYMENT - THANK
+ * Phase 1, credits only — the line a card issuer writes on the card statement when a payment
+ * arrives. It is never income. Issuers vary the punctuation: "PAYMENT THANK YOU", "ONLINE PAYMENT - THANK
  * YOU", "AUTOMATIC PAYMENT - THANK YOU", "THANK YOU FOR YOUR PAYMENT".
  *
  * The bank-account side of the same payment (a debit) is a transfer only when Phase 2 pairs it
@@ -45,9 +45,9 @@ const CARD_PAYMENT_RECEIVED = [
 // Phase 2 vocabulary. A pair needs specific evidence that two rows are one transfer: hiding two
 // real rows as a false pair is worse than leaving a true pair unmatched, which stays visible.
 const TRANSFER_WORD = /\b(?:transfer|xfer|trnsfr|trf|tfr)\b/i
-/** Words that name an account or an institution rather than a person. */
+/** Words that name an account or an institution rather than a person, or a masked account number. */
 const ACCOUNT_REF =
-  /\b(?:sav(?:ings?)?|chk|chking|checking|acct|account|brokerage|invest\w*|ira|roth|401k|hsa|mmkt|money\s+market|bank|cu|fcu|credit\s+union|ext|external|internal|own)\b|[x*.]{2,}\s*\d{2,}|#\s*\d{2,}|\b\d{4,}\b/i
+  /\b(?:sav(?:ings?)?|chk|chking|checking|acct|account|brokerage|invest\w*|ira|roth|401k|hsa|mmkt|money\s+market|bank|cu|fcu|credit\s+union|external|internal|own)\b|[x*.]{2,}\s*\d{2,}/i
 /**
  * Transfer wording that moves the user's own money: not one to or from a person ("WEB TFR TO A
  * LEE", "TFR FROM PARTNER"), which has a name after TO/FROM and nothing naming an account. That
@@ -56,7 +56,7 @@ const ACCOUNT_REF =
 const ownTransfer = (description: string): boolean => {
   if (!TRANSFER_WORD.test(description)) return false
   const target = /\b(?:to|from)\s+(.*)$/i.exec(description)?.[1]
-  return target === undefined || !/[a-z]{2,}/i.test(target) || ACCOUNT_REF.test(description)
+  return target === undefined || !/[a-z]{2,}/i.test(target) || ACCOUNT_REF.test(target)
 }
 /** A plain incoming deposit: not a check, cash, a bonus, a refund, or ACH income from a payer. */
 const PLAIN_DEPOSIT =
@@ -127,7 +127,8 @@ const CARD_PAYMENT_SENT = new RegExp(
 const CARD_SIDE_PAYMENT = new RegExp(
   `^(?!.*\\b(?:from|refund|reversal|returned)\\b)\\W*(?:(?:${BANK_ISSUER}|${CARD_ISSUER}|bank|card)\\s+)*` +
     `(?:(?:mobile|online|web|internet|electronic|automatic|autopay|auto\\s*pay)\\s+(?:pymt|pmt|payment)|payment\\s+received)` +
-    `(?:[\\s\\-#:]+\\S*\\d\\S*)*[\\s.\\-]*$`,
+    // Reference tokens can't contain the separators, so the tail can't backtrack exponentially.
+    `(?:[\\s\\-#:]+[^\\s\\-#:]*\\d[^\\s\\-#:]*)*[\\s.\\-]*$`,
   'i',
 )
 /** A bank's name with payment wording ("CAPITAL ONE ONLINE PMT"): a card payment or a car loan. */
@@ -153,14 +154,7 @@ const REVERSED = /\b(?:reversal|reversed|returned?|refund(?:ed)?|chargeback|nsf)
 
 const isCardPaymentReceived = (tx: Transaction): boolean =>
   tx.type === 'credit' && !REVERSED.test(tx.description) && CARD_PAYMENT_RECEIVED.some((p) => p.test(tx.description))
-/**
- * A card statement's thank-you line, whatever its sign. Only card issuers write "thank you",
- * so it is a transfer even when a card file's sign convention was misread and it parsed as a
- * debit. ("CREDIT CARD PAYMENT" and "AUTOPAY PAYMENT" also appear on bank-side debits, so
- * they count only as credits.)
- */
-const isCardThankYou = (tx: Transaction): boolean =>
-  !REVERSED.test(tx.description) && CARD_THANK_YOU.some((p) => p.test(tx.description))
+
 
 /**
  * How strongly a same-amount debit and credit read as two sides of one transfer; 0 if not.
@@ -217,7 +211,7 @@ export function detectTransfers(transactions: Transaction[]): Set<string> {
   const transferIds = new Set<string>()
 
   for (const tx of transactions) {
-    if (isCardPaymentReceived(tx) || isCardThankYou(tx) || TRANSFER_PATTERNS.some((p) => p.test(tx.description))) {
+    if (isCardPaymentReceived(tx) || TRANSFER_PATTERNS.some((p) => p.test(tx.description))) {
       transferIds.add(tx.id)
     }
   }
