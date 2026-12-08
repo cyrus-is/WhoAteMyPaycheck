@@ -55,14 +55,14 @@ const PLAIN_WITHDRAWAL =
   /^(?!.*\b(?:atm|cash|check|pos|purchase|card|ins|insurance|premium|loan|mortgage|mtg|tax|irs|bill|payment|pymt|pmt)\b).*\b(?:withdrawal|withdrwl|wd)\b/i
 
 /** Peer-to-peer services. A self-transfer goes out and comes back on the same one. */
-const P2P_SERVICES = [/\bzelle\b/i, /\bvenmo\b/i, /cash\s*app|square\s*cash/i]
-const P2P_WORD = /\bzelle\b|\bvenmo\b|cash\s*app|square\s*cash/i
+const P2P_SERVICES = [/\bzelle\b/i, /\bvenmo\b/i, /\bcash\s*app\b|square\s*cash/i]
+const P2P_WORD = /\bzelle\b|\bvenmo\b|\bcash\s*app\b|square\s*cash/i
 const p2pService = (description: string): number => P2P_SERVICES.findIndex((p) => p.test(description))
 /** Words in a peer payment's description that aren't the counterparty's name. */
 const NOT_A_NAME = new Set([
   'ZELLE', 'VENMO', 'CASH', 'APP', 'SQUARE', 'PAYMENT', 'PAYMENTS', 'PMT', 'PYMT', 'TO', 'FROM', 'SENT',
   'RECEIVED', 'RECD', 'TRANSFER', 'XFER', 'WEB', 'ONLINE', 'MOBILE', 'INST', 'INSTANT', 'CONF', 'REF',
-  'DEBIT', 'CREDIT', 'ACH', 'THE', 'AND', 'FOR', 'CASHOUT', 'ADDFUNDS', 'INC', 'LLC',
+  'DEBIT', 'CREDIT', 'ACH', 'THE', 'AND', 'FOR', 'CASHOUT', 'ADDFUNDS', 'CASHAPP', 'SQUARECASH', 'INC', 'LLC',
 ])
 /** Name-like words: confirmation codes carry digits, so they are dropped. */
 const nameWords = (description: string): string[] =>
@@ -74,34 +74,45 @@ const nameWords = (description: string): string[] =>
     .filter((w) => w.length >= 3 && !NOT_A_NAME.has(w))
 /**
  * A peer payment pairs only with one on the same service naming the same person: a transfer to
- * yourself ("ZELLE TO ALEX DOE" / "ZELLE FROM ALEX DOE"). Two payments to and from different
- * people that happen to match in amount (round amounts are common) are not one transfer.
+ * yourself ("ZELLE TO ALEX DOE" / "ZELLE FROM ALEX DOE"), so at least two name words in common.
+ * Two payments to and from different people that happen to match in amount (round amounts are
+ * common) are not one transfer, even when the people share a surname.
  */
 function samePeerTransfer(out: string, into: string): boolean {
   const service = p2pService(out)
   if (service === -1 || service !== p2pService(into)) return false
   const names = new Set(nameWords(out))
-  return nameWords(into).some((w) => names.has(w))
+  return new Set(nameWords(into).filter((w) => names.has(w))).size >= 2
 }
 
-const NOT_A_CARD = String.raw`(?!.*\b(?:mortgage|mtg|loan|lending|heloc|home\s+equity|escrow|lease|ins|insurance|p\s*&\s*c|auto\s+(?:loan|fin|finance))\b)`
-const CARD_TOKEN = String.raw`\bcrd\s*(?:auto\s*pay|epay|pmt|pymt)\b|\bcrcardpmt\b|\bcc\s*(?:pmt|pymt|payment)\b|\bccpa?ymt\b|\bcardmember\s*serv|\bcard\s*(?:srvc|svcs?|services?)\b|\bapplecard\b|\bbarclaycard\b|\bcredit\s*card\s*(?:auto\s*pay|pmt|pymt|payment|epay)\b|\bcreditcard\b|\bcard\s*(?:pmt|pymt|autopay|auto\s*pay)\b`
+const NOT_A_CARD = String.raw`(?!.*\b(?:mortgage|mtg|loans?|lending|heloc|home\s+equity|escrow|lease|ins|insurance|p\s*&\s*c|auto\s+(?:loan|fin|finance))\b)`
+const CARD_TOKEN = String.raw`\bcrd\s*(?:des:\s*)?(?:auto\s*pay|epay|pmt|pymt)\b|\bto\s+credit\s*card\b|\bcrcardpmt\b|\bcc\s*(?:pmt|pymt|payment)\b|\bccpa?ymt\b|\bcardmember\s*serv|\bcard\s*(?:srvc|svcs?|services?)\b|\bapplecard\b|\bbarclaycard\b|\bcredit\s*card\s*(?:auto\s*pay|pmt|pymt|payment|epay)\b|\bcreditcard\b|\bcard\s*(?:pmt|pymt|autopay|auto\s*pay)\b`
 /** Issuers that don't make car or home loans: their name with payment wording is a card payment. */
-const CARD_ISSUER = String.raw`\b(?:amex|american\s+express|discover|citi|barclays|synchrony)\b`
-/** Banks that also lend for cars and homes: their name counts only next to the word "card". */
+const CARD_ISSUER = String.raw`\b(?:amex|american\s+express|discover|citi(?!\s*bike)|barclays|synchrony)\b`
+/**
+ * Banks that also lend for cars and homes. Next to "card", "visa" or "mastercard" their name is
+ * a card payment; with only payment wording it may be a loan (BANK_PAYMENT).
+ */
 const BANK_ISSUER = String.raw`\b(?:chase|wells\s+fargo|bank\s+of\s+america|bk\s+of\s+amer|us\s+bank|capital\s+one)\b`
+const CARD_WORD = String.raw`\b(?:card|visa|mastercard)\b`
 const PAY = String.raw`\b(?:autopay|auto\s*pay|pmt|pymt|payment|e-?payment|epay)\b`
 /**
  * How a bank account words a payment to a card issuer: card-specific tokens; a card-only
  * issuer's name with payment wording in either order ("CITI AUTOPAY", "ACH PMT AMEX"); or a
- * bank's name next to "card" ("Payment to Chase card ending in 1234"). Not a bare "EPAY",
- * which utilities use too, nor "CARD PAYMENT", which UK banks write on every debit-card
- * purchase; and not a loan, lease or insurance payment ("WELLS FARGO AUTOPAY" may be a car loan).
+ * bank's name next to a card word ("Payment to Chase card ending in 1234", "BK OF AMER VISA
+ * ONLINE PMT"). Not a bare "EPAY", which utilities use too, nor "CARD PAYMENT", which UK banks
+ * write on every debit-card purchase; and never a loan, lease or insurance payment.
  */
 const CARD_PAYMENT_SENT = new RegExp(
-  `^${NOT_A_CARD}.*(?:${CARD_TOKEN}|${CARD_ISSUER}.*${PAY}|${PAY}.*${CARD_ISSUER}|${BANK_ISSUER}.*\\bcard\\b|\\bcard\\b.*${BANK_ISSUER})`,
+  `^${NOT_A_CARD}.*(?:${CARD_TOKEN}|${CARD_ISSUER}.*${PAY}|${PAY}.*${CARD_ISSUER}|${BANK_ISSUER}.*${CARD_WORD}|${CARD_WORD}.*${BANK_ISSUER})`,
   'i',
 )
+/** A bank's name with payment wording ("CAPITAL ONE ONLINE PMT"): a card payment or a car loan. */
+const BANK_PAYMENT = new RegExp(`^${NOT_A_CARD}.*(?:${BANK_ISSUER}.*${PAY}|${PAY}.*${BANK_ISSUER})`, 'i')
+const BANK_NAME = new RegExp(BANK_ISSUER, 'i')
+/** Which bank a description names, spelled one way ("BK OF AMER" is "BANK OF AMERICA"). */
+const bankNamed = (description: string): string | undefined =>
+  BANK_NAME.exec(description)?.[0].toLowerCase().replace(/\s+/g, ' ').replace('bk of amer', 'bank of america')
 /** Paychecks are never one side of an internal transfer, even when the amount matches. */
 const PAYROLL = /\bpayroll\b|\bpayrl\b|\bpaycheck\b|\bdir(?:ect)?\s*dep(?:osit)?\b|\bsalary\b|\badp\b|\bgusto\b|\bpaychex\b/i
 
@@ -120,9 +131,12 @@ const isCardPaymentReceived = (tx: Transaction): boolean =>
 /**
  * How strongly a same-amount debit and credit read as two sides of one transfer; 0 if not.
  * Each tier is paired before the next, so a weaker reading never takes a stronger one's partner:
- *  4 — a card-side payment line, and a debit worded like a card payment (CARD_PAYMENT_SENT);
- *  3 — terser card-side wording and a card-payment debit; a transfer word on both sides; or a
+ *  5 — a card-side payment line, and a debit worded like a card payment (CARD_PAYMENT_SENT);
+ *  4 — terser card-side wording and a card-payment debit; a transfer word on both sides; or a
  *      peer payment to and from the same person on the same service;
+ *  3 — a card-side payment line, or terser card-side wording naming the same bank, with a
+ *      bank's payment that could also be a loan ("CAPITAL ONE ONLINE PMT"). Below the real
+ *      card payments, so a car loan only pairs with a card line nothing better claimed;
  *  2 — a transfer word on one side and a plain deposit or withdrawal on the other;
  *  1 — a card-side payment line and a transfer-worded debit. The card line is a transfer on
  *      its own already, so this tier only claims debits nothing else wanted.
@@ -132,15 +146,20 @@ const isCardPaymentReceived = (tx: Transaction): boolean =>
 function pairStrength(debit: Transaction, credit: Transaction): number {
   const out = debit.description
   const into = credit.description
-  if (P2P_WORD.test(out) || P2P_WORD.test(into)) return samePeerTransfer(out, into) ? 3 : 0
+  if (P2P_WORD.test(out) || P2P_WORD.test(into)) return samePeerTransfer(out, into) ? 4 : 0
   if (isCardPaymentReceived(credit)) {
-    if (CARD_PAYMENT_SENT.test(out)) return 4
+    if (CARD_PAYMENT_SENT.test(out)) return 5
+    if (BANK_PAYMENT.test(out)) return 3
     return TRANSFER_WORD.test(out) ? 1 : 0
   }
-  if (CARD_PAYMENT_SENT.test(out)) return CARD_SIDE_PAYMENT.test(into) ? 3 : 0
+  if (CARD_SIDE_PAYMENT.test(into)) {
+    if (CARD_PAYMENT_SENT.test(out)) return 4
+    const bank = bankNamed(out)
+    if (BANK_PAYMENT.test(out) && bank !== undefined && bank === bankNamed(into)) return 3
+  }
   const outTransfer = TRANSFER_WORD.test(out)
   const intoTransfer = TRANSFER_WORD.test(into)
-  if (outTransfer && intoTransfer) return 3
+  if (outTransfer && intoTransfer) return 4
   if ((outTransfer && PLAIN_DEPOSIT.test(into)) || (intoTransfer && PLAIN_WITHDRAWAL.test(out))) return 2
   return 0
 }
@@ -213,7 +232,7 @@ function pairAcrossFiles(transactions: Transaction[]): Array<[string, string]> {
 
   const used = new Set<string>()
   const pairs: Array<[string, string]> = []
-  for (const strength of [4, 3, 2, 1]) {
+  for (const strength of [5, 4, 3, 2, 1]) {
     const tier = candidates.filter(
       (c) => c.strength === strength && !used.has(c.debit.id) && !used.has(c.credit.id),
     )

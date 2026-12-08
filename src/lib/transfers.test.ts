@@ -185,7 +185,15 @@ describe('detectTransfers — card payments', () => {
     expect([...detectTransfers(txns)].sort()).toEqual(['card', 'chk'])
   })
 
-  it.each(['DISCOVER AUTO PAYMENT', 'TARGET CARD SRVC PAYMENT', 'CHASE CREDIT CRD AUTOPAY'])(
+  it.each([
+    'DISCOVER AUTO PAYMENT',
+    'TARGET CARD SRVC PAYMENT',
+    'CHASE CREDIT CRD AUTOPAY',
+    'CHASE CREDIT CRD DES:AUTOPAY ID:123 INDN:ALEX DOE PPD',
+    'BK OF AMER VISA ONLINE PMT',
+    'CAPITAL ONE ONLINE PMT',
+    'ONLINE PAYMENT TO CREDIT CARD 1234',
+  ])(
     'pairs the card payment %j with the card statement',
     (description) => {
       const txns = [
@@ -196,14 +204,40 @@ describe('detectTransfers — card payments', () => {
     },
   )
 
-  it('does not treat a bank\'s car-loan or insurance payment as a card payment', () => {
-    for (const description of ['WELLS FARGO AUTO PAYMENT', 'WELLS FARGO AUTOPAY', 'CAPITAL ONE AUTO PAY 1234', 'CHASE HOME LENDING PMT', 'WELLS FARGO HOME EQUITY PMT', 'USAA P&C INS PAYMENT', 'USAA P&C AUTOPAY']) {
+  it('never treats a loan, lending, escrow or insurance payment as a card payment', () => {
+    for (const description of [
+      'DISCOVER STUDENT LOANS PAYMENT',
+      'CHASE HOME LENDING PMT',
+      'WELLS FARGO HOME EQUITY PMT',
+      'USAA P&C INS PAYMENT',
+      'USAA P&C AUTOPAY',
+      'CITI BIKE AUTOPAY',
+    ]) {
       const txns = [
         makeTx({ id: 'loan', type: 'debit', amount: 350, sourceFile: 'checking.csv', date: new Date('2024-04-02'), description }),
         makeTx({ id: 'card', type: 'credit', amount: 350, sourceFile: 'card.csv', date: new Date('2024-04-03'), description: 'PAYMENT RECEIVED - THANK YOU' }),
       ]
       expect(detectTransfers(txns).has('loan')).toBe(false)
     }
+  })
+
+  it('gives the card line to a card payment, not to a closer bank payment that may be a car loan', () => {
+    const txns = [
+      makeTx({ id: 'card', type: 'credit', amount: 350, sourceFile: 'card.csv', date: new Date('2024-04-03'), description: 'PAYMENT THANK YOU' }),
+      makeTx({ id: 'loan', type: 'debit', amount: 350, sourceFile: 'checking.csv', date: new Date('2024-04-02'), description: 'CAPITAL ONE AUTO PAY 1234' }),
+      makeTx({ id: 'crd', type: 'debit', amount: 350, sourceFile: 'joint.csv', date: new Date('2024-04-06'), description: 'NORTHWIND CRD AUTOPAY' }),
+    ]
+    expect([...detectTransfers(txns)].sort()).toEqual(['card', 'crd'])
+  })
+
+  it('pairs a bank card payment with the card\'s terse line only when both name the bank', () => {
+    const pair = (out: string, into: string) =>
+      detectTransfers([
+        makeTx({ id: 'chk', type: 'debit', amount: 410.5, sourceFile: 'checking.csv', date: new Date('2024-04-02'), description: out }),
+        makeTx({ id: 'card', type: 'credit', amount: 410.5, sourceFile: 'card.csv', date: new Date('2024-04-03'), description: into }),
+      ]).has('chk')
+    expect(pair('CAPITAL ONE MOBILE PMT', 'CAPITAL ONE MOBILE PYMT')).toBe(true)
+    expect(pair('CAPITAL ONE MOBILE PMT', 'NORTHWIND ONLINE PAYMENT')).toBe(false)
   })
 
   it('does not flag income worded "PAYMENT FROM ... THANK YOU" as a card payment', () => {
@@ -302,6 +336,16 @@ describe('detectTransfers — cross-file pairing', () => {
       ]
       expect(detectTransfers(txns).has('in')).toBe(false)
     }
+  })
+
+  it('does not pair peer payments to and from different people who share a surname', () => {
+    const pair = (out: string, into: string) =>
+      detectTransfers([
+        makeTx({ id: 'out', type: 'debit', amount: 100, sourceFile: 'checking.csv', date: new Date('2024-02-01'), description: out }),
+        makeTx({ id: 'in', type: 'credit', amount: 100, sourceFile: 'savings.csv', date: new Date('2024-02-02'), description: into }),
+      ])
+    expect(pair('SQUARE CASH TO JOHN SMITH', 'SQUARE CASH FROM JANE SMITH').size).toBe(0)
+    expect([...pair('SQUARE CASH TO ALEX DOE', 'SQUARE CASH FROM ALEX DOE')].sort()).toEqual(['in', 'out'])
   })
 
   it('does not let a peer payment take a transfer-worded credit', () => {
