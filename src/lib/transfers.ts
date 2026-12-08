@@ -112,12 +112,13 @@ const NOT_A_NAME = new Set([
   'RETURN', 'RETURNED', 'RTN', 'REVERSAL', 'REVERSED', 'REFUND', 'REFUNDED', 'CHARGEBACK', 'NSF', 'ITEM',
   'CANCELED', 'CANCELLED', 'FUNDS', 'EXPIRED', 'FRAUD', 'NOTICE', 'SENDER', 'RECIPIENT', 'UNABLE',
   'DELIVER', 'WAS', 'FAILED', 'DECLINED', 'REJECTED', 'RECALL', 'RECALLED', 'VOID', 'VOIDED', 'BOUNCED',
-  'UNPAID', 'CANCELLATION',
+  'UNPAID', 'CANCELLATION', 'CANCEL', 'REVERSE', 'RVSL', 'REV', 'RET', 'RTRN', 'RETN', 'ADJ', 'ADJUSTMENT',
+  'STOP', 'STOPPED', 'UNDELIVERABLE', 'UNCLAIMED', 'INSUFFICIENT', 'FEE',
   // A bank's channel, field and posting words ("Online Transfer to ALEX DOE via Zelle", "TRN:",
   // "ELECTRONIC DEPOSIT ZELLE ...", "POS REFUND VENMO*...").
   'DES', 'SEND', 'VIA', 'TRN', 'TRACE', 'ORIG', 'NAME', 'PPD', 'CCD', 'RTP', 'DEPOSIT', 'WITHDRAWAL',
   'ELECTRONIC', 'REQUEST', 'PAID', 'POSTED', 'BANK', 'AUTO', 'POS', 'DBT', 'CRD', 'DDA', 'CHECKCARD',
-  'VISA', 'DIRECT', 'MERCHANT', 'VOUCHER', 'ADD', 'OUT',
+  'VISA', 'DIRECT', 'MERCHANT', 'VOUCHER', 'ADD', 'OUT', 'MONEY',
 ])
 /**
  * Name-like tokens, one-letter ones included ("PAT O BRIEN"): confirmation codes carry digits, so
@@ -149,17 +150,20 @@ interface Counterparty {
   letters: string
   /** Read after TO/FROM, "*" or ";", not from the whole line. */
   anchored: boolean
+  /** Read after TO or FROM. */
+  named?: boolean
 }
 /** Longer than any real description: the scan for a name after each TO/FROM stays short. */
 const PARTY_SCAN_LIMIT = 256
 const counterparty = (description: string): Counterparty => {
-  const line = description.slice(0, PARTY_SCAN_LIMIT)
+  // "... JANE DOE RETURNED TO SENDER NY S384 CARD 1234": the payee ends at the return phrase.
+  const line = description.slice(0, PARTY_SCAN_LIMIT).replace(/\breturn(?:ed)?\s+to\s+sender\b.*$/i, ' RETURNED')
   // The first TO or FROM a name follows ("TO: ALEX DOE" too): a credit union may name the
   // account first ("ZELLE SEND FROM CHK 1234 TO ALEX DOE").
   const anchor = /\b(?:to|from)\b:?\s+/gi
   for (let m = anchor.exec(line); m !== null; m = anchor.exec(line)) {
     const party = nameIn(line.slice(m.index + m[0].length), true)
-    if (namesSomeone(party)) return party
+    if (namesSomeone(party)) return { ...party, named: true }
   }
   const star = /[*;]\s*(.*)$/.exec(line)?.[1]
   if (star !== undefined) return nameIn(star, true)
@@ -198,6 +202,9 @@ function samePeerTransfer(out: string, into: string): boolean {
   // A Venmo or Cash App line with no TO/FROM may carry a city ("VENMO PAYMENT NEW YORK NY"): one
   // side must name the person. Zelle lines carry no city ("ZELLE SEND ALEX DOE").
   if (!a.anchored && !b.anchored && service !== ZELLE) return false
+  // A card-rail line ("CASH APP*JANE DOE SAN FRANCISCO CA", "VENMO *VISA DIRECT NEW YORK NY") ends
+  // in a city: there, a shorter name inside a longer one counts only when read after TO or FROM.
+  if (service !== ZELLE && a.words.length !== b.words.length && !(a.words.length < b.words.length ? a : b).named) return false
   return sameName(a, b)
 }
 /**
@@ -219,7 +226,7 @@ const sameFullName = (a: Counterparty, b: Counterparty): boolean =>
   a.words.every((w) => b.words.includes(w)) &&
   a.words.filter((w) => w.length >= 3).length >= 2
 /** How a bank words an incoming instant payment without naming the app. */
-const PLAIN_PEER_RECEIPT = /\b(?:p2p|rtp|instant\s+payment|real[\s-]*time\s+payment|online\s+transfer|deposit\s+from)\b/i
+const PLAIN_PEER_RECEIPT = /\b(?:p2p|rtp|instant\s+payment|real[\s-]*time\s+payment|online\s+transfer|deposit\s+from|electronic\s+deposit)\b/i
 
 const PEER_APP_NAMES = ['Zelle', 'Venmo', 'Cash App']
 /** A peer payment's app and its counterparty's name words. */
@@ -245,7 +252,7 @@ const PEER_HEAD = String.raw`^(?:(?!\b(?:to|from|for)\b|"|\s').)*`
  * PAYMENT NORTHWIND INVESTMENTS LLC", "CASH APP*JANE DOE*SAVINGS").
  */
 export const WALLET_TOP_UP = new RegExp(
-  String.raw`${PEER_HEAD}(?:\badd[\s-]*(?:funds|cash|money)\b|\baddfunds\b|\btop\s*-?\s*up\b)|\b(?:venmo|cash\s*app|square\s*cash)\b[\s*]*(?:(?:bitcoin|btc|crypto|invest\w*|stocks?|savings)\b|(?:bank\s+)?transfer\s*$)`,
+  String.raw`${PEER_HEAD}(?:\badd[\s-]*(?:funds|cash|money)\b|\baddfunds\b|\btop\s*-?\s*up\b|\b(?:venmo|cash\s*app|square\s*cash)\b[\s*]*(?:(?:bitcoin|btc|crypto|invest\w*|stocks?|savings)\b|(?:bank\s+)?transfer\s*$))`,
   'i',
 )
 /** A move into the app itself, only its account words after ("ONLINE TRANSFER TO VENMO", "TRANSFER TO CASH APP SAVINGS XXXX1234"). */
@@ -368,21 +375,43 @@ const toCents = (amount: number): number => Math.round(amount * 100)
  */
 const CARD_SIDE_TRANSFER = /\btransfer\s+from\s+(?:acct|account)\s+ending\s+(?:in\s+)?\d{2,}\b/i
 /**
- * The same, worded from an account type at the start of the line: "Online payment from CHK 1234",
- * "PAYMENT FROM SHARE 0001", "ONLINE TRANSFER FROM CHECKING XXXXXX1234". Pairs only with a debit
- * worded like a card payment.
+ * The same, worded as a payment from an account type at the start of the line ("Online payment
+ * from CHK 1234", "PAYMENT FROM SHARE 0001"), or a credit union's transfer from a share ("TRANSFER
+ * FROM SHARE 01"). Pairs only with a debit worded like a card payment. Not any "TRANSFER FROM
+ * SAVINGS", which a bank file shows for the user's own moves too.
  */
-const CARD_SIDE_FROM = /^\W*(?:(?:online|mobile|web|internet|electronic)\s+)?(?:payment|pymt|pmt|transfer|xfer)\s+from\s+(?:chk|checking|share|sav|savings|acct|account)\b/i
+const CARD_SIDE_FROM = /^\W*(?:(?:online|mobile|web|internet|electronic)\s+)?(?:(?:payment|pymt|pmt)\s+from\s+(?:chk|checking|share|sav|savings|acct|account)|(?:transfer|xfer)\s+from\s+share)\b/i
 
-/** The card statement's debit undoing a payment that bounced ("PAYMENT REVERSAL", "RETURNED PAYMENT", "AUTOMATIC PAYMENT - RETURNED"). */
+/**
+ * The card statement's debit undoing a payment that bounced, worded as such on its own ("PAYMENT
+ * REVERSAL", "RETURNED PAYMENT", "AUTOMATIC PAYMENT - RETURNED"); not a fee for it.
+ */
 const CARD_SIDE_REVERSAL =
-  /^\W*(?:(?:automatic|online|electronic|mobile|ach|autopay)\s+)?(?:payment|pymt|pmt)\b[\s-]*(?:reversal|reversed|returned|return|rtn)\b|^\W*(?:returned|reversed)\s+(?:payment|pymt|pmt)\b|^\W*return\s+of\s+(?:payment|pymt|pmt)\b/i
+  /^(?!.*\b(?:fees?|charge)\b)\W*(?:(?:(?:automatic|online|electronic|mobile|ach|autopay)\s+)?(?:payment|pymt|pmt)\b[\s-]*(?:reversal|reversed|returned|return|rtn)\b|(?:returned|reversed)\s+(?:payment|pymt|pmt)\b|return\s+of\s+(?:payment|pymt|pmt)\b)/i
+const RETURNED_ITEM_ALL = /\b(?:reversal|reversed|return(?:ed)?|rtn|cancell?ed|chargeback|nsf|bounced|dishonou?red|reject(?:ed)?|unpaid)\b/gi
+/**
+ * Any card-side payment line with return wording, once that is set aside ("PAYMENT THANK YOU
+ * REVERSAL", "CITI AUTOPAY PAYMENT RETURNED", "NSF PAYMENT RETURN"): paired only with a bank's
+ * return of a card payment.
+ */
+const isCardSideReversal = (description: string): boolean => {
+  if (CARD_SIDE_REVERSAL.test(description)) return true
+  if (/\b(?:fees?|charge)\b/i.test(description) || !isReturnedItem(description)) return false
+  const line = description.replace(RETURNED_ITEM_ALL, ' ').replace(/[\s\-–:()]+$/, '').replace(/\s+/g, ' ').trim()
+  return (
+    /^\W*(?:(?:ach|automatic|online|electronic|internet)\s+)?(?:payment|pymt|pmt)\W*$/i.test(line) ||
+    CARD_PAYMENT_RECEIVED.some((p) => p.test(line)) ||
+    isCardSidePayment(line) ||
+    CARD_PAYMENT_SENT.test(line)
+  )
+}
 /** A payment that bounced or was undone: never the card side of a payment that went through. */
 const REVERSED = /\b(?:reversal|reversed|returned?|refund(?:ed)?|chargeback|nsf)\b/i
 /** A bank's word for a payment that came back; not "refund", which a memo or a repayment uses too. */
 const RETURN_WORD = /\b(?:reversal|reversed|return(?:ed)?|rtn|cancell?ed|chargeback|nsf)\b/i
 /** How a bank posts a peer payment that never went through, on a line that names nobody ("VENMO CASHOUT FAILED"). */
-const FAILED_WORD = /\b(?:expired|failed|declined|rejected|recall(?:ed)?|void(?:ed)?|bounced|unpaid|cancellation)\b/i
+const FAILED_WORD =
+  /\b(?:expired|failed|declined|rejected|recall(?:ed)?|void(?:ed)?|bounced|unpaid|cancellation|cancel|reverse|rvsl|rev|ret|rtrn|retn|adj(?:ustment)?|stop\s+payment|stopped|undeliverable|unclaimed|insufficient)\b/i
 /** A return word a bank appends, even after a memo; not a bare "RETURN", which a memo can end with. */
 const TRAILING_RETURN = /\b(?:reversal|reversed|returned|rtn|cancell?ed|chargeback|nsf)\b/i
 /** After a FOR memo, a bank's appended word; not CANCELLED, which a memo ends with too ("FOR FLIGHT CANCELLED"). */
@@ -428,7 +457,7 @@ export function isPeerReturned(description: string, type?: 'debit' | 'credit'): 
   // ("SP *ZELLE RETURNED TO JANE DOE"). A "*" or ";" right after the name only separates it
   // ("CASH APP*RETURN JANE DOE").
   const app = P2P_WORD.exec(text)
-  if (app && RETURN_WORD.test(text.slice(0, app.index))) return true
+  if (app && (RETURN_WORD.test(text.slice(0, app.index)) || FAILED_WORD.test(text.slice(0, app.index)))) return true
   const rest = text.slice(app ? app.index + app[0].length : 0).replace(/^\s*[*;]/, '')
   const payee = /\b(?:to|from)\b|[*;]/i.exec(rest)
   if (payee) {
@@ -463,7 +492,11 @@ function lastWord(text: string): string {
 }
 /** The last two words of a line, references and dates aside. */
 function lastWords(text: string): [string, string] {
-  const tokens = text.trim().split(/\s+/)
+  const tokens = text
+    .trim()
+    .split(/\s+/)
+    .map((t) => t.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}#:.-]+$/gu, ''))
+    .filter(Boolean)
   while (tokens.length > 0 && isReference(tokens[tokens.length - 1], tokens[tokens.length - 2])) tokens.pop()
   return [tokens[tokens.length - 2] ?? '', tokens[tokens.length - 1] ?? '']
 }
@@ -544,13 +577,12 @@ function pairStrength(debit: Transaction, credit: Transaction): number {
     // A Zelle payment to the user's own account at a bank whose receipt doesn't name Zelle ("P2P
     // CREDIT ALEX DOE", "INSTANT PAYMENT FROM ALEX DOE"): exactly the same name on both.
     if (p2pService(out) !== ZELLE || P2P_WORD.test(into) || !PLAIN_PEER_RECEIPT.test(into)) return 0
-    const a = counterparty(out)
-    return (a.anchored || /\bfrom\b/i.test(into)) && sameFullName(a, counterparty(into)) ? 2 : 0
+    return sameFullName(counterparty(out), counterparty(into)) ? 2 : 0
   }
   // A card payment that bounced: the bank's return of it ("AMEX EPAYMENT ACH PMT RETURN") and the
   // card's reversal ("PAYMENT REVERSAL", "RETURNED PAYMENT") cancel, as the payment and the card's
   // thank-you line do.
-  if (isReturnedItem(into) && CARD_PAYMENT_SENT.test(into) && CARD_SIDE_REVERSAL.test(out)) return 3
+  if (isReturnedItem(into) && CARD_PAYMENT_SENT.test(into) && isCardSideReversal(out)) return 3
   if (isCardPaymentReceived(credit)) {
     if (CARD_PAYMENT_SENT.test(out)) return 5
     // A bank's payment may be a car loan, and loose thank-you wording may be income: only a
@@ -605,7 +637,7 @@ export function detectTransfers(transactions: Transaction[]): Set<string> {
     // payment sent coming back isn't one, a payment received taken back is.
     const flagged = isPeerPayment(tx.description)
       ? (tx.type === 'credit') !== isPeerReturned(tx.description, tx.type) || isAppTopUp(tx.description)
-      : isCardLine(tx) || TRANSFER_PATTERNS.some((p) => p.test(tx.description))
+      : isCardLine(tx) || (tx.type === 'debit' && CARD_SIDE_REVERSAL.test(tx.description)) || TRANSFER_PATTERNS.some((p) => p.test(tx.description))
     if (flagged) {
       transferIds.add(tx.id)
     }
@@ -683,7 +715,8 @@ function nettedPeerPairs(transactions: Transaction[]): Set<string> {
       }
     }
     if (bill) {
-      pass(() => true, (a, b) => a.plain === b.plain)
+      // Only a line that names its payee: a bare "ACH PAYMENT" could be anything.
+      pass(() => true, (a, b) => a.tx.type === 'debit' && a.plain === b.plain && namesPayee(a.plain))
       continue
     }
     pass((row) => row.returned, (a, b) => samePayee(a, b, true))
@@ -708,6 +741,12 @@ function samePayee(a: NetRow, b: NetRow, loose: boolean): boolean {
   const strip = (d: string): string => d.replace(/\d+/g, '#')
   return shared && strip(a.plain) === strip(b.plain)
 }
+/** A bill line with a word of its own besides the ACH and payment wording ("MR COOPER ACH DEBIT", not "ACH PAYMENT"). */
+const namesPayee = (line: string): boolean =>
+  line
+    .replace(/\b(?:ACH|DEBIT|PMT|PAYMENT|PYMT|WEB|PPD|CCD|ID|ONLINE|ELECTRONIC|CARD|CRD|CC|CREDIT|AUTOPAY|AUTO|BILL|EPAY)\b/g, ' ')
+    .split(/[^A-Z]+/)
+    .some((w) => w.length >= 3)
 /** One side's single name word, of four or more letters, in the other's name ("NORTHWIND" in "NORTHWIND MORTGAGE"). */
 const partOfName = (a: Counterparty, b: Counterparty): boolean => {
   const [shorter, longer] = a.words.length <= b.words.length ? [a, b] : [b, a]

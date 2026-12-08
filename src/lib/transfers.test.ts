@@ -1092,6 +1092,10 @@ describe('detectTransfers — peer payments', () => {
         expect(detectTransfers([row('o', 'debit', 1, d), row('r', 'credit', 6, d)]), d).toEqual(new Set(['o', 'r']))
       }
     })
+    it('does not net a bill line that names no payee', () => {
+      expect(detectTransfers([row('o', 'debit', 1, 'ACH PAYMENT'), row('r', 'credit', 6, 'ACH PAYMENT')]).has('o')).toBe(false)
+      expect(detectTransfers([row('o', 'debit', 1, 'CARD PMT'), row('r', 'credit', 6, 'CARD PMT')]).has('o')).toBe(false)
+    })
     it('does not net different people, one-word names, or a nameless line with no shared reference', () => {
       expect(detectTransfers([row('o', 'debit', 1, 'ZELLE TO MARY ANN'), row('r', 'credit', 5, 'ZELLE FROM MARY ANN LEE')]).has('o')).toBe(false)
       expect(detectTransfers([row('o', 'debit', 1, 'ZELLE TO JESSICA'), row('r', 'credit', 5, 'ZELLE FROM JESSICA')]).has('o')).toBe(false)
@@ -1101,6 +1105,19 @@ describe('detectTransfers — peer payments', () => {
       for (const d of ['VENMO CASHOUT FAILED', 'VENMO PAYMENT 1023456789 WEB ID: 3264681992 FAILED', 'ZELLE PAYMENT EXPIRED', 'VENMO DES:PAYMENT ID:1023456789 INDN:ALEX DOE CO ID:3264681992 WEB RETURN']) {
         expect(detectTransfers([makeTx({ id: 'x', type: 'credit', amount: 5, description: d })]).has('x'), d).toBe(false)
       }
+    })
+    it.each(['CANCEL', 'RVSL', 'ADJUSTMENT', 'STOP PAYMENT', 'UNCLAIMED'])('nets a payment with its reversal worded %j', (word) => {
+      const d = 'Zelle payment to JANE DOE JPM99B1C2D3E4'
+      expect(detectTransfers([row('o', 'debit', 1, d), row('r', 'credit', 5, `${d} ${word}`)])).toEqual(new Set(['o', 'r']))
+    })
+    it('reads a failed nameless payment, and a punctuated RETURN', () => {
+      for (const d of ['FAILED VENMO CASHOUT', 'VENMO CASHOUT RVSL', 'VENMO DES:PAYMENT ID:1023456789 INDN:ALEX DOE CO ID:3264681992 WEB - RETURN', 'VENMO DES:PAYMENT ID:1023456789 INDN:ALEX DOE CO ID:3264681992 WEB (RETURN)']) {
+        expect(detectTransfers([makeTx({ id: 'x', type: 'credit', amount: 5, description: d })]).has('x'), d).toBe(false)
+      }
+    })
+    it("hides a card's reversal of a payment, and nets a bill only after it was paid", () => {
+      expect(detectTransfers([makeTx({ id: 'x', type: 'debit', amount: 5, description: 'PAYMENT REVERSAL', sourceFile: 'card.csv' })]).has('x')).toBe(true)
+      expect(detectTransfers([row('in', 'credit', 1, 'NORTHWIND LLC ACH PAYMENT'), row('bill', 'debit', 10, 'NORTHWIND LLC ACH PAYMENT')]).has('bill')).toBe(false)
     })
     it('reads the side a name follows, not the first TO', () => {
       expect(detectTransfers([makeTx({ id: 'x', type: 'debit', amount: 5, description: 'ZELLE RECEIVE TO CHK 1234 FROM JANE DOE REVERSAL' })]).has('x')).toBe(true)
@@ -1128,6 +1145,20 @@ describe('detectTransfers — peer payments', () => {
       // The bounce pair runs the other way: the card's reversal is the debit.
       const [d, c] = /RETURN/.test(out) ? [into, out] : [out, into]
       expect(detectTransfers(across(d, c))).toEqual(new Set(['out', 'in']))
+    })
+    it.each([
+      ['Zelle payment to ALEX DOE JPM99A1B2C3D', 'ELECTRONIC DEPOSIT ALEX DOE'],
+      ['ZELLE SEND ALEX DOE', 'P2P CREDIT ALEX DOE'],
+      ['ZELLE PAYMENT ALEX DOE', 'RTP CREDIT ALEX DOE'],
+    ])('pairs a Zelle %j with a receipt that does not name Zelle, %j', (out, into) => {
+      expect(detectTransfers(across(out, into))).toEqual(new Set(['out', 'in']))
+    })
+    it('does not pair a card-rail payment with a cash-out that names only its city', () => {
+      expect(detectTransfers(across('CASH APP*JANE DOE SAN FRANCISCO CA', 'CASH APP*CASH OUT SAN FRANCISCO CA')).has('out')).toBe(false)
+      expect(detectTransfers(across('VENMO *JANE DOE NEW YORK NY', 'VENMO *VISA DIRECT NEW YORK NY')).has('out')).toBe(false)
+    })
+    it.each(['ZELLE TO JANE DOE FOR VENMO TRANSFER', 'VENMO TO JANE DOE FOR CASH APP INVESTING'])('counts %j as a payment, its memo aside', (description) => {
+      expect(detectTransfers([makeTx({ id: 't', type: 'debit', amount: 40, description })]).has('t')).toBe(false)
     })
     it('does not pair one-word names or a deposit without FROM', () => {
       expect(detectTransfers(across('ZELLE TO JESSICA', 'ZELLE FROM JESSICA')).has('out')).toBe(false)
@@ -1162,12 +1193,22 @@ describe('detectTransfers — peer payments', () => {
     ])('pairs %j with %j', (out, into) => {
       expect(detectTransfers(across(out, into))).toEqual(new Set(['out', 'in']))
     })
-    it.each(['AUTOPAY AUTO-PMT', 'ELECTRONIC PMT-WEB', 'PAYMENT RECEIVED - ONLINE', 'AUTO PAYMENT', 'PAYMENT FROM SHARE 0001', 'Online payment from CHK 1234', 'ONLINE TRANSFER FROM CHECKING XXXXXX1234'])(
+    it.each(['AUTOPAY AUTO-PMT', 'ELECTRONIC PMT-WEB', 'PAYMENT RECEIVED - ONLINE', 'AUTO PAYMENT', 'PAYMENT FROM SHARE 0001', 'Online payment from CHK 1234', 'TRANSFER FROM SHARE 01'])(
       "pairs an ACH-worded card payment with the card's %j",
       (into) => {
         expect(detectTransfers(across('AMERICAN EXPRESS ACH PMT A1234', into))).toEqual(new Set(['out', 'in']))
       },
     )
+    it.each(['PAYMENT THANK YOU REVERSAL', 'NSF PAYMENT RETURN', 'CITI AUTOPAY PAYMENT RETURNED', 'AMEX PAYMENT RETURNED', 'PAYMENT DISHONORED'])(
+      "pairs a bank's return of a card payment with the card's %j",
+      (out) => {
+        expect(detectTransfers(across(out, 'CHASE CREDIT CRD AUTOPAY PPD ID: 4760039224 RETURN'))).toEqual(new Set(['out', 'in']))
+      },
+    )
+    it("does not pair a card payment with the user's own transfer from savings, or a bounced payment's fee", () => {
+      expect(detectTransfers(across('AMERICAN EXPRESS ACH PMT A1234', 'TRANSFER FROM SAVINGS')).has('out')).toBe(false)
+      expect(detectTransfers(across('RETURNED PAYMENT FEE', 'TARGET CARD PMT RETURN')).has('out')).toBe(false)
+    })
     it('pairs a credit union named like a processor', () => {
       expect(detectTransfers(across('HEARTLAND CU CREDIT CARD PMT', 'PAYMENT THANK YOU'))).toEqual(new Set(['out', 'in']))
       expect(detectTransfers(across('SQUARE ONE CU CREDIT CARD PMT', 'PAYMENT THANK YOU'))).toEqual(new Set(['out', 'in']))

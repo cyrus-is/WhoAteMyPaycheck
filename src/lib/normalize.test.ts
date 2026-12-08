@@ -190,6 +190,9 @@ describe('normalizeVendorName — peer payments', () => {
     expect(normalizeVendorName('VENMO *JANE SITTER Visa Direct')).toBe(normalizeVendorName('VENMO TO JANE SITTER'))
     expect(normalizeVendorName('ZELLE PAYMENT RETURNED: JANE DOE')).toBe(normalizeVendorName('ZELLE TO JANE DOE'))
   })
+  it('labels a card-rail return under its payee', () => {
+    expect(normalizeVendorName('Cash App*JANE DOE RETURNED TO SENDER Oakland CA')).toBe(normalizeVendorName('CASH APP*JANE DOE'))
+  })
   it("does not take an ACH line's holder name for the payee", () => {
     expect(normalizeVendorName('VENMO PAYMENT 230105 1023456789 ALEX DOE')).toBe(normalizeVendorName('VENMO PAYMENT'))
   })

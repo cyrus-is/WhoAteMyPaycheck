@@ -798,6 +798,9 @@ describe('classifyByMerchant — bills, card payments and peer payments', () => 
       for (const d of ['ACH DEBIT A2A TRANSFER 0012', 'ACH DEBIT NORTHWIND BANK TFR TO SAVINGS', 'ACH DEBIT TO CD', 'ACH DEBIT EMPOWER RETIREMENT', 'ACH PMT BROKERAGE', 'ROBINHOOD DES:FUNDS ID:XXXXX1234']) {
         expect(cat(d), d).toBe('Transfer')
       }
+      for (const d of ['ACH DEBIT ALLY BANK TRANSFER RETURNED', 'ACH DEBIT TFR REVERSAL', 'ACH DEBIT TO CD RETURNED', 'ACH PMT BROKERAGE RETURNED']) {
+        expect(cat(d, 'credit'), d).toBe('Transfer')
+      }
       for (const d of ['ACH PAYMENT WESTERN UNION MONEY TRANSFER', 'ACH DEBIT REMITLY TRANSFER', 'ACH DEBIT NORTHWIND TRANSFER AND STORAGE', 'ACH DEBIT GODADDY DOMAIN TRANSFER', 'ACH DEBIT CONTOSO AIRPORT TRANSFER', 'ACH DEBIT TO CD BABY', 'ROBINHOOD PIZZA', 'ROBINHOOD GOLD MEMBERSHIP', 'EMPOWER FIELD AT MILE HIGH']) {
         expect(cat(d), d).not.toBe('Transfer')
       }
