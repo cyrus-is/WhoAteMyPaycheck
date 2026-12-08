@@ -102,7 +102,7 @@ const p2pService = (description: string): number => P2P_SERVICES.findIndex((p) =
 /** Words in a peer payment's description that aren't the counterparty's name. */
 const NOT_A_NAME = new Set([
   'ZELLE', 'VENMO', 'CASH', 'APP', 'SQUARE', 'PAYMENT', 'PAYMENTS', 'PMT', 'PYMT', 'TO', 'FROM', 'SENT',
-  'RECEIVED', 'RECD', 'TRANSFER', 'XFER', 'WEB', 'ONLINE', 'MOBILE', 'INST', 'INSTANT', 'CONF', 'REF',
+  'RECEIVED', 'RECEIVE', 'RECEIVING', 'RECD', 'TRANSFER', 'XFER', 'WEB', 'ONLINE', 'MOBILE', 'INST', 'INSTANT', 'CONF', 'REF',
   'DEBIT', 'CREDIT', 'ACH', 'THE', 'AND', 'FOR', 'CASHOUT', 'ADDFUNDS', 'CASHAPP', 'SQUARECASH', 'INC', 'LLC',
   'ID', 'OF', 'ON', 'AT', 'BY', 'IN', 'CO', 'NO', 'RE', 'PD', 'CR', 'DR',
   // Titles and suffixes, and "ST" (street, saint) and "US": not what tells two people apart.
@@ -492,7 +492,12 @@ export function isPeerReturned(description: string, type?: 'debit' | 'credit'): 
   // A line that names nobody: a bare RETURN after an ACH entry code ("... CO ID:3264681992 WEB
   // RETURN"), or a failure word ("VENMO PAYMENT ... FAILED").
   if (side === undefined && /^return$/i.test(last) && /^(?:web|ppd|ccd|tel|nsf|ach|credit)$/i.test(previous)) return true
-  if (side === undefined && (FAILED_WORD.test(last) || FAILED_ABBREVIATION.test(last)) && !namesSomeone(counterparty(text))) return true
+  if (side === undefined && !namesSomeone(counterparty(text))) {
+    // A line that names nobody has no payee for a memo to follow: a return phrase at the end
+    // ("... WEB RETURNED ITEM", "RETURN OF FUNDS"), or a failure word ("... STOP PAYMENT").
+    const tail = lastWords(text, 3)
+    if (tail.some((w) => RETURN_WORD.test(w) || FAILED_ABBREVIATION.test(w)) || FAILED_WORD.test(tail.join(' '))) return true
+  }
   if (memo === null) return false
   return MEMO_END_RETURN.test(lastWord(description.replace(/"[^"]*"?|\s'[^']*'?/g, ' ')))
 }
@@ -501,15 +506,16 @@ export function isPeerReturned(description: string, type?: 'debit' | 'credit'): 
 function lastWord(text: string): string {
   return lastWords(text)[1]
 }
-/** The last two words of a line, references and dates aside. */
-function lastWords(text: string): [string, string] {
+/** The last words of a line, references and dates aside: two by default, the last one last. */
+function lastWords(text: string, count = 2): string[] {
   const tokens = text
     .trim()
     .split(/\s+/)
     .map((t) => t.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}#:.-]+$/gu, ''))
     .filter(Boolean)
   while (tokens.length > 0 && isReference(tokens[tokens.length - 1], tokens[tokens.length - 2])) tokens.pop()
-  return [tokens[tokens.length - 2] ?? '', tokens[tokens.length - 1] ?? '']
+  const tail = tokens.slice(-count)
+  return [...Array<string>(count - tail.length).fill(''), ...tail]
 }
 /**
  * The side a peer line names its counterparty on: the TO or FROM a name follows, as counterparty()
@@ -636,9 +642,6 @@ function pairStrength(debit: Transaction, credit: Transaction): number {
 export function detectTransfers(transactions: Transaction[]): Set<string> {
   const transferIds = new Set<string>()
   const netted = nettedPeerPairs(transactions)
-  // A card statement: a file with a card's payment line. Its reversal of a payment that bounced is
-  // a transfer on its own; in a bank account, "PAYMENT REVERSAL" may take back income.
-  const cardFiles = new Set(transactions.filter(isCardLine).map((tx) => tx.sourceFile))
 
   for (const tx of transactions) {
     if (netted.has(tx.id)) {
@@ -651,9 +654,7 @@ export function detectTransfers(transactions: Transaction[]): Set<string> {
     // payment sent coming back isn't one, a payment received taken back is.
     const flagged = isPeerPayment(tx.description)
       ? (tx.type === 'credit') !== isPeerReturned(tx.description, tx.type) || isAppTopUp(tx.description)
-      : isCardLine(tx) ||
-        (tx.type === 'debit' && cardFiles.has(tx.sourceFile) && CARD_SIDE_REVERSAL.test(tx.description)) ||
-        TRANSFER_PATTERNS.some((p) => p.test(tx.description))
+      : isCardLine(tx) || TRANSFER_PATTERNS.some((p) => p.test(tx.description))
     if (flagged) {
       transferIds.add(tx.id)
     }

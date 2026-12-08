@@ -1106,22 +1106,20 @@ describe('detectTransfers — peer payments', () => {
         expect(detectTransfers([makeTx({ id: 'x', type: 'credit', amount: 5, description: d })]).has('x'), d).toBe(false)
       }
     })
+    it('nets a receipt with the payment sending it back', () => {
+      expect(detectTransfers([row('in', 'credit', 1, 'P2P ZELLE RECEIVE JANE DOE'), row('back', 'debit', 4, 'P2P ZELLE STOP PAYMENT JANE DOE')])).toEqual(new Set(['in', 'back']))
+    })
     it.each(['CANCEL', 'RVSL', 'ADJUSTMENT', 'STOP PAYMENT', 'UNCLAIMED'])('nets a payment with its reversal worded %j', (word) => {
       const d = 'Zelle payment to JANE DOE JPM99B1C2D3E4'
       expect(detectTransfers([row('o', 'debit', 1, d), row('r', 'credit', 5, `${d} ${word}`)])).toEqual(new Set(['o', 'r']))
     })
     it('reads a failed nameless payment, and a punctuated RETURN', () => {
-      for (const d of ['FAILED VENMO CASHOUT', 'VENMO CASHOUT RVSL', 'VENMO DES:PAYMENT ID:1023456789 INDN:ALEX DOE CO ID:3264681992 WEB - RETURN', 'VENMO DES:PAYMENT ID:1023456789 INDN:ALEX DOE CO ID:3264681992 WEB (RETURN)']) {
+      for (const d of ['VENMO DES:PAYMENT ID:1023456789 INDN:ALEX DOE CO ID:3264681992 WEB RETURNED ITEM', 'VENMO PAYMENT 1023456789 WEB ID: 3264681992 RETURN OF FUNDS', 'VENMO CASHOUT STOP PAYMENT', 'FAILED VENMO CASHOUT', 'VENMO CASHOUT RVSL', 'VENMO DES:PAYMENT ID:1023456789 INDN:ALEX DOE CO ID:3264681992 WEB - RETURN', 'VENMO DES:PAYMENT ID:1023456789 INDN:ALEX DOE CO ID:3264681992 WEB (RETURN)']) {
         expect(detectTransfers([makeTx({ id: 'x', type: 'credit', amount: 5, description: d })]).has('x'), d).toBe(false)
       }
     })
-    it("hides a card's reversal of a payment, and nets a bill only after it was paid", () => {
-      const card = [
-        makeTx({ id: 'p', type: 'credit', amount: 5, description: 'PAYMENT THANK YOU', sourceFile: 'card.csv' }),
-        makeTx({ id: 'x', type: 'debit', amount: 5, description: 'PAYMENT REVERSAL', sourceFile: 'card.csv' }),
-      ]
-      expect(detectTransfers(card).has('x')).toBe(true)
-      // In a bank account it may take back income.
+    it('leaves a lone reversal to Claude, and nets a bill only after it was paid', () => {
+      // A lone reversal may take back income or a refund: it goes to Claude, as on main.
       expect(detectTransfers([makeTx({ id: 'x', type: 'debit', amount: 5, description: 'PAYMENT REVERSAL', sourceFile: 'chk.csv' })]).has('x')).toBe(false)
       expect(detectTransfers([row('in', 'credit', 1, 'NORTHWIND LLC ACH PAYMENT'), row('bill', 'debit', 10, 'NORTHWIND LLC ACH PAYMENT')]).has('bill')).toBe(false)
     })
