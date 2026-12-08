@@ -774,7 +774,7 @@ const INCOME: MerchantRule[] = [
   // Negative guard: an ACH credit that also mentions a transfer/peer-payment/savings
   // keyword is a Transfer, not payroll (e.g. "ACH CREDIT VENMO CASHOUT",
   // "ACH CREDIT BROKERAGE TRANSFER") — this catch-all must not outrank those.
-  { name: 'ACH Credit (payroll)', pattern: /ACH\s*CREDIT\b(?!.*\b(?:TRANSFER|XFER|VENMO|ZELLE|PAYPAL|SAVINGS?|BROKERAGE)\b)/i, category: 'Income', subcategory: 'Payroll', generic: true, requiresCredit: true },
+  { name: 'ACH Credit (payroll)', pattern: /ACH\s*CREDIT\b(?!.*\b(?:TRANSFER|XFER|VENMO|ZELLE|CASH\s*APP|SQUARE\s*CASH|CASHOUT|PAYPAL|SAVINGS?|BROKERAGE)\b)/i, category: 'Income', subcategory: 'Payroll', generic: true, requiresCredit: true },
 ]
 
 const CHILDCARE: MerchantRule[] = [

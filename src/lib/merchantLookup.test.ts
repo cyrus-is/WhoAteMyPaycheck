@@ -645,4 +645,18 @@ describe('classifyByMerchant — bills, card payments and peer payments', () => 
       expect(classifyByMerchant(description, 'debit')?.subcategory).toBe('Peer Payment')
     },
   )
+
+  it('reads RETURN and returns after an apostrophe, and not a return fee', () => {
+    expect(classifyByMerchant('ZELLE PAYMENT RETURN JANE DOE', 'credit')?.subcategory).toBe('Peer Payment')
+    expect(classifyByMerchant("ZELLE PAYMENT TO PAT O'BRIEN RETURNED", 'credit')?.subcategory).toBe('Peer Payment')
+    expect(classifyByMerchant('ZELLE RETURNED PAYMENT FEE', 'debit')?.category).not.toBe('Transfer')
+  })
+
+  it.each(['GIFT CARD PMT', 'DISCOVER BANK SAVINGS PAYMENT', 'AMEX SEND ACCOUNT PAYMENT'])('does not file %j as a card payment', (description) => {
+    expect(classifyByMerchant(description, 'debit')?.subcategory).not.toBe('Card Payment')
+  })
+
+  it('does not file a Cash App cash-out as payroll', () => {
+    expect(classifyByMerchant('ACH CREDIT CASH APP CASHOUT', 'credit')?.category).toBe('Transfer')
+  })
 })

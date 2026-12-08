@@ -938,4 +938,13 @@ describe('detectTransfers — peer payments', () => {
     expect(flagged.has('ret')).toBe(false)
     expect(flagged.has('back')).toBe(true)
   })
+
+  it('reads RETURN as a return, an apostrophe in a name as part of it, and a return fee as spending', () => {
+    const txns = [
+      makeTx({ id: 'return', type: 'credit', amount: 100, description: 'ZELLE PAYMENT RETURN JANE DOE' }),
+      makeTx({ id: 'obrien', type: 'credit', amount: 60, description: "ZELLE PAYMENT TO PAT O'BRIEN RETURNED" }),
+      makeTx({ id: 'fee', type: 'debit', amount: 15, description: 'ZELLE RETURNED PAYMENT FEE' }),
+    ]
+    expect(detectTransfers(txns).size).toBe(0)
+  })
 })

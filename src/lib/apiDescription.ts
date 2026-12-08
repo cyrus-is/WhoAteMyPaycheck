@@ -1,11 +1,12 @@
 /** Field labels banks put in ACH lines (BofA's "INDN:", Chase's "IND NAME:", "TRN:", "TRACE#:"). */
-const FIELD_LABEL = String.raw`(?:INDN|IND\s*NAME|IND\s*ID|ORIG\s*CO\s*NAME|ORIG\s*ID|CO\s*ID|ID|DES|DESC\s*DATE|CO\s*ENTRY\s*DESCR|SEC|TRACE\s*#?|EED|TRN)\s*:`
+const FIELD_LABEL = String.raw`(?:INDN|IND\s*NAME|IND\s*ID|ORIG\s*CO\s*NAME|NAME|ORIG\s*ID|CO\s*ID|ID|DES|DESC\s*DATE|CO\s*ENTRY\s*DESCR|SEC|TRACE\s*#?|EED|TRN)\s*:`
 /**
  * The account holder's name or ID in a bank-added field, as in BofA's ACH lines ("... INDN:ALEX
  * DOE CO ID:9000313004 PPD") and Chase's ("... IND ID:ALEX DOE IND NAME:ALEX DOE TRN: ..."): it
- * runs to the next field, or to an ACH entry code that ends the line ("POP" can be a name).
+ * runs to the next field, or to an ACH entry code that ends the line ("POP" can be a name). A
+ * bare "NAME:" too; a company's ("ORIG CO NAME:NORTHWIND CORP") stays.
  */
-const HOLDER_NAME = new RegExp(String.raw`\b(?:INDN|IND\s*NAME|IND\s*ID)\s*:.*?(?=\s+${FIELD_LABEL}|\s+(?:PPD|CCD|WEB|TEL|ARC|BOC|POP)\s*$|$)`, 'gi')
+const HOLDER_NAME = new RegExp(String.raw`\b(?:(CO\s*)?NAME|INDN|IND\s*NAME|IND\s*ID)\s*:.*?(?=\s+${FIELD_LABEL}|\s+(?:PPD|CCD|WEB|TEL|ARC|BOC|POP)\s*$|$)`, 'gi')
 /** Fields that identify the holder or the entry, one token each ("IND ID:ALEXDOE", "CO ID:PAYPALSI77", "TRACE#:0210000200"). */
 const ID_FIELD = /\b(?:(?:CO|ORIG)\s*ID|TRACE\s*#?|EED|TRN)\s*:\s*\S*/gi
 /** BofA's bare "ID:" field, one token: an account number, or the payee ("ID:UBER"). */
@@ -15,8 +16,8 @@ const BARE_ID = /\bID\s*:\s*(\S*)/gi
  * "*123456"). A lone "*" before a short number is a card processor's ("SQ *99 RANCH MARKET").
  */
 const MASKED_NUMBER = /(^|[^A-Za-z0-9])(?:[X*.]{2,}[\s-]?\d{2,}|X[\s-]?\d{2,}|\*\d{4,}(?![A-Za-z0-9]))/gi
-/** An account number after an account word ("ACCT 0012345678", "TO CHK 1234567890", "ENDING IN 1234"); the word stays. */
-const ACCOUNT_NUMBER = /\b(ACCT|ACCOUNT|A\/C|CHK|CHECKING|SAV|SAVINGS|ENDING(?:\s+IN)?)(\s*(?:#|NO\.?|NBR|NUM(?:BER)?)?\s*:?\s*)\d[\d-]{2,}\d\b/gi
+/** An account number after an account word ("ACCT 0012345678", "ACCOUNT 123 456 7890", "ENDING IN 1234"); the word stays. */
+const ACCOUNT_NUMBER = /\b(ACCT|ACCOUNT|A\/C|CHK|CHECKING|SAV|SAVINGS|ENDING(?:\s+IN)?)(\s*(?:#|NO\.?|NBR|NUM(?:BER)?)?\s*:?\s*)\d[\d\s-]{2,}\d\b/gi
 /**
  * Any run of seven or more digits, hyphens allowed ("ID NBR: 99887766", "1234-5678-9012"): an
  * account, reference or phone number, which says nothing about the merchant. Shorter runs stay
@@ -31,7 +32,7 @@ const LONG_NUMBER = /\b\d[\d-]{5,}\d\b/g
  */
 export function apiDescription(description: string): string {
   return description
-    .replace(HOLDER_NAME, '')
+    .replace(HOLDER_NAME, (field, company: string | undefined) => (company ? field : ''))
     .replace(ID_FIELD, '')
     .replace(BARE_ID, (field, value: string) => (/\d/.test(value) ? '' : field))
     .replace(MASKED_NUMBER, '$1')

@@ -67,4 +67,10 @@ describe('apiDescription', () => {
     expect(apiDescription('SQ *99 RANCH MARKET')).toBe('SQ *99 RANCH MARKET')
     expect(apiDescription('NORTHWIND ACCT *123456')).toBe('NORTHWIND ACCT')
   })
+
+  it('strips a bare NAME field and spaced account digits, keeping a company name', () => {
+    expect(apiDescription('WEB PMT ACCT XXXXXX1234 NAME:ALEX DOE')).toBe('WEB PMT ACCT')
+    expect(apiDescription('NORTHWIND ACCOUNT 123 456 7890')).toBe('NORTHWIND ACCOUNT')
+    expect(apiDescription('ORIG CO NAME:NORTHWIND CORP SEC:PPD IND NAME:ALEX DOE')).toBe('ORIG CO NAME:NORTHWIND CORP SEC:PPD')
+  })
 })

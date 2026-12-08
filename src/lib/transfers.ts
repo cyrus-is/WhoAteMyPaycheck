@@ -88,7 +88,7 @@ const toOwnAccount = (description: string): boolean => {
  * a refund, or ACH income.
  */
 const PLAIN_DEPOSIT =
-  /^(?!.*\b(?:mobile|remote|check|cash|atm|bonus|rewards?|interest|dividend|refund|rebate|reimb\w*|claim|tax|irs|treas|ach|ppd|ccd|reversal|reversed|returned?|chargeback|nsf)\b)\W*(?:(?:online|ext(?:ernal)?|internal|branch)\s+)?(?:e-?)?(?:deposit|dep)\b/i
+  /^(?!.*\b(?:mobile|remote|check|cash|atm|bonus|rewards?|interest|dividend|refund|rebate|reimb\w*|claim|tax|irs|treas|ach|ppd|ccd|reversal|reversed|return(?:ed)?|chargeback|nsf)\b)\W*(?:(?:online|ext(?:ernal)?|internal|branch)\s+)?(?:e-?)?(?:deposit|dep)\b/i
 /** A plain outgoing withdrawal: not a purchase, a bill, a premium or a loan payment. */
 const PLAIN_WITHDRAWAL =
   /^(?!.*\b(?:atm|cash|check|pos|purchase|card|ins|insurance|premium|loan|mortgage|mtg|tax|irs|bill|payment|pymt|pmt)\b).*\b(?:withdrawal|withdrwl|wd)\b/i
@@ -123,7 +123,12 @@ const nameWords = (description: string): string[] =>
  * DOE", whose app and payment words aren't names; "anchored" is false then). Up to a bank field ("DES:", "ID:", "INDN:",
  * which can carry the account holder's own name), a memo ("for ...", a quote) or a reference.
  */
-const counterparty = (description: string): { words: string[]; anchored: boolean } => {
+interface Counterparty {
+  words: string[]
+  /** Read after TO/FROM, "*" or ";", not from the whole line. */
+  anchored: boolean
+}
+const counterparty = (description: string): Counterparty => {
   const anchor = /\b(?:to|from)\s+(.*)$/i.exec(description)?.[1] ?? /[*;]\s*(.*)$/.exec(description)?.[1]
   const after = anchor ?? description
   return { words: nameWords(after.split(/\b(?:des|id|indn|co\s*id|conf|ref|memo|for)\b|["#:]/i)[0]), anchored: anchor !== undefined }
@@ -163,10 +168,10 @@ export function peerVendor(description: string): string | undefined {
 }
 
 /**
- * The start of a peer-app line, before its payee and memo (TO, FROM, FOR, a quote): what the
- * app says happened. A memo can say anything ("ZELLE TO JANE DOE FOR PHONE TOP UP").
+ * The start of a peer-app line, before its payee and memo (TO, FROM, FOR, a quote; an apostrophe
+ * only after a space, not in "O'BRIEN"): what the app says happened. A memo can say anything ("ZELLE TO JANE DOE FOR PHONE TOP UP").
  */
-const PEER_HEAD = String.raw`^(?:(?!\b(?:to|from|for)\b|["']).)*`
+const PEER_HEAD = String.raw`^(?:(?!\b(?:to|from|for)\b|"|\s').)*`
 /** Money moved from a bank account into the user's own peer-app balance ("VENMO ADDFUNDS"). */
 export const WALLET_TOP_UP = new RegExp(String.raw`${PEER_HEAD}(?:\badd\s*(?:funds|cash|money)\b|\baddfunds\b|\btop\s*-?\s*up\b)`, 'i')
 
@@ -174,14 +179,14 @@ export const WALLET_TOP_UP = new RegExp(String.raw`${PEER_HEAD}(?:\badd\s*(?:fun
 export const isPeerPayment = (description: string): boolean =>
   P2P_WORD.test(description) && !PEER_CARD_PAYMENT.test(description)
 
-const NOT_A_CARD = String.raw`(?!.*\b(?:mortgage|mtg|loans?|lending|heloc|home\s+equity|escrow|lease|ins|insurance|p\s*&\s*c|auto\s+(?:loan|fin|finance)|purchase|pur|pos|dda|checkcard|check\s+card|debit\s+(?:card|crd|purchase)|dbt\s+(?:card|crd)|visa\s+debit|atm|fee)\b)`
+const NOT_A_CARD = String.raw`(?!.*\b(?:mortgage|mtg|loans?|lending|heloc|home\s+equity|escrow|lease|ins|insurance|p\s*&\s*c|auto\s+(?:loan|fin|finance)|purchase|pur|pos|dda|checkcard|check\s+card|debit\s+(?:card|crd|purchase)|dbt\s+(?:card|crd)|visa\s+debit|atm|fee|gift|savings?|send)\b)`
 const CARD_TOKEN = String.raw`\bcrd\s*(?:des:\s*)?(?:auto\s*pay|epay|pmt|pymt)\b|\bto\s+crd\b|\bto\s+credit\s*card\b|\bcrcardpmt\b|\bcc\s*(?:pmt|pymt|payment)\b|\bccpa?ymt\b|\bcardmember\s*serv|\bcard\s*(?:srvc|svcs?|services?)\b|\bapplecard\b|\bbarclaycard\b|\bcredit\s*card\s*(?:auto\s*pay|pmt|pymt|payment|epay)\b|\bcreditcard\b|\bcard\s*(?:pmt|pymt|autopay|auto\s*pay)\b`
 /**
  * A peer-app line that pays a card: a card-payment token ("VENMO CREDIT CARD PMT") before any
  * memo, which starts at FOR or a quote ("ZELLE TO JANE DOE FOR CARD PMT" pays Jane). Not a
  * payee named like an issuer ("Zelle payment to Citi Garcia").
  */
-export const PEER_CARD_PAYMENT = new RegExp(String.raw`^(?:(?!\bfor\b|["']).)*(?:${CARD_TOKEN})`, 'i')
+export const PEER_CARD_PAYMENT = new RegExp(String.raw`^(?:(?!\bfor\b|"|\s').)*(?:${CARD_TOKEN})`, 'i')
 /** Issuers that don't make car or home loans: their name with payment wording is a card payment. */
 const CARD_ISSUER = String.raw`\b(?:amex|american\s+express|discover|citi(?!\s*bike)|barclays|synchrony)\b`
 /**
@@ -257,16 +262,20 @@ const toCents = (amount: number): number => Math.round(amount * 100)
 const CARD_SIDE_TRANSFER = /\btransfer\s+from\s+(?:acct|account)\s+ending\s+(?:in\s+)?\d{2,}\b/i
 
 /** A payment that bounced or was undone: never the card side of a payment that went through. */
-export const REVERSED = /\b(?:reversal|reversed|returned?|refund(?:ed)?|chargeback|nsf)\b/i
+export const REVERSED = /\b(?:reversal|reversed|return(?:ed)?|refund(?:ed)?|chargeback|nsf)\b/i
 /** A bank's word for a payment that came back; not "refund", which a memo uses too. */
-const RETURN_WORD = /\b(?:reversal|reversed|returned?|chargeback|nsf)\b/i
+const RETURN_WORD = /\b(?:reversal|reversed|return(?:ed)?|chargeback|nsf)\b/i
 /**
  * A peer payment returned or reversed: return wording before the payee ("ZELLE PAYMENT RETURNED
  * JANE DOE"), or a bank's return word after it ("ZELLE PAYMENT TO JANE DOE RETURNED"). Never in
  * a memo, after FOR or a quote ("... FOR RETURNED ITEM", "\"refund for dinner\""), and not a
- * "REFUND" after the payee ("ZELLE FROM JOHN DOE REFUND" is someone paying the user back).
+ * "REFUND" after the payee ("ZELLE FROM JOHN DOE REFUND" is someone paying the user back). Not a
+ * fee for a return ("ZELLE RETURNED PAYMENT FEE"), which is spending.
  */
-export const PEER_RETURNED = new RegExp(String.raw`${PEER_HEAD}(?:${REVERSED.source})|^(?:(?!\bfor\b|["']).)*(?:${RETURN_WORD.source})`, 'i')
+export const PEER_RETURNED = new RegExp(
+  String.raw`^(?!.*\b(?:fees?|charge)\b)(?:${PEER_HEAD}(?:${REVERSED.source})|^(?:(?!\bfor\b|"|\s').)*(?:${RETURN_WORD.source}))`,
+  'i',
+)
 
 const isCardPaymentReceived = (tx: Transaction): boolean =>
   tx.type === 'credit' && !REVERSED.test(tx.description) && CARD_PAYMENT_RECEIVED.some((p) => p.test(tx.description))
