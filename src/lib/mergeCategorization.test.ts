@@ -70,7 +70,7 @@ describe('mergeCategorization', () => {
       modeChangedRun: false,
       heldAtStart: new Set(),
     })
-    expect(rows(merged).a.subcategory).toBe('')
+    expect(rows(merged).a).toMatchObject({ category: 'Income', subcategory: '' })
   })
 
   it("keeps an offline layer's Transfer over a run's answer", () => {

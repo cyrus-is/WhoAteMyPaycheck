@@ -62,11 +62,13 @@ const ACCOUNT_REF =
  * 4321 ON 01/10"), not after a name ("TO A LEE ...1234").
  */
 const ACCOUNT_NUMBER = /^(?:[x*.]{2,}\s*)?\d{2,}/i
-/** What follows TO or FROM, if the line has either. */
-const targetOf = (description: string): string | undefined => /\b(?:to|from)\s+(.*)$/i.exec(description)?.[1]
+/** What follows the last TO or FROM, if the line has either ("TFR FROM CHK TO A LEE": "A LEE"). */
+const targetOf = (description: string): string | undefined => /.*\b(?:to|from)\s+(.*)$/i.exec(description)?.[1]
+/** A loan, or someone else's account, even where an account word appears ("NORTHWIND BANK LOAN"). */
+const NOT_OWN_ACCOUNT = /\b(?:loans?|mortgage|mtg|lending|heloc|lease)\b|\b(?:acct|account)\s+of\b/i
 /** The text after TO/FROM names one of the user's accounts, or has no words at all. */
 const namesOwnAccount = (target: string): boolean =>
-  !/[a-z]{2,}/i.test(target) || ACCOUNT_REF.test(target) || ACCOUNT_NUMBER.test(target)
+  !NOT_OWN_ACCOUNT.test(target) && (!/[a-z]{2,}/i.test(target) || ACCOUNT_REF.test(target) || ACCOUNT_NUMBER.test(target))
 /**
  * Transfer wording that moves the user's own money: not one to or from a person ("WEB TFR TO A
  * LEE", "TFR FROM PARTNER"), which has a name after TO/FROM and nothing naming an account. That
@@ -89,7 +91,7 @@ const toOwnAccount = (description: string): boolean => {
  * a refund, or ACH income.
  */
 const PLAIN_DEPOSIT =
-  /^(?!.*\b(?:mobile|remote|check|cash|atm|bonus|rewards?|interest|dividend|refund|rebate|reimb\w*|claim|tax|irs|treas|ach|ppd|ccd)\b)\W*(?:(?:online|ext(?:ernal)?|internal|branch)\s+)?(?:e-?)?(?:deposit|dep)\b/i
+  /^(?!.*\b(?:mobile|remote|check|cash|atm|bonus|rewards?|interest|dividend|refund|rebate|reimb\w*|claim|tax|irs|treas|ach|ppd|ccd|reversal|reversed|returned?|chargeback|nsf)\b)\W*(?:(?:online|ext(?:ernal)?|internal|branch)\s+)?(?:e-?)?(?:deposit|dep)\b/i
 /** A plain outgoing withdrawal: not a purchase, a bill, a premium or a loan payment. */
 const PLAIN_WITHDRAWAL =
   /^(?!.*\b(?:atm|cash|check|pos|purchase|card|ins|insurance|premium|loan|mortgage|mtg|tax|irs|bill|payment|pymt|pmt)\b).*\b(?:withdrawal|withdrwl|wd)\b/i
@@ -159,7 +161,7 @@ const CARD_PAYMENT_SENT = new RegExp(
  */
 const CARD_SIDE_HEAD = new RegExp(
   `^(?!.*\\b(?:from|refund|reversal|returned)\\b)\\W*(?:(?:${BANK_ISSUER}|${CARD_ISSUER}|ba|bank|card)\\s+)*` +
-    `(?:(?:mobile|online|web|internet|electronic|automatic|autopay|auto\\s*pay)\\s+(?:pymt|pmt|payment)|payment\\s+received|directpay(?:\\s+full\\s+balance)?)\\b`,
+    `(?:(?:mobile|online|web|internet|electronic|automatic|autopay|auto\\s*pay)\\s+(?:pymt|pmt|payment)(?:\\s+received)?|payment\\s+received|directpay(?:\\s+full\\s+balance)?)\\b`,
   'i',
 )
 /** Words a bank puts before a reference number. */

@@ -42,15 +42,21 @@ export function mergeCategorization(
       if (tx.category === 'Transfer') {
         // An offline layer's Transfer (not held by the detector) keeps its answer.
         if (!tx.beforeTransfer) return tx
-        if (answer) return { ...tx, beforeTransfer: answered(answer) }
+        if (answer) return { ...tx, beforeTransfer: isPlaceholder(answer) ? notAnswered : answered(answer) }
         return modeChangedRun ? { ...tx, beforeTransfer: notAnswered } : tx
       }
-      if (answer) return { ...tx, ...answered(answer) }
+      if (answer) return { ...tx, ...(isPlaceholder(answer) ? notAnswered : answered(answer)) }
       if (modeChangedRun && heldAtStart.has(tx.id)) return withOfflineAnswer({ ...tx, ...notAnswered })
       return tx
     }),
   }))
 }
+
+/**
+ * categorize's stand-in for a row Claude left out of its reply: "Other" with no subcategory. The
+ * row stays unanswered, at its default category (a credit stays Income), so it is retried.
+ */
+const isPlaceholder = (answer: CategorizationAnswer): boolean => answer.category === 'Other' && answer.subcategory === ''
 
 /** An answer as a row's classification, written as it came back. */
 function answered({ category, subcategory }: CategorizationAnswer): Pick<Transaction, 'category' | 'subcategory' | 'source'> {

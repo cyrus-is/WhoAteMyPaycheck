@@ -467,6 +467,35 @@ describe('detectTransfers — card payments', () => {
     expect(ids.has('dep')).toBe(true)
   })
 
+  it.each(['TFR FROM CHK TO A LEE', 'WEB TFR FROM CHECKING TO JANE ROE', 'TRNSFR TO NORTHWIND BANK LOAN', 'TFR TO ACCT OF JANE ROE'])(
+    'reads %j as paying someone else, not moving your own money',
+    (description) => {
+      const txns = [
+        makeTx({ id: 'out', type: 'debit', amount: 500, sourceFile: 'checking.csv', date: new Date('2024-04-02'), description }),
+        makeTx({ id: 'dep', type: 'credit', amount: 500, sourceFile: 'savings.csv', date: new Date('2024-04-03'), description: 'DEPOSIT' }),
+      ]
+      expect(detectTransfers(txns).has('dep')).toBe(false)
+    },
+  )
+
+  it('does not read a reversed or returned deposit as a plain deposit', () => {
+    for (const description of ['DEPOSIT REVERSAL', 'DEPOSIT RETURNED']) {
+      const txns = [
+        makeTx({ id: 'out', type: 'debit', amount: 500, sourceFile: 'checking.csv', date: new Date('2024-04-02'), description: 'TFR TO CHK' }),
+        makeTx({ id: 'dep', type: 'credit', amount: 500, sourceFile: 'savings.csv', date: new Date('2024-04-03'), description }),
+      ]
+      expect(detectTransfers(txns).has('dep')).toBe(false)
+    }
+  })
+
+  it('reads "ONLINE PAYMENT RECEIVED" as the card side of a payment', () => {
+    const txns = [
+      makeTx({ id: 'chk', type: 'debit', amount: 640, sourceFile: 'checking.csv', date: new Date('2024-01-02'), description: 'AMEX EPAYMENT' }),
+      makeTx({ id: 'card', type: 'credit', amount: 640, sourceFile: 'amex.csv', date: new Date('2024-01-02'), description: 'ONLINE PAYMENT RECEIVED' }),
+    ]
+    expect([...detectTransfers(txns)].sort()).toEqual(['card', 'chk'])
+  })
+
   it('does not pair two transfers that each name a person', () => {
     const txns = [
       makeTx({ id: 'rent', type: 'debit', amount: 1200, sourceFile: 'checking.csv', date: new Date('2024-04-02'), description: 'WEB TFR TO A LEE' }),
