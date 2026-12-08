@@ -747,4 +747,8 @@ describe('classifyByMerchant — bills, card payments and peer payments', () => 
       expect(classifyByMerchant(description, 'debit')?.subcategory).toBe('Card Payment')
     },
   )
+
+  it.each(['AMEX EPAYMENT RETURNED', 'CITI AUTOPAY PAYMENT REVERSAL'])('does not label the bounced payment %j a card payment', (description) => {
+    expect(classifyByMerchant(description, 'debit')?.subcategory).not.toBe('Card Payment')
+  })
 })

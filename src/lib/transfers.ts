@@ -115,7 +115,8 @@ const NOT_A_NAME = new Set([
 const nameWords = (description: string): string[] =>
   description
     .toUpperCase()
-    .split(/\s+/)
+    // "*", "/" and ";" separate words too: a reference stuck to a name ("JANE DOE*4155551234") is dropped, not the name.
+    .split(/[\s*/;]+/)
     .filter((w) => !/\d/.test(w))
     .map((w) => w.replace(/[^A-Z]/g, ''))
     .filter((w) => w.length >= 2 && !NOT_A_NAME.has(w))
@@ -132,10 +133,18 @@ interface Counterparty {
   anchored: boolean
 }
 const counterparty = (description: string): Counterparty => {
-  const anchor = /\b(?:to|from)\s+(.*)$/i.exec(description)?.[1] ?? /[*;]\s*(.*)$/.exec(description)?.[1]
-  const after = anchor ?? description
-  return { words: nameWords(after.split(/\b(?:des|id|indn|co\s*id|conf|ref|memo|for|acct|account|chk|checking|sav|savings|ending)\b|["#:]/i)[0]), anchored: anchor !== undefined }
+  // The first TO or FROM a name follows: a credit union may name the account first ("ZELLE SEND
+  // FROM CHK 1234 TO ALEX DOE").
+  const anchor = /\b(?:to|from)\s+/gi
+  for (let m = anchor.exec(description); m !== null; m = anchor.exec(description)) {
+    const words = nameBefore(description.slice(m.index + m[0].length))
+    if (words.length > 0) return { words, anchored: true }
+  }
+  const star = /[*;]\s*(.*)$/.exec(description)?.[1]
+  return { words: nameBefore(star ?? description), anchored: star !== undefined }
 }
+const nameBefore = (text: string): string[] =>
+  nameWords(text.split(/\b(?:des|id|indn|co\s*id|conf|ref|memo|for|acct|account|chk|checking|sav|savings|share|ending)\b|["#:]/i)[0])
 /**
  * A peer payment pairs only with one on the same service naming the same person, in full: a
  * transfer to yourself ("ZELLE TO ALEX DOE" / "ZELLE FROM ALEX DOE"). At least two name words,
@@ -220,10 +229,11 @@ export const CARD_PAYMENT_SENT = new RegExp(
  * than CARD_PAYMENT_SENT, which pairs only with a card-side line. A processor's "CARD SERVICES"
  * only with payment wording; an issuer's name with payment wording only next to it, bank and
  * channel words aside ("AMERICAN EXPRESS ACH PMT", "SYNCHRONY BANK PAYMENT", "ACH PMT AMEX"), not
- * across another business's name ("AMEX TRAVEL PAYMENT", "CITI TRENDS PAYMENT").
+ * across another business's name ("AMEX TRAVEL PAYMENT", "CITI TRENDS PAYMENT"). Not a payment
+ * that bounced ("AMEX EPAYMENT RETURNED"), which isn't spending.
  */
 export const CARD_PAYMENT_LABEL = new RegExp(
-  `^${NOT_A_CARD}(?:.*(?:${CARD_TOKEN_CORE}|${CARD_SERVICES}(?=.*${PAY})|${CARD_ISSUER}(?:\\s+(?:bank|ach|online|mobile|web|electronic|e|card|crd|us|usa|des:))*\\s*${PAY}|${PAY}(?:\\s+(?:to|ach|online|web))*\\s+${CARD_ISSUER}(?:\\s+(?:card|crd|bank))*(?![\\s-]*[a-z]))|(?=.*${PAY}).*(?:${BANK_ISSUER}.*${CARD_WORD}|${CARD_WORD}.*${BANK_ISSUER}))`,
+  `^${NOT_A_CARD}(?!.*\\b(?:reversal|reversed|returned?|chargeback|nsf)\\b)(?:.*(?:${CARD_TOKEN_CORE}|${CARD_SERVICES}(?=.*${PAY})|${CARD_ISSUER}(?:\\s+(?:bank|ach|online|mobile|web|electronic|e|card|crd|us|usa|des:))*\\s*${PAY}|${PAY}(?:\\s+(?:to|ach|online|web))*\\s+${CARD_ISSUER}(?:\\s+(?:card|crd|bank))*(?![\\s-]*[a-z]))|(?=.*${PAY}).*(?:${BANK_ISSUER}.*${CARD_WORD}|${CARD_WORD}.*${BANK_ISSUER}))`,
   'i',
 )
 /**

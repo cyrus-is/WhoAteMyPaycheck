@@ -26,6 +26,8 @@ const ACCOUNT_NUMBER = /\b(ACCT|ACCOUNT|A\/C|CHK|CHECKING|SAV|SAVINGS|ENDING(?:\
  * (store numbers, "7-ELEVEN 32145", a "DESC DATE:240102").
  */
 const LONG_NUMBER = /\b\d[\d-]{5,}\d\b/g
+/** A card or account number in groups of four ("4532 0000 1111 2222"). */
+const GROUPED_NUMBER = /\b\d{4}(?: \d{4}){2,3}\b/g
 
 /**
  * A description as sent to the API: the merchant's words, without the holder's name or
@@ -39,6 +41,7 @@ export function apiDescription(description: string): string {
     .replace(BARE_ID, (field, value: string) => (/\d/.test(value) ? '' : field))
     .replace(MASKED_NUMBER, '$1')
     .replace(ACCOUNT_NUMBER, '$1')
+    .replace(GROUPED_NUMBER, '')
     .replace(LONG_NUMBER, '')
     .replace(/\s+/g, ' ')
     .trim()

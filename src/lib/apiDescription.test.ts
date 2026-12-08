@@ -94,4 +94,8 @@ describe('apiDescription', () => {
     expect(apiDescription('00123456789')).toBe('NO DESCRIPTION')
     expect(apiDescription('IND NAME:ALEX DOE')).toBe('NO DESCRIPTION')
   })
+
+  it('strips a card number written in groups of four', () => {
+    expect(apiDescription('POS 4532 0000 1111 2222 STARBUCKS')).toBe('POS STARBUCKS')
+  })
 })

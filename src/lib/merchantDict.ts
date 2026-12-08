@@ -103,7 +103,8 @@ export function classifyByDictionary(
   if (!dictIndex) return null
   // Every entry is a brand, and a peer payment names a person ("ZELLE TO PARIS HILTON").
   if (isPeerPayment(rawDescription)) return null
-  // Nor a store card's payment ("TARGET CARD PMT"): merchantLookup files it as a card payment.
+  // Nor anything worded like a store card's payment ("TARGET CARD PMT"): merchantLookup labels the
+  // clearest as card payments, and the rest go to its other rules or to Claude, not to a brand.
   if (type !== 'credit' && CARD_PAYMENT_SENT.test(rawDescription)) return null
 
   const { tokens } = normalizeMerchant(rawDescription)

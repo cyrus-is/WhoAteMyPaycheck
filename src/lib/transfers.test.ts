@@ -1028,4 +1028,17 @@ describe('detectTransfers — peer payments', () => {
   it('reads a return word just before a memo as a return', () => {
     expect(detectTransfers([makeTx({ id: 'r', type: 'credit', amount: 100, description: 'ZELLE PAYMENT TO JANE DOE RETURNED FOR RENT' })]).size).toBe(0)
   })
+
+  it.each([
+    ['CASH APP*JANE DOE*4155551234', 'CASH APP FROM JANE DOE'],
+    ['ZELLE TO JANE DOE/REF123', 'ZELLE FROM JANE DOE'],
+    ['ZELLE SEND FROM CHK 1234 TO ALEX DOE', 'ZELLE FROM ALEX DOE'],
+    ['ZELLE TRANSFER FROM SHARE 01 TO ALEX DOE', 'ZELLE FROM ALEX DOE'],
+  ])('pairs %j with %j: the name stops at a reference, and an account named first is skipped', (out, into) => {
+    const txns = [
+      makeTx({ id: 'out', type: 'debit', amount: 250, description: out, sourceFile: 'checking.csv', date: new Date('2024-01-15') }),
+      makeTx({ id: 'in', type: 'credit', amount: 250, description: into, sourceFile: 'savings.csv', date: new Date('2024-01-16') }),
+    ]
+    expect(detectTransfers(txns)).toEqual(new Set(['out', 'in']))
+  })
 })
