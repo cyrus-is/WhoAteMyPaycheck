@@ -50,6 +50,24 @@ describe('useCategorization — transfer re-detection', () => {
     expect(byFile('brokerage.csv')?.category).toBe('Transfer')
     expect(byFile('savings.csv')?.category).not.toBe('Transfer')
   })
+  it('releases a row whose transfer partner is removed', async () => {
+    const { result } = renderHook(() => useCategorization(''))
+    const byFile = (f: string) => result.current.allTransactions.find((tx) => tx.sourceFile === f)
+
+    await act(async () => {
+      await result.current.handleFiles([
+        debitCreditFile('checking.csv', ['01/10/2024,MOBILE PMT,500.00,']),
+        debitCreditFile('savings.csv', ['01/11/2024,DEPOSIT,,500.00']),
+      ])
+    })
+    expect(byFile('checking.csv')?.category).toBe('Transfer')
+
+    const savings = result.current.files.find((f) => f.name === 'savings.csv')!
+    act(() => result.current.handleRemove(savings.id))
+
+    expect(byFile('savings.csv')).toBeUndefined()
+    expect(byFile('checking.csv')?.category).not.toBe('Transfer')
+  })
 })
 
 describe('useCategorization — offline-first classification', () => {

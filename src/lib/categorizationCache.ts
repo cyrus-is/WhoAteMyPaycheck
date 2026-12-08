@@ -1,6 +1,8 @@
 import { normalizeMerchant } from './merchant'
 
-const CACHE_KEY = 'whoatemypaycheck:cat-cache'
+// Bump the suffix whenever the categorization prompt changes meaning, so answers given
+// under the old prompt aren't served for the rest of the session.
+const CACHE_KEY = 'whoatemypaycheck:cat-cache:v2'
 
 interface CacheEntry {
   category: string

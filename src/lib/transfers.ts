@@ -31,12 +31,16 @@ const TRANSFER_PATTERNS = [
 ]
 
 /**
- * Phase 2 needs at least one side of a pair to read like money moving between accounts.
- * Without this, two unrelated rows that happen to share an amount (a grocery run and a
- * refund, say) would cancel each other out.
+ * Phase 2 pairs rows only when both sides read like money moving between accounts: the debit
+ * like a transfer or payment going out, the credit like a transfer, deposit or payment
+ * arriving. Requiring both matters. A card-side "PAYMENT THANK YOU" credit must not claim a
+ * same-amount purchase on another card, and a bill payment must not claim an unrelated
+ * reimbursement.
  */
-const PAIRING_HINT =
-  /\b(?:transfer|xfer|trnsfr|trf|payment|pymt|pmt|autopay|auto\s*pay|e-?pay|e-?payment|ach|share|savings?|sav|checking|chk)\b/i
+const OUTGOING_HINT =
+  /\b(?:transfer|xfer|trnsfr|trf|payment|pymt|pmt|autopay|auto\s*pay|e-?pay|e-?payment|crcardpmt|withdrawal|ach)\b/i
+const INCOMING_HINT =
+  /\b(?:transfer|xfer|trnsfr|trf|deposit|dep|payment|pymt|pmt|autopay|ach)\b/i
 
 /** Paychecks are never one side of an internal transfer, even when the amount matches. */
 const PAYROLL = /\bpayroll\b|\bdir(?:ect)?\s*dep\b|\bsalary\b/i
@@ -44,6 +48,9 @@ const PAYROLL = /\bpayroll\b|\bdir(?:ect)?\s*dep\b|\bsalary\b/i
 /** ACH between institutions can take three business days; a holiday weekend adds two more. */
 const PAIR_WINDOW_DAYS = 7
 const DAY_MS = 86_400_000
+
+/** Whole calendar days between two parser dates (local midnight), immune to a DST hour. */
+const daysApart = (a: Date, b: Date): number => Math.round(Math.abs(a.getTime() - b.getTime()) / DAY_MS)
 
 const toCents = (amount: number): number => Math.round(amount * 100)
 
@@ -54,10 +61,10 @@ const toCents = (amount: number): number => Math.round(amount * 100)
  *
  * Phase 2 pairs a debit in one file with a credit in another: the two sides of one transfer
  * or card payment. A pair needs the exact same amount to the cent, dates at most
- * PAIR_WINDOW_DAYS apart, and a hint on at least one side (PAIRING_HINT, or a Phase 1 match).
- * Pairing is one-to-one, closest dates first, so one card payment cannot cancel several
- * similar-sized rows. Phase 1 rows stay eligible as partners: that is what catches a
- * checking-side payment whose wording no pattern knows, by its card-side counterpart.
+ * PAIR_WINDOW_DAYS apart, and a hint on each side (OUTGOING_HINT, INCOMING_HINT). Pairing is
+ * one-to-one, closest dates first, so one card payment cannot cancel several similar-sized
+ * rows. Phase 1 rows stay eligible as partners: that is what catches a checking-side card
+ * payment ("... CRD AUTOPAY") that no Phase 1 pattern knows, by its card-side counterpart.
  *
  * Rows within one file are never paired: without account identity a same-file debit and
  * credit are as likely to be a charge and its refund as a transfer.
@@ -71,7 +78,7 @@ export function detectTransfers(transactions: Transaction[]): Set<string> {
     }
   }
 
-  for (const [debitId, creditId] of pairAcrossFiles(transactions, transferIds)) {
+  for (const [debitId, creditId] of pairAcrossFiles(transactions)) {
     transferIds.add(debitId)
     transferIds.add(creditId)
   }
@@ -85,16 +92,10 @@ interface PairCandidate {
   days: number
 }
 
-function pairAcrossFiles(
-  transactions: Transaction[],
-  phaseOneIds: Set<string>,
-): Array<[string, string]> {
-  const hinted = (tx: Transaction): boolean =>
-    phaseOneIds.has(tx.id) || PAIRING_HINT.test(tx.description)
-
+function pairAcrossFiles(transactions: Transaction[]): Array<[string, string]> {
   const creditsByCents = new Map<number, Transaction[]>()
   for (const tx of transactions) {
-    if (tx.type !== 'credit' || PAYROLL.test(tx.description)) continue
+    if (tx.type !== 'credit' || PAYROLL.test(tx.description) || !INCOMING_HINT.test(tx.description)) continue
     const key = toCents(tx.amount)
     const bucket = creditsByCents.get(key)
     if (bucket) bucket.push(tx)
@@ -103,14 +104,13 @@ function pairAcrossFiles(
 
   const candidates: PairCandidate[] = []
   for (const debit of transactions) {
-    if (debit.type !== 'debit') continue
+    if (debit.type !== 'debit' || !OUTGOING_HINT.test(debit.description)) continue
     const bucket = creditsByCents.get(toCents(debit.amount))
     if (!bucket) continue
     for (const credit of bucket) {
       if (credit.sourceFile === debit.sourceFile) continue
-      const days = Math.abs(debit.date.getTime() - credit.date.getTime()) / DAY_MS
+      const days = daysApart(debit.date, credit.date)
       if (days > PAIR_WINDOW_DAYS) continue
-      if (!hinted(debit) && !hinted(credit)) continue
       candidates.push({ debit, credit, days })
     }
   }
