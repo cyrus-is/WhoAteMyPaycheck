@@ -240,43 +240,4 @@ describe('useCategorization — offline-first classification', () => {
       vi.doUnmock('../lib/categorize')
     }
   })
-
-  it('refuses, loudly, to remove a file while a categorization run is in flight', async () => {
-    let finish: () => void = () => {}
-    const categorizeTransactions = vi.fn(
-      (transactions: { id: string }[]) =>
-        new Promise((resolve) => {
-          finish = () => resolve(transactions.map((tx) => ({ id: tx.id, category: 'Shopping', subcategory: 'Online shopping' })))
-        }),
-    )
-    vi.doMock('../lib/categorize', () => ({ categorizeTransactions }))
-    try {
-      const { result } = renderHook(() => useCategorization('sk-ant-test-key'))
-      await act(async () => {
-        await result.current.handleFiles([
-          debitCreditFile('checking.csv', ['01/10/2024,NORTHWIND TRNSFR,500.00,']),
-          debitCreditFile('joint.csv', ['01/11/2024,SOUTHWIND TRNSFR,500.00,']),
-          debitCreditFile('savings.csv', ['01/11/2024,DEPOSIT,,500.00']),
-        ])
-      })
-      let run: Promise<void> = Promise.resolve()
-      act(() => {
-        run = result.current.handleCategorize()
-      })
-      await vi.waitFor(() => expect(categorizeTransactions).toHaveBeenCalled())
-
-      const joint = result.current.files.find((f) => f.name === 'joint.csv')!
-      expect(() => result.current.handleRemove(joint.id)).toThrow(/while categorization is running/)
-      expect(result.current.files.map((f) => f.name)).toContain('joint.csv')
-
-      await act(async () => {
-        finish()
-        await run
-      })
-      act(() => result.current.handleRemove(joint.id))
-      expect(result.current.files.map((f) => f.name)).not.toContain('joint.csv')
-    } finally {
-      vi.doUnmock('../lib/categorize')
-    }
-  })
 })

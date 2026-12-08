@@ -42,17 +42,22 @@ const CARD_PAYMENT_RECEIVED = [
   /credit\s+card\s+payment/i,
   ...CARD_THANK_YOU,
 ]
-/**
- * Terser card-side wording ("MOBILE PYMT", "AUTOPAY PYMT", "PAYMENT RECEIVED"). A bank account
- * can show the same words on real income, so these count only when paired with a debit worded
- * like a card payment, never on their own in Phase 1.
- */
-const CARD_SIDE_PAYMENT =
-  /^(?!.*\b(?:from|refund|reversal)\b).*(?:\b(?:mobile|online|web|internet|electronic|automatic|autopay|auto\s*pay)\s+(?:pymt|pmt|payment)\b|\bpayment\s+received\b)/i
-
 // Phase 2 vocabulary. A pair needs specific evidence that two rows are one transfer: hiding two
 // real rows as a false pair is worse than leaving a true pair unmatched, which stays visible.
 const TRANSFER_WORD = /\b(?:transfer|xfer|trnsfr|trf|tfr)\b/i
+/** Words that name an account or an institution rather than a person. */
+const ACCOUNT_REF =
+  /\b(?:sav(?:ings?)?|chk|chking|checking|acct|account|brokerage|invest\w*|ira|roth|401k|hsa|mmkt|money\s+market|bank|cu|fcu|credit\s+union|ext|external|internal|own)\b|[x*.]{2,}\s*\d{2,}|#\s*\d{2,}|\b\d{4,}\b/i
+/**
+ * Transfer wording that moves the user's own money: not one to or from a person ("WEB TFR TO A
+ * LEE", "TFR FROM PARTNER"), which has a name after TO/FROM and nothing naming an account. That
+ * pays or repays someone, so it never pairs as a transfer between the user's accounts.
+ */
+const ownTransfer = (description: string): boolean => {
+  if (!TRANSFER_WORD.test(description)) return false
+  const target = /\b(?:to|from)\s+(.*)$/i.exec(description)?.[1]
+  return target === undefined || !/[a-z]{2,}/i.test(target) || ACCOUNT_REF.test(description)
+}
 /** A plain incoming deposit: not a check, cash, a bonus, a refund, or ACH income from a payer. */
 const PLAIN_DEPOSIT =
   /^(?!.*\b(?:mobile|remote|check|cash|atm|bonus|rewards?|interest|dividend|refund|rebate|reimb\w*|claim|tax|irs|treas|ach|ppd|ccd)\b).*\b(?:deposit|dep)\b/i
@@ -113,6 +118,18 @@ const CARD_PAYMENT_SENT = new RegExp(
   `^${NOT_A_CARD}.*(?:${CARD_TOKEN}|${CARD_ISSUER}.*${PAY}|${PAY}.*${CARD_ISSUER}|${BANK_ISSUER}.*${CARD_WORD}|${CARD_WORD}.*${BANK_ISSUER})`,
   'i',
 )
+/**
+ * Terser card-side wording ("MOBILE PYMT", "CAPITAL ONE AUTOPAY PYMT", "Payment Received"): the
+ * whole line, with at most an issuer's name before it and a reference number after. A bank
+ * account can show the same words on real income ("ONLINE PAYMENT NORTHWIND CLIENT"), so these
+ * count only when paired with a debit worded like a card payment, never on their own in Phase 1.
+ */
+const CARD_SIDE_PAYMENT = new RegExp(
+  `^(?!.*\\b(?:from|refund|reversal|returned)\\b)\\W*(?:(?:${BANK_ISSUER}|${CARD_ISSUER}|bank|card)\\s+)*` +
+    `(?:(?:mobile|online|web|internet|electronic|automatic|autopay|auto\\s*pay)\\s+(?:pymt|pmt|payment)|payment\\s+received)` +
+    `(?:[\\s\\-#:]+\\S*\\d\\S*)*[\\s.\\-]*$`,
+  'i',
+)
 /** A bank's name with payment wording ("CAPITAL ONE ONLINE PMT"): a card payment or a car loan. */
 const BANK_PAYMENT = new RegExp(`^${NOT_A_CARD}.*(?:${BANK_ISSUER}.*${PAY}|${PAY}.*${BANK_ISSUER})`, 'i')
 const BANK_NAME = new RegExp(BANK_ISSUER, 'i')
@@ -131,15 +148,19 @@ const dayNumber = (d: Date): number => Date.UTC(d.getFullYear(), d.getMonth(), d
 
 const toCents = (amount: number): number => Math.round(amount * 100)
 
+/** A payment that bounced or was undone: never the card side of a payment that went through. */
+const REVERSED = /\b(?:reversal|reversed|returned?|refund(?:ed)?|chargeback|nsf)\b/i
+
 const isCardPaymentReceived = (tx: Transaction): boolean =>
-  tx.type === 'credit' && CARD_PAYMENT_RECEIVED.some((p) => p.test(tx.description))
+  tx.type === 'credit' && !REVERSED.test(tx.description) && CARD_PAYMENT_RECEIVED.some((p) => p.test(tx.description))
 /**
  * A card statement's thank-you line, whatever its sign. Only card issuers write "thank you",
  * so it is a transfer even when a card file's sign convention was misread and it parsed as a
  * debit. ("CREDIT CARD PAYMENT" and "AUTOPAY PAYMENT" also appear on bank-side debits, so
  * they count only as credits.)
  */
-const isCardThankYou = (tx: Transaction): boolean => CARD_THANK_YOU.some((p) => p.test(tx.description))
+const isCardThankYou = (tx: Transaction): boolean =>
+  !REVERSED.test(tx.description) && CARD_THANK_YOU.some((p) => p.test(tx.description))
 
 /**
  * How strongly a same-amount debit and credit read as two sides of one transfer; 0 if not.
@@ -168,8 +189,8 @@ function pairStrength(debit: Transaction, credit: Transaction): number {
     const bank = bankNamed(out)
     if (BANK_PAYMENT.test(out) && bank !== undefined && bank === bankNamed(into)) return 3
   }
-  const outTransfer = TRANSFER_WORD.test(out)
-  const intoTransfer = TRANSFER_WORD.test(into)
+  const outTransfer = ownTransfer(out)
+  const intoTransfer = ownTransfer(into)
   if (outTransfer && intoTransfer) return 4
   if ((outTransfer && PLAIN_DEPOSIT.test(into)) || (intoTransfer && PLAIN_WITHDRAWAL.test(out))) return 2
   return 0

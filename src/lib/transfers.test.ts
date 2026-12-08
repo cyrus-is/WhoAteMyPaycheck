@@ -144,7 +144,7 @@ describe('detectTransfers — card payments', () => {
   it('pairs a card payment with card-side wording no Phase 1 pattern knows', () => {
     const txns = [
       makeTx({ id: 'chk', type: 'debit', amount: 1200, sourceFile: 'checking.csv', date: new Date('2024-04-02'), description: 'NORTHWIND BANK CRCARDPMT' }),
-      makeTx({ id: 'card', type: 'credit', amount: 1200, sourceFile: 'card.csv', date: new Date('2024-04-03'), description: 'NORTHWIND MOBILE PYMT' }),
+      makeTx({ id: 'card', type: 'credit', amount: 1200, sourceFile: 'card.csv', date: new Date('2024-04-03'), description: 'MOBILE PYMT' }),
     ]
     expect([...detectTransfers(txns)].sort()).toEqual(['card', 'chk'])
   })
@@ -263,6 +263,28 @@ describe('detectTransfers — card payments', () => {
       expect([...detectTransfers(txns)].sort()).toEqual(['card', 'chk'])
     },
   )
+
+  it('does not pair two transfers that each name a person', () => {
+    const txns = [
+      makeTx({ id: 'rent', type: 'debit', amount: 1200, sourceFile: 'checking.csv', date: new Date('2024-04-02'), description: 'WEB TFR TO A LEE' }),
+      makeTx({ id: 'partner', type: 'credit', amount: 1200, sourceFile: 'joint.csv', date: new Date('2024-04-03'), description: 'TFR FROM PARTNER' }),
+    ]
+    expect(detectTransfers(txns).size).toBe(0)
+  })
+
+  it('does not read client income worded "ONLINE PAYMENT ..." as the card side of a payment', () => {
+    const txns = [
+      makeTx({ id: 'chk', type: 'debit', amount: 412.5, sourceFile: 'checking.csv', date: new Date('2024-04-02'), description: 'CHASE CREDIT CRD AUTOPAY' }),
+      makeTx({ id: 'in', type: 'credit', amount: 412.5, sourceFile: 'joint.csv', date: new Date('2024-04-04'), description: 'ONLINE PAYMENT NORTHWIND CLIENT' }),
+    ]
+    expect(detectTransfers(txns).size).toBe(0)
+  })
+
+  it('does not hide a reversed card payment as a transfer', () => {
+    for (const description of ['CREDIT CARD PAYMENT REVERSAL', 'RETURNED CREDIT CARD PAYMENT', 'PAYMENT THANK YOU - RETURNED']) {
+      expect(detectTransfers([makeTx({ id: 'back', type: 'credit', description })]).has('back')).toBe(false)
+    }
+  })
 
   it('does not read a debit-card purchase at a bank-named merchant as a card payment', () => {
     const txns = [

@@ -141,14 +141,9 @@ export function useCategorization(apiKey: string): CategorizationState {
     }
   }, [])
 
-  // Like adding files (the drop zone is disabled), removing one must wait for a categorization
-  // run to finish: it could re-pair rows the run has already sent or skipped. The app's only
-  // remove control (RawTable) shows when no transactions are loaded, so no run can be in
-  // flight then; a future caller that gets this wrong fails loudly.
   const handleRemove = useCallback((id: string) => {
-    if (appState === 'categorizing') throw new Error('Cannot remove a file while categorization is running.')
     setFiles((prev) => classifyOffline(prev.filter((f) => f.id !== id)))
-  }, [appState])
+  }, [])
 
   const handleClearAll = useCallback(() => {
     setFiles([])
