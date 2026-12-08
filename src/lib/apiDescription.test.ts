@@ -84,4 +84,9 @@ describe('apiDescription', () => {
     expect(apiDescription('NORTHWIND ACCT 1234 01/10')).toBe('NORTHWIND ACCT 01/10')
     expect(apiDescription('NORTHWIND ACCT 1234 5678 9012')).toBe('NORTHWIND ACCT')
   })
+
+  it('keeps a number after a lone star or a short mask-like word', () => {
+    expect(apiDescription('SQ *1849 COFFEE')).toBe('SQ *1849 COFFEE')
+    expect(apiDescription('XX 2024 GALA')).toBe('XX 2024 GALA')
+  })
 })

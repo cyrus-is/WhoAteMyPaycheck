@@ -108,6 +108,7 @@ const NOT_A_NAME = new Set([
   'JR', 'SR', 'ST', 'US', 'MR', 'MRS', 'II', 'III', 'IV',
   // A returned payment's wording, so it is shown under the payee it undoes.
   'RETURN', 'RETURNED', 'RTN', 'REVERSAL', 'REVERSED', 'REFUND', 'REFUNDED', 'CHARGEBACK', 'NSF', 'ITEM',
+  'CANCELED', 'CANCELLED',
   'DES', 'SEND',
 ])
 /** Name-like words: confirmation codes carry digits, so they are dropped. */
@@ -179,7 +180,7 @@ export const WALLET_TOP_UP = new RegExp(String.raw`${PEER_HEAD}(?:\badd\s*(?:fun
 export const isPeerPayment = (description: string): boolean =>
   P2P_WORD.test(description) && !PEER_CARD_PAYMENT.test(description)
 
-const NOT_A_CARD = String.raw`(?!.*\b(?:mortgage|mtg|loans?|lending|heloc|home\s+equity|escrow|lease|ins|insurance|p\s*&\s*c|auto\s+(?:loan|fin|finance)|purchase|pur|pos|dda|checkcard|check\s+card|debit\s+(?:card|crd|purchase)|dbt\s+(?:card|crd)|visa\s+debit|atm|fee|gift|amex\s+send)\b)`
+const NOT_A_CARD = String.raw`(?!.*\b(?:mortgage|mtg|loans?|lending|heloc|home\s+equity|escrow|lease|ins|insurance|p\s*&\s*c|auto\s+(?:loan|fin|finance)|purchase|pur|pos|dda|checkcard|check\s+card|debit\s+(?:card|crd|purchase)|dbt\s+(?:card|crd)|visa\s+debit|atm|fee|gift|amex\s+send|ln)\b)`
 const CARD_TOKEN = String.raw`\bcrd\s*(?:des:\s*)?(?:auto\s*pay|epay|pmt|pymt)\b|\bto\s+crd\b|\bto\s+credit\s*card\b|\bcrcardpmt\b|\bcc\s*(?:pmt|pymt|payment)\b|\bccpa?ymt\b|\bcardmember\s*serv|\bcard\s*(?:srvc|svcs?|services?)\b|\bapplecard\b|\bbarclaycard\b|\bcredit\s*card\s*(?:auto\s*pay|pmt|pymt|payment|epay)\b|\bcreditcard\b|\bcard\s*(?:pmt|pymt|autopay|auto\s*pay)\b`
 /**
  * A peer-app line that pays a card: a card-payment token ("VENMO CREDIT CARD PMT") before any
@@ -264,7 +265,9 @@ const CARD_SIDE_TRANSFER = /\btransfer\s+from\s+(?:acct|account)\s+ending\s+(?:i
 /** A payment that bounced or was undone: never the card side of a payment that went through. */
 const REVERSED = /\b(?:reversal|reversed|returned?|refund(?:ed)?|chargeback|nsf)\b/i
 /** A bank's word for a payment that came back; not "refund", which a memo or a repayment uses too. */
-const RETURN_WORD = /\b(?:reversal|reversed|return(?:ed)?|rtn|chargeback|nsf)\b/i
+const RETURN_WORD = /\b(?:reversal|reversed|return(?:ed)?|rtn|cancell?ed|chargeback|nsf)\b/i
+/** A return word a bank appends, even after a memo; not a bare "RETURN", which a memo can end with. */
+const TRAILING_RETURN = /\b(?:reversal|reversed|returned|rtn|cancell?ed|chargeback|nsf)\b/i
 const RETURN_FEE = /\b(?:fees?|charge)\b/i
 /** Where a peer line's memo starts: FOR, a quote, or an apostrophe after a space (not "O'BRIEN"). */
 const MEMO_START = /\bfor\b|"|\s'/i
@@ -274,7 +277,8 @@ const isReference = (token: string): boolean => /\d/.test(token) || /^(?:conf|re
  * A peer payment returned or reversed: a bank's return word before the payee, which starts at TO,
  * FROM, "*" or ";" ("WF ZELLE RETURNED TO JANE DOE"), or, on a line with none of those, among the
  * app's own words after its name ("ZELLE PMT RTN JANE DOE"); or as the line's last word, a
- * reference or date aside ("ZELLE PAYMENT TO JANE DOE RETURNED ON 01/10"). Not elsewhere after a name,
+ * reference or date aside ("ZELLE PAYMENT TO JANE DOE RETURNED ON 01/10"), even after a memo ("ZELLE
+ * TO JOHN DOE FOR RENT RETURNED"). Not elsewhere after a name,
  * where it is a memo ("ZELLE TO JANE DOE RETURN TRIP", "CASH APP*JANE DOE RETURN TRIP"), nor
  * after FOR or a quote; not "REFUND" ("ZELLE REFUND FROM JOHN DOE" and "ZELLE FROM JOHN DOE
  * REFUND" are both someone paying the user back). Not a fee for a return ("ZELLE RETURNED
@@ -295,9 +299,14 @@ export function isPeerReturned(description: string): boolean {
       if (RETURN_WORD.test(word)) return true
     }
   }
+  return RETURN_WORD.test(lastWord(text)) || (memo !== null && TRAILING_RETURN.test(lastWord(description)))
+}
+
+/** The last word of a line, references and dates aside. */
+function lastWord(text: string): string {
   const tokens = text.trim().split(/\s+/)
   while (tokens.length > 0 && isReference(tokens[tokens.length - 1])) tokens.pop()
-  return RETURN_WORD.test(tokens[tokens.length - 1] ?? '')
+  return tokens[tokens.length - 1] ?? ''
 }
 
 const isCardPaymentReceived = (tx: Transaction): boolean =>

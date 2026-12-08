@@ -738,10 +738,12 @@ const TRANSFER: MerchantRule[] = [
   // "CREDIT" was dropped earlier for the same reason: ACH credits are often payroll or
   // freelance income (§1.4a #10).
   { name: 'ACH Transfer',         pattern: notPeerPayment(/ACH\s*TRANSFER/),                     category: 'Transfer', subcategory: 'Transfer' },
-  // An ACH debit to the user's own savings at another bank ("ACH DEBIT MARCUS SAVINGS", "ONLINE ACH
-  // DEBIT EXT ACCT 1234"); a bill paid by ACH names a biller, not an account type. Not a bank
-  // named for savings ("FIRST SAVINGS BANK AUTO PMT"), which a loan is paid to.
-  { name: 'ACH to Savings',       pattern: notPeerPayment(/^(?=.*\bACH\s*(?:DEBIT|PMT|PAYMENT)\b)(?!.*\b(?:INS|INSURANCE|LOAN|LN|HELOC|AUTO|MORTGAGE|MTG|CARD|CRD|BILL|UTIL\w*|TAX)\b).*(?:\bSAVINGS\b(?!\s+(?:BANK|FSB|&|AND|ASSN|ASSOC\w*|INST\w*))|\bMONEY\s*(?:MARKET|MKT)\b|\bMMKT\b|\bBROKERAGE\b|\bEXT(?:ERNAL)?\s+(?:ACCT|ACCOUNT)\b)/), category: 'Transfer', subcategory: 'Transfer', generic: true, requiresDebit: true },
+  // An ACH debit to an account of the user's own, named as an account ("ONLINE ACH DEBIT EXT ACCT
+  // 1234", "ACH DEBIT TO SAVINGS", "... SAVINGS ACCT XXXX1234", a money market). A bank's name
+  // with SAVINGS alone ("ACH DEBIT MARCUS SAVINGS") reads the same as a thrift's ("PEOPLES
+  // SAVINGS"), which a loan is paid to, so it stays visible; so does a brokerage name, a fee, rent
+  // or a 529 plan.
+  { name: 'ACH to Savings',       pattern: notPeerPayment(/^(?=.*\bACH\s*(?:DEBIT|PMT|PAYMENT)\b)(?!.*\b(?:INS|INSURANCE|LOAN|LN|HELOC|AUTO|MORTGAGE|MTG|CARD|CRD|BILL|UTIL\w*|TAX|FEES?|SUBSCRIPTION|RENT|529|COLLEGE|EDUCATION)\b).*(?:\bTO\s+SAVINGS\b|\bSAVINGS\s+(?:ACCT|ACCOUNT|#|X{2,}|\*|\d)|\bMONEY\s*(?:MARKET|MKT)\b|\bMMKT\b|\bEXT(?:ERNAL)?\s+(?:ACCT|ACCOUNT)\b)/), category: 'Transfer', subcategory: 'Transfer', generic: true, requiresDebit: true },
   // A credit card payment made from a bank account. transfers.ts pairs it with the card's own
   // statement when that file is loaded, and both sides become a Transfer. Unpaired, it's the
   // only record of that card's spending in the loaded files, so it counts as spending under

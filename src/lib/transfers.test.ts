@@ -995,4 +995,11 @@ describe('detectTransfers — peer payments', () => {
       expect(detectTransfers([makeTx({ id: 'r', type: 'credit', amount: 100, description })]).size).toBe(0)
     },
   )
+
+  it.each(['ZELLE TO JOHN DOE FOR RENT RETURNED', 'ZELLE PAYMENT TO JANE DOE CANCELLED', 'ZELLE PAYMENT CANCELED JANE DOE'])(
+    'reads %j as a returned payment',
+    (description) => {
+      expect(detectTransfers([makeTx({ id: 'r', type: 'credit', amount: 100, description })]).size).toBe(0)
+    },
+  )
 })

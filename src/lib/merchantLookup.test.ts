@@ -567,12 +567,19 @@ describe('classifyByMerchant — bills, card payments and peer payments', () => 
     expect(classifyByMerchant(description, 'debit')?.category).toBe('Transfer')
   })
 
-  it.each([
-    ['ACH DEBIT MARCUS SAVINGS', 'Transfer'],
-    ['ONLINE ACH DEBIT EXT ACCT 1234', 'Transfer'],
-  ])('keeps an ACH debit to your own savings, %j, a transfer', (description, category) => {
-    expect(classifyByMerchant(description, 'debit')?.category).toBe(category)
-  })
+  it.each(['ONLINE ACH DEBIT EXT ACCT 1234', 'ACH DEBIT TO SAVINGS', 'ACH DEBIT NORTHWIND SAVINGS ACCT XXXX1234'])(
+    'keeps an ACH debit to an account of your own, %j, a transfer',
+    (description) => {
+      expect(classifyByMerchant(description, 'debit')?.category).toBe('Transfer')
+    },
+  )
+
+  it.each(['ACH DEBIT PEOPLES SAVINGS', 'ACH DEBIT SCHWAB BROKERAGE FEE', 'ACH PMT ACME FREIGHT BROKERAGE', 'ACH DEBIT SCHOLARSHARE 529 COLLEGE SAVINGS'])(
+    "leaves %j visible: a thrift's name, a fee or a 529 plan, not an account of your own",
+    (description) => {
+      expect(classifyByMerchant(description, 'debit')?.category).not.toBe('Transfer')
+    },
+  )
 
   it.each(['ACH DEBIT NORTHWIND INS', 'ACH DEBIT CITY WATER UTIL'])('leaves the ACH bill %j alone', (description) => {
     expect(classifyByMerchant(description, 'debit')?.category).not.toBe('Transfer')
@@ -701,5 +708,14 @@ describe('classifyByMerchant — bills, card payments and peer payments', () => 
 
   it('does not read Citi Field as Citi', () => {
     expect(classifyByMerchant('CITI FIELD PARKING PAYMENT', 'debit')?.subcategory).not.toBe('Card Payment')
+  })
+
+  it('reads a return after a memo, and a cancelled payment, as returns', () => {
+    expect(classifyByMerchant('ZELLE TO JOHN DOE FOR RENT RETURNED', 'credit')?.category).toBe('Housing')
+    expect(classifyByMerchant('ZELLE PAYMENT TO JANE DOE CANCELLED', 'credit')?.subcategory).toBe('Peer Payment')
+  })
+
+  it('does not file a loan payment to a card issuer as a card payment', () => {
+    expect(classifyByMerchant('DISCOVER BANK LN PMT', 'debit')?.subcategory).not.toBe('Card Payment')
   })
 })
