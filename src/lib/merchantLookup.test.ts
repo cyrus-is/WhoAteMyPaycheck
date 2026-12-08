@@ -789,6 +789,12 @@ describe('classifyByMerchant — bills, card payments and peer payments', () => 
         expect(sub(d), d).toBe('Card Payment')
       }
     })
+    it('reads a long store-card line quickly', () => {
+      const start = performance.now()
+      classifyByMerchant('TARGET CARD SERVICES '.repeat(500), 'debit')
+      classifyByMerchant('TARGET '.repeat(700) + 'CARD SERVICES '.repeat(350), 'debit')
+      expect(performance.now() - start).toBeLessThan(200)
+    })
     it("leaves a biller's own card wording to Claude when no rule names the bill", () => {
       for (const d of ['CITY OF ANYTOWN CC PAYMENT', 'DMV CREDIT CARD PAYMENT', 'ANYTOWN DENTAL CC PMT', 'PROPERTY MGMT CC PAYMENT', 'TOLL BY PLATE CC PMT']) {
         expect(classifyByMerchant(d, 'debit'), d).toBeNull()

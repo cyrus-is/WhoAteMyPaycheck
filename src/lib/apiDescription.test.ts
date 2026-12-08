@@ -134,6 +134,7 @@ describe('apiDescription', () => {
       ['PURCHASE VISA 1234 STARBUCKS', /1234/],
       ['DEBIT MASTERCARD 1234 CONTOSO', /1234/],
       ['CONTOSO AMEX *12345', /12345/],
+      ['CONTOSO WATER DES:WEB PMTS ID:A1B2C3 INDN:JANE DOE CO ID:1234567890 WEB', /A1B2C3/],
     ])('strips the number in %j', (description, leak) => {
       expect(apiDescription(description)).not.toMatch(leak)
     })

@@ -320,10 +320,11 @@ const labelPattern = (tokens: string): RegExp =>
  * processor's fee ("ELAVON CARD SERVICES", NOT_A_CARD).
  */
 export const CARD_PAYMENT_NAMED = labelPattern(
-  `${CARD_TOKEN_NAMED}|${STORE_CARD}.*(?:${CARD_TOKEN_GENERIC}|${CARD_SERVICES}(?=.*${PAY}))|(?:${CARD_TOKEN_GENERIC}).*${STORE_CARD}`,
+  // Bounded gaps: nested inside labelPattern's leading .*, an unbounded one went cubic.
+  `${CARD_TOKEN_NAMED}|${STORE_CARD}.{0,80}?(?:${CARD_TOKEN_GENERIC}|${CARD_SERVICES}(?=.{0,80}?${PAY}))|(?:${CARD_TOKEN_GENERIC}).{0,80}?${STORE_CARD}`,
 )
 /** CARD_PAYMENT_NAMED, or a generic token alone ("CREDIT CARD PAYMENT", "CARD SERVICES PMT"): read after every biller's own rule. */
-export const CARD_PAYMENT_LABEL = labelPattern(`${CARD_TOKEN_CORE}|${CARD_SERVICES}(?=.*${PAY})`)
+export const CARD_PAYMENT_LABEL = labelPattern(`${CARD_TOKEN_CORE}|${CARD_SERVICES}(?=.{0,80}?${PAY})`)
 /**
  * Terser card-side wording ("MOBILE PYMT", "CAPITAL ONE AUTOPAY PYMT", "BA ELECTRONIC PAYMENT",
  * "Payment Received", Discover's "DIRECTPAY FULL BALANCE"): the whole line, with at most an issuer's name before it and reference

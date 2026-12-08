@@ -12,13 +12,17 @@ const ID_FIELD = /\b(?:(?:CO|ORIG)\s*ID|TRACE\s*#?|EED|TRN)\s*:\s*\S*/gi
 /** BofA's bare "ID:" field, one token: an account number, or the payee ("ID:UBER", "ID:7ELEVEN"). */
 const BARE_ID = /\bID\s*:\s*(\S*)/gi
 /**
- * A field value that is a number, not a name: masked ("XXXXX1234", "XXXX"), or four or more
- * digits and no more letters than digits ("A1234"). Not a payee with a short number or an X in its
- * name ("99 RANCH", "3M", "7ELEVEN", "TJMAXX").
+ * A field value that is a number, not a name: masked ("XXXXX1234", "XXXX"); four or more digits
+ * and no more letters than digits ("A1234"); or digits and letters mixed one at a time, no two
+ * letters together ("A1B2C3"). Not a payee with a short number or an X in its name ("99 RANCH",
+ * "3M", "7ELEVEN", "84LUMBER", "TJMAXX").
  */
 const isNumberLike = (value: string): boolean => {
   const digits = value.match(/\d/g)?.length ?? 0
-  return /[X*]{2,}\d|^[X*]+$/i.test(value) || (digits >= 4 && digits >= (value.match(/[A-Za-z]/g)?.length ?? 0))
+  const letters = value.match(/[A-Za-z]/g)?.length ?? 0
+  if (/[X*]{2,}\d|^[X*]+$/i.test(value)) return true
+  if (digits >= 4 && digits >= letters) return true
+  return digits >= 2 && letters >= 1 && digits >= letters && !/[A-Za-z]{2}/.test(value)
 }
 /**
  * A masked account number anywhere, four or more digits after the mask ("XXXX1234", "XXXX-1234",
