@@ -376,6 +376,32 @@ describe('detectTransfers — card payments', () => {
     expect([...detectTransfers(txns)].sort()).toEqual(['card', 'chk'])
   })
 
+  it('reads a name that is also an account word, or a number after a name, as a person', () => {
+    for (const description of ['WEB TFR TO IRA COHEN', 'WEB TFR TO A LEE ...1234']) {
+      const txns = [
+        makeTx({ id: 'rent', type: 'debit', amount: 1200, sourceFile: 'checking.csv', date: new Date('2024-04-02'), description }),
+        makeTx({ id: 'dep', type: 'credit', amount: 1200, sourceFile: 'savings.csv', date: new Date('2024-04-04'), description: 'DEPOSIT' }),
+      ]
+      expect(detectTransfers(txns).size).toBe(0)
+    }
+    const own = [
+      makeTx({ id: 'out', type: 'debit', amount: 1200, sourceFile: 'checking.csv', date: new Date('2024-04-02'), description: 'ONLINE TFR TO XXXXXX1234' }),
+      makeTx({ id: 'dep', type: 'credit', amount: 1200, sourceFile: 'savings.csv', date: new Date('2024-04-04'), description: 'DEPOSIT' }),
+    ]
+    expect(detectTransfers(own).has('dep')).toBe(true)
+  })
+
+  it('hides a loosely worded thank-you credit only when it pairs with a card payment', () => {
+    const alone = [makeTx({ id: 'in', type: 'credit', amount: 2400, description: 'INVOICE 1042 PAYMENT - THANK YOU' })]
+    expect(detectTransfers(alone).size).toBe(0)
+    const paired = [
+      makeTx({ id: 'chk', type: 'debit', amount: 2400, sourceFile: 'checking.csv', date: new Date('2024-04-02'), description: 'CHASE CREDIT CRD AUTOPAY' }),
+      makeTx({ id: 'card', type: 'credit', amount: 2400, sourceFile: 'card.csv', date: new Date('2024-04-03'), description: 'AUTOPAY 4421 PAYMENT - THANK YOU' }),
+    ]
+    expect([...detectTransfers(paired)].sort()).toEqual(['card', 'chk'])
+    expect(detectTransfers([makeTx({ id: 'c', type: 'credit', description: 'CHASE PAYMENT THANK YOU' })]).has('c')).toBe(true)
+  })
+
   it('does not pair two transfers that each name a person', () => {
     const txns = [
       makeTx({ id: 'rent', type: 'debit', amount: 1200, sourceFile: 'checking.csv', date: new Date('2024-04-02'), description: 'WEB TFR TO A LEE' }),

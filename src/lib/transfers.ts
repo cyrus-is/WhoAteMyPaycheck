@@ -21,7 +21,11 @@ const TRANSFER_PATTERNS = [
   /\bxfer\b/i,
 ]
 
-/** A card statement's "thank you" for a payment received. */
+/**
+ * A card statement's "thank you" for a payment received, in any of its variations. Loose, so it
+ * counts only when Phase 2 pairs it with a card payment: a lone credit like "INVOICE 1042
+ * PAYMENT - THANK YOU" is income. On its own, only the bare line counts (isCardLine).
+ */
 const CARD_THANK_YOU = [
   // "PAYMENT THANK YOU", "PAYMENT RECEIVED - THANK YOU", "AUTOMATIC PAYMENT - THANK" (cut short);
   // not "PAYMENT FROM ACME - THANK YOU"
@@ -29,27 +33,31 @@ const CARD_THANK_YOU = [
   /^(?!.*\bfrom\b).*thank\s*you\s+for\s+(?:your\s+)?payment/i,
 ]
 
-/**
- * Phase 1, credits only — the line a card issuer writes on the card statement when a payment
- * arrives. It is never income. Issuers vary the punctuation: "PAYMENT THANK YOU", "ONLINE PAYMENT - THANK
- * YOU", "AUTOMATIC PAYMENT - THANK YOU", "THANK YOU FOR YOUR PAYMENT".
- *
- * The bank-account side of the same payment (a debit) is a transfer only when Phase 2 pairs it
- * with this line. Unpaired, it is the only record of that card's spending in the loaded files,
- * so it stays spending.
- */
-const CARD_PAYMENT_RECEIVED = [
+/** Card-statement wording that reads as a payment received on its own, as a credit. */
+const CARD_LINE_WORDING = [
   /autopay\s+payment/i,                // "AUTOPAY PAYMENT - THANK YOU" (Amex)
   /\bautopay\b.*\bcredit\b/i,          // "AUTOPAY CREDIT" variations
   /credit\s+card\s+payment/i,
-  ...CARD_THANK_YOU,
 ]
+/**
+ * The line a card issuer writes on the card statement when a payment arrives, as Phase 2 reads
+ * it for pairing. The bank-account side of the same payment (a debit) is a transfer only when
+ * Phase 2 pairs it with this line. Unpaired, it is the only record of that card's spending in
+ * the loaded files, so it stays spending.
+ */
+const CARD_PAYMENT_RECEIVED = [...CARD_LINE_WORDING, ...CARD_THANK_YOU]
 // Phase 2 vocabulary. A pair needs specific evidence that two rows are one transfer: hiding two
 // real rows as a false pair is worse than leaving a true pair unmatched, which stays visible.
 const TRANSFER_WORD = /\b(?:transfer|xfer|trnsfr|trf|tfr)\b/i
-/** Words that name an account or an institution rather than a person, or a masked account number. */
+/**
+ * Words that name an account or an institution rather than a person. Not "IRA", "ROTH" or "CU"
+ * alone, which can be names ("TO IRA COHEN"): "CU" counts as a credit union's suffix, after its
+ * name and at the end or before a number ("FROM NORTHWIND CU").
+ */
 const ACCOUNT_REF =
-  /\b(?:sav(?:ings?)?|chk|chking|checking|acct|account|brokerage|invest\w*|ira|roth|401k|hsa|mmkt|money\s+market|bank|cu|fcu|credit\s+union|external|internal|own)\b|[x*.]{2,}\s*\d{2,}/i
+  /\b(?:sav(?:ings?)?|chk|chking|checking|acct|account|brokerage|invest\w*|(?:roth|traditional|trad)\s+ira|ira\s+(?:acct|account|contrib\w*)|401k|hsa|mmkt|money\s+market|bank|fcu|credit\s+union|external|internal)\b|\S\s+cu(?=\s*$|\s+[\d#*.])/i
+/** A masked account number as the first thing after TO/FROM ("TO XXXXXX1234"), not after a name. */
+const MASKED_ACCOUNT = /^[x*.]{2,}\s*\d{2,}/i
 /**
  * Transfer wording that moves the user's own money: not one to or from a person ("WEB TFR TO A
  * LEE", "TFR FROM PARTNER"), which has a name after TO/FROM and nothing naming an account. That
@@ -58,7 +66,7 @@ const ACCOUNT_REF =
 const ownTransfer = (description: string): boolean => {
   if (!TRANSFER_WORD.test(description)) return false
   const target = /\b(?:to|from)\s+(.*)$/i.exec(description)?.[1]
-  return target === undefined || !/[a-z]{2,}/i.test(target) || ACCOUNT_REF.test(target)
+  return target === undefined || !/[a-z]{2,}/i.test(target) || ACCOUNT_REF.test(target) || MASKED_ACCOUNT.test(target)
 }
 /**
  * A plain incoming deposit: the line starts with the deposit wording ("DEPOSIT", "ONLINE DEP"),
@@ -184,17 +192,31 @@ const REVERSED = /\b(?:reversal|reversed|returned?|refund(?:ed)?|chargeback|nsf)
 const isCardPaymentReceived = (tx: Transaction): boolean =>
   tx.type === 'credit' && !REVERSED.test(tx.description) && CARD_PAYMENT_RECEIVED.some((p) => p.test(tx.description))
 
+/** What may follow "THANK YOU" on a bare card line: punctuation, numbers, a channel ("-Mobile"). */
+const THANK_YOU_TAIL = String.raw`[^a-z]*thank(?:\s*you)?[^a-z]*(?:(?:mobile|web|online|internet|phone|electronic|ach|auto|automatic)[^a-z]*)?$`
+const BARE_THANK_YOU =
+  String.raw`\W*(?:(?:autopay|auto\s*pay|automatic|online|mobile|electronic|internet|web|ach|e-?)\s+){0,2}payment(?:\s+received)?` +
+  THANK_YOU_TAIL +
+  String.raw`|\W*thank\s*you\s+for\s+(?:your\s+)?payment[^a-z]*$`
 /**
- * A card statement's thank-you line, whatever its sign: a card file's sign convention can be
- * misread when it has few rows. Only the bare line ("PAYMENT THANK YOU", "AUTOPAY PAYMENT -
- * THANK YOU", "PAYMENT RECEIVED - THANK YOU"), with nothing but punctuation and numbers around
- * the words. A biller names itself before or after the payment word ("COMCAST PAYMENT THANK
+ * A card statement's bare thank-you line ("PAYMENT THANK YOU", "AUTOPAY PAYMENT - THANK YOU",
+ * "Payment Thank You-Mobile"), with nothing but punctuation, numbers and a channel around the
+ * words. Counted whatever its sign: a card file's sign convention can be misread when it has
+ * few rows. A biller names itself before or after the payment word ("COMCAST PAYMENT THANK
  * YOU", "ONLINE PAYMENT TO CITY WATER - THANK YOU"), so a bank-side bill isn't caught.
  */
-const CARD_THANK_YOU_LINE =
-  /^\W*(?:(?:autopay|auto\s*pay|automatic|online|mobile|electronic|internet|web|e-?)\s+)?payment(?:\s+received)?[^a-z]*thank(?:\s*you)?[^a-z]*$|^\W*thank\s*you\s+for\s+(?:your\s+)?payment[^a-z]*$/i
-const isCardThankYouLine = (tx: Transaction): boolean =>
-  !REVERSED.test(tx.description) && CARD_THANK_YOU_LINE.test(tx.description)
+const CARD_THANK_YOU_LINE = new RegExp(`^(?:${BARE_THANK_YOU})`, 'i')
+/** The same line after the issuer's name ("CHASE PAYMENT THANK YOU"): a credit only, since a
+ * bank-side debit naming the issuer is the payment itself, which stays spending unpaired. */
+const ISSUER_THANK_YOU_LINE = new RegExp(`^\\W*(?:${BANK_ISSUER}|${CARD_ISSUER}|ba)\\s+(?:${BARE_THANK_YOU})`, 'i')
+
+/** Phase 1 — a card statement's payment line, a transfer on its own. */
+const isCardLine = (tx: Transaction): boolean => {
+  const d = tx.description
+  if (REVERSED.test(d)) return false
+  if (CARD_THANK_YOU_LINE.test(d)) return true
+  return tx.type === 'credit' && (ISSUER_THANK_YOU_LINE.test(d) || CARD_LINE_WORDING.some((p) => p.test(d)))
+}
 
 
 /**
@@ -239,7 +261,7 @@ function pairStrength(debit: Transaction, credit: Transaction): number {
  * Match transactions that are transfers between the user's own accounts.
  *
  * Phase 1 flags descriptions that are transfers on their own (TRANSFER_PATTERNS), and
- * card-side payment credits (CARD_PAYMENT_RECEIVED).
+ * a card statement's payment line (isCardLine).
  *
  * Phase 2 pairs a debit in one file with a credit in another: the two sides of one transfer
  * or card payment. A pair needs the exact same amount to the cent, dates at most
@@ -256,7 +278,7 @@ export function detectTransfers(transactions: Transaction[]): Set<string> {
   const transferIds = new Set<string>()
 
   for (const tx of transactions) {
-    if (isCardPaymentReceived(tx) || isCardThankYouLine(tx) || TRANSFER_PATTERNS.some((p) => p.test(tx.description))) {
+    if (isCardLine(tx) || TRANSFER_PATTERNS.some((p) => p.test(tx.description))) {
       transferIds.add(tx.id)
     }
   }

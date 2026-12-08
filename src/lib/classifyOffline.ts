@@ -29,19 +29,23 @@ export function classifyOffline(files: LoadedFile[]): LoadedFile[] {
         const { category, subcategory, source } = current
         return { ...current, category: 'Transfer', subcategory: '', source: undefined, beforeTransfer: { category, subcategory, source } }
       }
-      const tx = released(current)
-      if (tx.category === 'Transfer' || tx.subcategory !== '') return tx
-      const dictMatch = classifyByDictionary(tx.description, tx.type)
-      if (dictMatch) return { ...tx, category: dictMatch.category, subcategory: dictMatch.subcategory }
-      const match = classifyByMerchant(tx.description, tx.type)
-      if (match) return { ...tx, category: match.category, subcategory: match.subcategory }
-      const bankMatch = classifyByBankCategory(tx.bankCategory, tx.type)
-      if (bankMatch) {
-        return { ...tx, category: bankMatch.category, subcategory: bankMatch.subcategory, source: bankMatch.source }
-      }
-      return tx
+      return withOfflineAnswer(released(current))
     }),
   }))
+}
+
+/** A row with no answer yet, answered by the offline layers if one of them knows it. */
+export function withOfflineAnswer(tx: Transaction): Transaction {
+  if (tx.category === 'Transfer' || tx.subcategory !== '') return tx
+  const dictMatch = classifyByDictionary(tx.description, tx.type)
+  if (dictMatch) return { ...tx, category: dictMatch.category, subcategory: dictMatch.subcategory }
+  const match = classifyByMerchant(tx.description, tx.type)
+  if (match) return { ...tx, category: match.category, subcategory: match.subcategory }
+  const bankMatch = classifyByBankCategory(tx.bankCategory, tx.type)
+  if (bankMatch) {
+    return { ...tx, category: bankMatch.category, subcategory: bankMatch.subcategory, source: bankMatch.source }
+  }
+  return tx
 }
 
 /** The row as it was before the detector held it as a Transfer; unchanged if it wasn't held. */

@@ -325,4 +325,33 @@ describe('useCategorization — offline-first classification', () => {
       vi.doUnmock('../lib/categorize')
     }
   })
+
+  it("keeps Claude's answer over an offline match even when it comes back without a subcategory", async () => {
+    vi.doMock('../lib/categorize', () => ({
+      categorizeTransactions: vi.fn(async (transactions: { id: string }[]) =>
+        transactions.map((tx) => ({ id: tx.id, category: 'Shopping', subcategory: '' })),
+      ),
+    }))
+    try {
+      const { result } = renderHook(() => useCategorization('sk-ant-test-key'))
+      const row = () => result.current.allTransactions.find((tx) => tx.description === 'NETFLIX.COM')
+
+      await act(async () => {
+        await result.current.handleFiles([
+          debitCreditFile('checking.csv', ['01/10/2024,NETFLIX.COM,15.49,', '01/12/2024,SOUTHWIND GADGETS,30.00,']),
+        ])
+      })
+      expect(row()).toMatchObject({ category: 'Subscriptions', subcategory: 'Streaming' })
+      await act(async () => {
+        await result.current.handleCategorize()
+      })
+      act(() => result.current.setCategorizationMode('detailed'))
+      await act(async () => {
+        await result.current.handleCategorize()
+      })
+      expect(row()).toMatchObject({ category: 'Shopping', subcategory: '' })
+    } finally {
+      vi.doUnmock('../lib/categorize')
+    }
+  })
 })
