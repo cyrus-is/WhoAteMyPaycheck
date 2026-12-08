@@ -47,25 +47,61 @@ const CARD_SIDE_PAYMENT = /\b(?:mobile|online|web|internet|electronic|automatic)
 // Phase 2 vocabulary. A pair needs specific evidence that two rows are one transfer: hiding two
 // real rows as a false pair is worse than leaving a true pair unmatched, which stays visible.
 const TRANSFER_WORD = /\b(?:transfer|xfer|trnsfr|trf|tfr)\b/i
-const P2P_WORD = /\bzelle\b|\bvenmo\b|cash\s*app/i
-/** A plain incoming deposit, not a check, cash, a bonus, a refund or other income. */
+/** A plain incoming deposit: not a check, cash, a bonus, a refund or other income. */
 const PLAIN_DEPOSIT =
-  /^(?!.*\b(?:mobile|remote|check|cash|atm|bonus|rewards?|interest|dividend|refund|rebate|reimb\w*|claim|tax|irs|treas)\b).*\b(?:deposit|dep|ach)\b/i
-/** A plain outgoing withdrawal, not a purchase, a bill, a premium or a loan payment. */
+  /^(?!.*\b(?:mobile|remote|check|cash|atm|bonus|rewards?|interest|dividend|refund|rebate|reimb\w*|claim|tax|irs|treas)\b).*\b(?:deposit|dep)\b/i
+/** A plain outgoing withdrawal: not a purchase, a bill, a premium or a loan payment. */
 const PLAIN_WITHDRAWAL =
-  /^(?!.*\b(?:atm|cash|check|pos|purchase|card|ins|insurance|premium|loan|mortgage|mtg|tax|irs|bill|payment|pymt|pmt)\b).*\b(?:withdrawal|wd|ach|debit)\b/i
+  /^(?!.*\b(?:atm|cash|check|pos|purchase|card|ins|insurance|premium|loan|mortgage|mtg|tax|irs|bill|payment|pymt|pmt)\b).*\b(?:withdrawal|withdrwl|wd)\b/i
 
-const NOT_A_CARD = String.raw`(?!.*\b(?:mortgage|mtg|loan|heloc|lease|ins|insurance|auto\s+(?:loan|fin|finance|pmt|pymt|payment))\b)`
-const CARD_TOKEN = String.raw`\bcrd\s*(?:auto\s*pay|epay|pmt|pymt)\b|\bcrcardpmt\b|\bcc\s*(?:pmt|pymt|payment)\b|\bccpa?ymt\b|\bcardmember\s*serv|\bapplecard\b|\bbarclaycard\b|\bcredit\s*card\s*(?:auto\s*pay|pmt|pymt|payment|epay)\b|\bcreditcard\b|\bcard\s*(?:pmt|pymt|autopay|auto\s*pay)\b`
-const ISSUER = String.raw`\b(?:amex|american\s+express|discover|citi|capital\s+one|synchrony|chase|wells\s+fargo|bank\s+of\s+america|bk\s+of\s+amer|us\s+bank|usaa)\b`
+/** Peer-to-peer services. A self-transfer goes out and comes back on the same one. */
+const P2P_SERVICES = [/\bzelle\b/i, /\bvenmo\b/i, /cash\s*app|square\s*cash/i]
+export const P2P_WORD = /\bzelle\b|\bvenmo\b|cash\s*app|square\s*cash/i
+const p2pService = (description: string): number => P2P_SERVICES.findIndex((p) => p.test(description))
+/** Words in a peer payment's description that aren't the counterparty's name. */
+const NOT_A_NAME = new Set([
+  'ZELLE', 'VENMO', 'CASH', 'APP', 'SQUARE', 'PAYMENT', 'PAYMENTS', 'PMT', 'PYMT', 'TO', 'FROM', 'SENT',
+  'RECEIVED', 'RECD', 'TRANSFER', 'XFER', 'WEB', 'ONLINE', 'MOBILE', 'INST', 'INSTANT', 'CONF', 'REF',
+  'DEBIT', 'CREDIT', 'ACH', 'THE', 'AND', 'FOR', 'CASHOUT', 'ADDFUNDS', 'INC', 'LLC',
+])
+/** Name-like words: confirmation codes carry digits, so they are dropped. */
+const nameWords = (description: string): string[] =>
+  description
+    .toUpperCase()
+    .split(/\s+/)
+    .filter((w) => !/\d/.test(w))
+    .map((w) => w.replace(/[^A-Z]/g, ''))
+    .filter((w) => w.length >= 3 && !NOT_A_NAME.has(w))
+/**
+ * A peer payment pairs only with one on the same service naming the same person: a transfer to
+ * yourself ("ZELLE TO ALEX DOE" / "ZELLE FROM ALEX DOE"). Two payments to and from different
+ * people that happen to match in amount (round amounts are common) are not one transfer.
+ */
+function samePeerTransfer(out: string, into: string): boolean {
+  const service = p2pService(out)
+  if (service === -1 || service !== p2pService(into)) return false
+  const names = new Set(nameWords(out))
+  return nameWords(into).some((w) => names.has(w))
+}
+
+const NOT_A_CARD = String.raw`(?!.*\b(?:mortgage|mtg|loan|heloc|lease|ins|insurance|p\s*&\s*c|auto\s+(?:loan|fin|finance))\b)`
+const CARD_TOKEN = String.raw`\bcrd\s*(?:auto\s*pay|epay|pmt|pymt)\b|\bcrcardpmt\b|\bcc\s*(?:pmt|pymt|payment)\b|\bccpa?ymt\b|\bcardmember\s*serv|\bcard\s*(?:srvc|svcs?|services?)\b|\bapplecard\b|\bbarclaycard\b|\bcredit\s*card\s*(?:auto\s*pay|pmt|pymt|payment|epay)\b|\bcreditcard\b|\bcard\s*(?:pmt|pymt|autopay|auto\s*pay)\b`
+/** Issuers that don't make car loans, so "AUTO PAYMENT" from them is a card autopay. */
+const CARD_ISSUER = String.raw`\b(?:amex|american\s+express|discover|citi|barclays|synchrony)\b`
+/** Banks that also make car loans: "WELLS FARGO AUTO PAYMENT" may be either, so it isn't read as a card. */
+const BANK_ISSUER = String.raw`\b(?:chase|wells\s+fargo|bank\s+of\s+america|bk\s+of\s+amer|us\s+bank|capital\s+one)\b`
+const NOT_AUTO_PAYMENT = String.raw`(?!.*\bauto\s+(?:pmt|pymt|payment)\b)`
 const PAY = String.raw`\b(?:autopay|auto\s*pay|pmt|pymt|payment|e-?payment|epay)\b`
 /**
  * How a bank account words a payment to a card issuer: card-specific tokens, or an issuer's
  * name with payment wording in either order ("CITI AUTOPAY", "ACH PMT AMEX"). Not a bare
  * "EPAY", which utilities use too, nor "CARD PAYMENT", which UK banks write on every debit-card
- * purchase; and not a bank's loan, lease or insurance payment ("WELLS FARGO AUTO PAYMENT").
+ * purchase; and not a loan, lease or insurance payment ("WELLS FARGO AUTO PAYMENT").
  */
-const CARD_PAYMENT_SENT = new RegExp(`^${NOT_A_CARD}.*(?:${CARD_TOKEN}|${ISSUER}.*${PAY}|${PAY}.*${ISSUER})`, 'i')
+export const CARD_PAYMENT_SENT = new RegExp(
+  `^${NOT_A_CARD}(?:.*(?:${CARD_TOKEN}|${CARD_ISSUER}.*${PAY}|${PAY}.*${CARD_ISSUER})|${NOT_AUTO_PAYMENT}.*(?:${BANK_ISSUER}.*${PAY}|${PAY}.*${BANK_ISSUER}))`,
+  'i',
+)
 /** Paychecks are never one side of an internal transfer, even when the amount matches. */
 const PAYROLL = /\bpayroll\b|\bpayrl\b|\bpaycheck\b|\bdir(?:ect)?\s*dep(?:osit)?\b|\bsalary\b|\badp\b|\bgusto\b|\bpaychex\b/i
 
@@ -83,27 +119,29 @@ const isCardPaymentReceived = (tx: Transaction): boolean =>
 
 /**
  * How strongly a same-amount debit and credit read as two sides of one transfer; 0 if not.
- * Pairing takes stronger readings first, so a weak one never takes a partner from a strong one:
- *  3 — a card-side payment line, and a debit worded like a card payment (CARD_PAYMENT_SENT);
- *  2 — terser card-side wording and a card-payment debit; a card-side payment line and a
- *      transfer-worded debit; a transfer word on both sides; or a peer payment on both sides;
- *  1 — a transfer word on one side and a plain deposit or withdrawal on the other.
- * Never: a peer payment with anything but a peer payment; a card-side payment with a bill;
- * ACH alone, which most electronic bills and income carry; a check, cash or bonus deposit.
+ * Each tier is paired before the next, so a weaker reading never takes a stronger one's partner:
+ *  4 — a card-side payment line, and a debit worded like a card payment (CARD_PAYMENT_SENT);
+ *  3 — terser card-side wording and a card-payment debit; a transfer word on both sides; or a
+ *      peer payment to and from the same person on the same service;
+ *  2 — a transfer word on one side and a plain deposit or withdrawal on the other;
+ *  1 — a card-side payment line and a transfer-worded debit. The card line is a transfer on
+ *      its own already, so this tier only claims debits nothing else wanted.
+ * Never: a peer payment with anything else; a card-side payment with a bill; ACH alone, which
+ * most electronic bills and income carry; a check, cash or bonus deposit.
  */
 function pairStrength(debit: Transaction, credit: Transaction): number {
   const out = debit.description
   const into = credit.description
-  if (P2P_WORD.test(out) || P2P_WORD.test(into)) return P2P_WORD.test(out) && P2P_WORD.test(into) ? 2 : 0
+  if (P2P_WORD.test(out) || P2P_WORD.test(into)) return samePeerTransfer(out, into) ? 3 : 0
   if (isCardPaymentReceived(credit)) {
-    if (CARD_PAYMENT_SENT.test(out)) return 3
-    return TRANSFER_WORD.test(out) ? 2 : 0
+    if (CARD_PAYMENT_SENT.test(out)) return 4
+    return TRANSFER_WORD.test(out) ? 1 : 0
   }
-  if (CARD_PAYMENT_SENT.test(out)) return CARD_SIDE_PAYMENT.test(into) ? 2 : 0
+  if (CARD_PAYMENT_SENT.test(out)) return CARD_SIDE_PAYMENT.test(into) ? 3 : 0
   const outTransfer = TRANSFER_WORD.test(out)
   const intoTransfer = TRANSFER_WORD.test(into)
-  if (outTransfer && intoTransfer) return 2
-  if ((outTransfer && PLAIN_DEPOSIT.test(into)) || (intoTransfer && PLAIN_WITHDRAWAL.test(out))) return 1
+  if (outTransfer && intoTransfer) return 3
+  if ((outTransfer && PLAIN_DEPOSIT.test(into)) || (intoTransfer && PLAIN_WITHDRAWAL.test(out))) return 2
   return 0
 }
 
@@ -116,10 +154,10 @@ function pairStrength(debit: Transaction, credit: Transaction): number {
  * Phase 2 pairs a debit in one file with a credit in another: the two sides of one transfer
  * or card payment. A pair needs the exact same amount to the cent, dates at most
  * PAIR_WINDOW_DAYS calendar days apart, and wording that fits (pairStrength). Pairing is
- * one-to-one, so one card payment cannot cancel several similar-sized rows: strongest
- * wording first, then closest dates, then the rows with the fewest other candidates (so a
- * row with one possible partner isn't left unpaired by a row that had a choice). Phase 1 rows stay eligible as partners: that is how a checking-side card payment
- * ("... CRD AUTOPAY") becomes a transfer, by its card-side counterpart.
+ * one-to-one, so one card payment cannot cancel several similar-sized rows. Tiers are paired
+ * strongest first, each with a maximum matching (see maximumMatching). Phase 1 rows stay
+ * eligible as partners: that is how a checking-side card payment ("... CRD AUTOPAY") becomes a
+ * transfer, by its card-side counterpart.
  *
  * Rows within one file are never paired: without account identity a same-file debit and
  * credit are as likely to be a charge and its refund as a transfer.
@@ -173,23 +211,57 @@ function pairAcrossFiles(transactions: Transaction[]): Array<[string, string]> {
     }
   }
 
-  const alternatives = new Map<string, number>()
-  for (const { debit, credit } of candidates) {
-    alternatives.set(debit.id, (alternatives.get(debit.id) ?? 0) + 1)
-    alternatives.set(credit.id, (alternatives.get(credit.id) ?? 0) + 1)
-  }
-  const choices = (c: PairCandidate): number =>
-    (alternatives.get(c.debit.id) ?? 0) + (alternatives.get(c.credit.id) ?? 0)
-  // Array.prototype.sort is stable, so full ties keep input order.
-  candidates.sort((a, b) => b.strength - a.strength || a.days - b.days || choices(a) - choices(b))
-
   const used = new Set<string>()
   const pairs: Array<[string, string]> = []
-  for (const { debit, credit } of candidates) {
-    if (used.has(debit.id) || used.has(credit.id)) continue
-    used.add(debit.id)
-    used.add(credit.id)
-    pairs.push([debit.id, credit.id])
+  for (const strength of [4, 3, 2, 1]) {
+    const tier = candidates.filter(
+      (c) => c.strength === strength && !used.has(c.debit.id) && !used.has(c.credit.id),
+    )
+    for (const [debitId, creditId] of maximumMatching(tier)) {
+      used.add(debitId)
+      used.add(creditId)
+      pairs.push([debitId, creditId])
+    }
   }
   return pairs
+}
+
+/**
+ * Closest dates first, then augmenting paths for any debit that left unpaired, so the result
+ * has as many pairs as these candidates allow. A recurring same-amount transfer that posts
+ * late, into the next one's window, then can't cost two rows their partners.
+ */
+function maximumMatching(candidates: PairCandidate[]): Array<[string, string]> {
+  const options = new Map<string, PairCandidate[]>()
+  for (const c of candidates) {
+    const list = options.get(c.debit.id)
+    if (list) list.push(c)
+    else options.set(c.debit.id, [c])
+  }
+  for (const list of options.values()) list.sort((a, b) => a.days - b.days)
+
+  const debitOfCredit = new Map<string, string>()
+  const paired = new Set<string>()
+  for (const c of [...candidates].sort((a, b) => a.days - b.days)) {
+    if (paired.has(c.debit.id) || debitOfCredit.has(c.credit.id)) continue
+    debitOfCredit.set(c.credit.id, c.debit.id)
+    paired.add(c.debit.id)
+  }
+
+  const augment = (debitId: string, tried: Set<string>): boolean => {
+    for (const { credit } of options.get(debitId) ?? []) {
+      if (tried.has(credit.id)) continue
+      tried.add(credit.id)
+      const holder = debitOfCredit.get(credit.id)
+      if (holder === undefined || augment(holder, tried)) {
+        debitOfCredit.set(credit.id, debitId)
+        return true
+      }
+    }
+    return false
+  }
+  for (const debitId of options.keys()) {
+    if (!paired.has(debitId) && augment(debitId, new Set())) paired.add(debitId)
+  }
+  return [...debitOfCredit].map(([creditId, debitId]) => [debitId, creditId])
 }

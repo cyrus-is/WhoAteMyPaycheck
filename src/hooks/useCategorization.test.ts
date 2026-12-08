@@ -240,4 +240,51 @@ describe('useCategorization — offline-first classification', () => {
       vi.doUnmock('../lib/categorize')
     }
   })
+
+  it('keeps a Claude answer that arrives for a row paired while the run was in flight', async () => {
+    let finish: () => void = () => {}
+    const categorizeTransactions = vi.fn(
+      (transactions: { id: string }[]) =>
+        new Promise((resolve) => {
+          finish = () => resolve(transactions.map((tx) => ({ id: tx.id, category: 'Shopping', subcategory: 'Online shopping' })))
+        }),
+    )
+    vi.doMock('../lib/categorize', () => ({ categorizeTransactions }))
+    try {
+      const { result } = renderHook(() => useCategorization('sk-ant-test-key'))
+      const row = () => result.current.allTransactions.find((tx) => tx.description === 'NORTHWIND TRNSFR')
+      const remove = (name: string) => {
+        const file = result.current.files.find((f) => f.name === name)!
+        act(() => result.current.handleRemove(file.id))
+      }
+
+      // joint.csv's debit is closer to the deposit, so it takes it and NORTHWIND goes to Claude.
+      await act(async () => {
+        await result.current.handleFiles([
+          debitCreditFile('checking.csv', ['01/10/2024,NORTHWIND TRNSFR,500.00,']),
+          debitCreditFile('joint.csv', ['01/11/2024,SOUTHWIND TRNSFR,500.00,']),
+          debitCreditFile('savings.csv', ['01/11/2024,DEPOSIT,,500.00']),
+        ])
+      })
+      expect(row()?.category).not.toBe('Transfer')
+      let run: Promise<void> = Promise.resolve()
+      act(() => {
+        run = result.current.handleCategorize()
+      })
+      await vi.waitFor(() => expect(categorizeTransactions).toHaveBeenCalled())
+
+      // Removing joint.csv mid-run frees the deposit, and NORTHWIND pairs with it.
+      remove('joint.csv')
+      expect(row()?.category).toBe('Transfer')
+      await act(async () => {
+        finish()
+        await run
+      })
+
+      remove('savings.csv')
+      expect(row()).toMatchObject({ category: 'Shopping', subcategory: 'Online shopping' })
+    } finally {
+      vi.doUnmock('../lib/categorize')
+    }
+  })
 })

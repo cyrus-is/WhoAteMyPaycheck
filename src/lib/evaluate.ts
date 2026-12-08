@@ -108,7 +108,7 @@ export const transferKeywordClassifier: OfflineClassifier = (row) => {
  * pipeline. Its printed accuracy is therefore raw bank-column agreement with gold, not the
  * pipeline's actual Layer-3 accuracy; only combinedOfflineClassifier reflects real pipeline
  * behavior (transfers, then the shipped dictionary, then the merchant regex table, then
- * bank category, same order as useCategorization.ts:handleFiles).
+ * bank category, same order as lib/classifyOffline.ts).
  */
 export const bankCategoryClassifier: OfflineClassifier = (row) =>
   classifyByBankCategory(row.bankCategory, row.type)?.category ?? null

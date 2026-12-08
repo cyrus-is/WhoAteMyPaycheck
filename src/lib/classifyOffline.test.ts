@@ -53,7 +53,7 @@ describe('classifyOffline', () => {
       ),
     }
     const paired = classifyOffline([classified, savings])
-    expect(categoryOf(paired, 'out')?.category).toBe('Transfer')
+    expect(categoryOf(paired, 'out')).toMatchObject({ category: 'Transfer', subcategory: 'Transfer' })
     const released = classifyOffline(paired.filter((f) => f.name !== 'savings.csv'))
     expect(categoryOf(released, 'out')).toMatchObject({ category: 'Shopping', subcategory: 'Online Retail' })
     expect(categoryOf(released, 'out')?.beforeTransfer).toBeUndefined()
