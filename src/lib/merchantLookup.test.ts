@@ -466,6 +466,10 @@ describe('classifyByMerchant — bills, card payments and peer payments', () => 
     'DISCOVER E-PAYMENT',
     'CARDMEMBER SERV WEB PYMT',
     'CREDIT CARD PAYMENT',
+    'ACH PMT AMEX',
+    'CITI AUTOPAY PAYMENT',
+    'WELLS FARGO CARD CCPYMT',
+    'BARCLAYCARD US CREDITCARD',
   ])('an unpaired card payment %j from a bank account stays visible as spending', (description) => {
     expect(classifyByMerchant(description, 'debit')).toMatchObject({ category: 'Other', subcategory: 'Card Payment' })
   })
@@ -499,5 +503,33 @@ describe('classifyByMerchant — bills, card payments and peer payments', () => 
     expect(classifyByMerchant('VANGUARD BUY INVESTMENT', 'debit')?.category).toBe('Transfer')
     expect(classifyByMerchant('ACH DEBIT WEALTHFRONT', 'debit')?.category).toBe('Transfer')
     expect(classifyByMerchant('FIDELITY NETBENEFITS RSU SALE', 'credit')?.category).not.toBe('Transfer')
+  })
+
+  it.each([
+    'FIDELITY & GUARANTY LIFE INS PREM',
+    'MERRILL GARDENS RENT',
+    'FIDELITY NATIONAL TITLE',
+    'ACORNS SUBSCRIPTION FEE',
+    'VANGUARD CLEANING SYSTEMS',
+  ])('does not mistake %j for a brokerage contribution', (description) => {
+    expect(classifyByMerchant(description, 'debit')?.category).not.toBe('Transfer')
+  })
+
+  it.each(['ETRADE CLEARING DES:ACH', 'E*TRADE ACH TRANSFER', 'SCHWAB BROKERAGE MONEYLINK', 'FIDELITY INVESTMENTS ACH'])(
+    'treats %j as money into a brokerage',
+    (description) => {
+      expect(classifyByMerchant(description, 'debit')?.category).toBe('Transfer')
+    },
+  )
+
+  it('lets a Housing rule claim a rent or mortgage paid by Zelle', () => {
+    expect(classifyByMerchant('ZELLE PAYMENT TO NORTHWIND MORTGAGE', 'debit')).toMatchObject({ category: 'Housing', subcategory: 'Mortgage' })
+    expect(classifyByMerchant('ZELLE TO OAKWOOD APTS RENT', 'debit')).toMatchObject({ category: 'Housing', subcategory: 'Rent' })
+  })
+
+  it('does not file money in from a mortgage servicer as a mortgage payment', () => {
+    for (const description of ['MORTGAGE ESCROW REFUND', 'ROCKET MORTGAGE', 'MR COOPER ESCROW REFUND']) {
+      expect(classifyByMerchant(description, 'credit')?.subcategory).not.toBe('Mortgage')
+    }
   })
 })
