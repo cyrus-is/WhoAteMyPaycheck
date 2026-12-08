@@ -843,4 +843,17 @@ describe('detectTransfers — peer payments', () => {
     ]
     expect([...detectTransfers(txns)].sort()).toEqual(['cash', 'venmo'])
   })
+
+  it('pairs a peer transfer to yourself worded without TO or FROM', () => {
+    const txns = [
+      makeTx({ id: 'out', type: 'debit', amount: 2000, sourceFile: 'checking.csv', date: new Date('2024-02-01'), description: 'ZELLE PAYMENT ALEX DOE' }),
+      makeTx({ id: 'in', type: 'credit', amount: 2000, sourceFile: 'savings.csv', date: new Date('2024-02-02'), description: 'ZELLE FROM ALEX DOE' }),
+    ]
+    expect([...detectTransfers(txns)].sort()).toEqual(['in', 'out'])
+    const other = [
+      makeTx({ id: 'out', type: 'debit', amount: 2000, sourceFile: 'checking.csv', date: new Date('2024-02-01'), description: 'ZELLE PAYMENT JOHN SMITH' }),
+      makeTx({ id: 'in', type: 'credit', amount: 2000, sourceFile: 'savings.csv', date: new Date('2024-02-02'), description: 'ZELLE FROM JANE SMITH' }),
+    ]
+    expect(detectTransfers(other).has('out')).toBe(false)
+  })
 })

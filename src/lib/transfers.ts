@@ -113,13 +113,13 @@ const nameWords = (description: string): string[] =>
     .map((w) => w.replace(/[^A-Z]/g, ''))
     .filter((w) => w.length >= 2 && !NOT_A_NAME.has(w))
 /**
- * The counterparty's name words: what follows TO or FROM (or, failing those, a "*" or ";"
- * after the app's name: "CASH APP*JANE DOE"), up to a bank field ("DES:", "ID:", "INDN:", which
- * can carry the account holder's own name), a memo ("for ...", a quote) or a reference. Empty
- * when the line names no counterparty.
+ * The counterparty's name words: what follows TO or FROM; failing those, a "*" or ";" after
+ * the app's name ("CASH APP*JANE DOE"); failing those, the whole line ("ZELLE PAYMENT ALEX
+ * DOE", whose app and payment words aren't names). Up to a bank field ("DES:", "ID:", "INDN:",
+ * which can carry the account holder's own name), a memo ("for ...", a quote) or a reference.
  */
 const counterparty = (description: string): string[] => {
-  const after = /\b(?:to|from)\s+(.*)$/i.exec(description)?.[1] ?? /[*;]\s*(.*)$/.exec(description)?.[1] ?? ''
+  const after = /\b(?:to|from)\s+(.*)$/i.exec(description)?.[1] ?? /[*;]\s*(.*)$/.exec(description)?.[1] ?? description
   return nameWords(after.split(/\b(?:des|id|indn|co\s*id|conf|ref|memo|for)\b|["#:]/i)[0])
 }
 /**

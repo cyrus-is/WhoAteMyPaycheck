@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { apiDescription, categorizeTransactions, normalizeSubcategory, SUBCATEGORY_TAXONOMY } from './categorize'
+import { categorizeTransactions, normalizeSubcategory, SUBCATEGORY_TAXONOMY } from './categorize'
 import { clearCache, setCached } from './categorizationCache'
 import type { Transaction } from './types'
 
@@ -335,13 +335,6 @@ describe('categorizeTransactions — bank fields stay out of the request', () =>
     clearCache()
     const mockCreate = await getMockCreate()
     mockCreate.mockReset()
-  })
-
-  it('strips the holder name and IDs from a BofA ACH line', () => {
-    expect(apiDescription('NORTHWIND RO 27 DES:CPC-CLIENT ID:XXXXX1234 INDN:ALEX DOE CO ID:9000313004 PPD')).toBe(
-      'NORTHWIND RO 27 DES:CPC-CLIENT PPD',
-    )
-    expect(apiDescription('OBSCURE VENDOR 1234')).toBe('OBSCURE VENDOR 1234')
   })
 
   it('sends the stripped description to the API', async () => {
