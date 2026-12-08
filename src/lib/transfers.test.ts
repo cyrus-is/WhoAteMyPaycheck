@@ -1336,4 +1336,31 @@ describe('detectTransfers — peer payments', () => {
       expect(performance.now() - start).toBeLessThan(1000)
     })
   })
+
+  it('does not pair a transfer with a deposit or withdrawal that names someone else', () => {
+    // The transfer side is a transfer on its own wording; the question is the plain side.
+    const flagged = (out: string, into: string) =>
+      detectTransfers([
+        makeTx({ id: 'out', type: 'debit', amount: 640, sourceFile: 'a.csv', date: new Date('2024-02-01'), description: out }),
+        makeTx({ id: 'in', type: 'credit', amount: 640, sourceFile: 'b.csv', date: new Date('2024-02-02'), description: into }),
+      ])
+    expect(flagged('ONLINE TRANSFER TO SAVINGS', 'Deposit from ACME INC').has('in')).toBe(false)
+    expect(flagged('Withdrawal to JOHN SMITH', 'ONLINE TRANSFER FROM CHECKING').has('out')).toBe(false)
+    // Still pairs when the plain side names nobody, or the user's own account.
+    expect(flagged('ONLINE TRANSFER TO SAVINGS', 'DEPOSIT').has('in')).toBe(true)
+    expect(flagged('Withdrawal to 360 Performance Savings XXXXXXX1234', 'ONLINE TRANSFER FROM CHECKING').has('out')).toBe(true)
+  })
+
+  it('reads initials after TO or FROM as a person, not an account', () => {
+    const txns = [
+      makeTx({ id: 'out', type: 'debit', amount: 300, sourceFile: 'a.csv', date: new Date('2024-02-01'), description: 'TFR TO J K' }),
+      makeTx({ id: 'in', type: 'credit', amount: 300, sourceFile: 'b.csv', date: new Date('2024-02-02'), description: 'TFR FROM J K' }),
+    ]
+    expect(detectTransfers(txns).has('out')).toBe(false)
+    const own = [
+      makeTx({ id: 'out', type: 'debit', amount: 300, sourceFile: 'a.csv', date: new Date('2024-02-01'), description: 'TFR TO ...1234' }),
+      makeTx({ id: 'in', type: 'credit', amount: 300, sourceFile: 'b.csv', date: new Date('2024-02-02'), description: 'TFR FROM ...5678' }),
+    ]
+    expect([...detectTransfers(own)].sort()).toEqual(['in', 'out'])
+  })
 })

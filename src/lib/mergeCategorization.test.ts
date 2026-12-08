@@ -81,4 +81,20 @@ describe('mergeCategorization', () => {
     })
     expect(rows(merged).a).toBe(offline)
   })
+
+  it("gives a row Claude skipped after a mode change the offline layers' answer it had", () => {
+    const merged = mergeCategorization(
+      file(
+        tx('known', 'NETFLIX.COM', { category: 'Subscriptions', subcategory: 'Streaming' }),
+        tx('held', 'NETFLIX.COM', { category: 'Transfer', beforeTransfer: { category: 'Subscriptions', subcategory: 'Streaming', source: undefined } }),
+      ),
+      [
+        { id: 'known', category: 'Other', subcategory: '' },
+        { id: 'held', category: 'Other', subcategory: '' },
+      ],
+      { modeChangedRun: true, heldAtStart: new Set() },
+    )
+    expect(rows(merged).known).toMatchObject({ category: 'Subscriptions', subcategory: 'Streaming' })
+    expect(rows(merged).held).toMatchObject({ category: 'Transfer', beforeTransfer: { category: 'Subscriptions', subcategory: 'Streaming' } })
+  })
 })

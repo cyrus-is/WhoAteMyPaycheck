@@ -6,6 +6,14 @@ export function defaultCategory(type: Transaction['type']): string {
 }
 
 /**
+ * categorize.ts's stand-in for a row Claude left out of its reply: "Other" with no subcategory.
+ * Not an answer: it isn't cached, and the row is left unanswered so it is retried.
+ */
+export function isSkippedPlaceholder(answer: { category: string; subcategory: string }): boolean {
+  return answer.category === 'Other' && answer.subcategory === ''
+}
+
+/**
  * A transaction still sitting at parser.ts's type-based default (Income for credit / Other
  * for debit) with no subcategory has not been touched by any classification layer yet. This
  * also covers the categorize.ts Claude-failure fallback, which writes {category: 'Other',

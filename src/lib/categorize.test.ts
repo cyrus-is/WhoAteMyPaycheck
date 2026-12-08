@@ -350,4 +350,16 @@ describe('categorizeTransactions — bank fields stay out of the request', () =>
     expect(sent).not.toContain('XXXXX1234')
     expect(sent).not.toContain('9000313004')
   })
+
+  it("doesn't cache a row Claude skipped, so a retry reaches Claude", async () => {
+    const mockCreate = await getMockCreate()
+    mockCreate.mockResolvedValue(mockResponse([]))
+    const txns = [makeTx({ id: 'tx-1', description: 'OBSCURE VENDOR 1234', amount: 60 })]
+    expect((await categorizeTransactions(txns, 'test-key'))[0]).toMatchObject({ category: 'Other', subcategory: '' })
+
+    mockCreate.mockClear()
+    mockCreate.mockResolvedValue(mockResponse([{ id: 'tx-1', category: 'Shopping', subcategory: 'General' }]))
+    expect((await categorizeTransactions(txns, 'test-key'))[0].category).toBe('Shopping')
+    expect(mockCreate).toHaveBeenCalledTimes(1)
+  })
 })

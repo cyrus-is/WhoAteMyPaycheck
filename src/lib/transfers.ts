@@ -65,9 +65,17 @@ const ACCOUNT_NUMBER = /^(?:[x*.]{2,}\s*)?\d{2,}/i
 const targetOf = (description: string): string | undefined => /.*\b(?:to|from)\s+(.*)$/i.exec(description)?.[1]
 /** A loan, or someone else's account, even where an account word appears ("NORTHWIND BANK LOAN"). */
 const NOT_OWN_ACCOUNT = /\b(?:loans?|mortgage|mtg|lending|heloc|lease)\b|\b(?:acct|account)\s+of\b/i
-/** The text after TO/FROM names one of the user's accounts, or has no words at all. */
+/**
+ * The text after TO/FROM names one of the user's accounts, or has no letters at all ("TO
+ * ...1234"). Initials are a person ("TFR FROM J K").
+ */
 const namesOwnAccount = (target: string): boolean =>
-  !NOT_OWN_ACCOUNT.test(target) && (!/[a-z]{2,}/i.test(target) || ACCOUNT_REF.test(target) || ACCOUNT_NUMBER.test(target))
+  !NOT_OWN_ACCOUNT.test(target) && (!/[a-z]/i.test(target) || ACCOUNT_REF.test(target) || ACCOUNT_NUMBER.test(target))
+/** No TO/FROM, or one that names the user's own account: not money to or from someone else. */
+const notToSomeoneElse = (description: string): boolean => {
+  const target = targetOf(description)
+  return target === undefined || namesOwnAccount(target)
+}
 /**
  * Transfer wording that moves the user's own money: not one to or from a person ("WEB TFR TO A
  * LEE", "TFR FROM PARTNER"), which has a name after TO/FROM and nothing naming an account. That
@@ -75,9 +83,7 @@ const namesOwnAccount = (target: string): boolean =>
  * a returned or reversed transfer, which undoes one.
  */
 const ownTransfer = (description: string): boolean => {
-  if (!TRANSFER_WORD.test(description) || REVERSED.test(description)) return false
-  const target = targetOf(description)
-  return target === undefined || namesOwnAccount(target)
+  return TRANSFER_WORD.test(description) && !REVERSED.test(description) && notToSomeoneElse(description)
 }
 /** Names one of the user's accounts after TO/FROM ("Withdrawal to 360 Performance Savings XXXXXXX1234"). */
 const toOwnAccount = (description: string): boolean => {
@@ -667,7 +673,9 @@ function pairStrength(debit: Transaction, credit: Transaction): number {
   const intoTransfer = ownTransfer(into)
   if (outTransfer && intoTransfer) return 4
   if ((CARD_SIDE_TRANSFER.test(into) || CARD_SIDE_FROM.test(into)) && !REVERSED.test(into) && CARD_PAYMENT_SENT.test(out)) return 3
-  if ((outTransfer && PLAIN_DEPOSIT.test(into)) || (intoTransfer && PLAIN_WITHDRAWAL.test(out))) return 2
+  // The plain side mustn't name someone else either ("Deposit from ACME INC" is a payment in).
+  if (outTransfer && PLAIN_DEPOSIT.test(into) && notToSomeoneElse(into)) return 2
+  if (intoTransfer && PLAIN_WITHDRAWAL.test(out) && notToSomeoneElse(out)) return 2
   if (PLAIN_WITHDRAWAL.test(out) && PLAIN_DEPOSIT.test(into) && toOwnAccount(out) && toOwnAccount(into)) return 2
   return 0
 }
