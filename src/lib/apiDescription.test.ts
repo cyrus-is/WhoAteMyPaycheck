@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { apiDescription } from './apiDescription'
+import source from './apiDescription.ts?raw'
 
 describe('apiDescription', () => {
   it('strips the holder name and IDs from a BofA ACH line', () => {
@@ -26,5 +27,21 @@ describe('apiDescription', () => {
   it('strips a holder ID without digits, and masked account numbers anywhere', () => {
     expect(apiDescription('NORTHWIND CORP SEC:WEB IND ID:ALEXDOE IND NAME:ALEX DOE')).toBe('NORTHWIND CORP SEC:WEB')
     expect(apiDescription('NORTHWIND CORP PAYMENT ACCT XXXX1234 INDN:ALEX DOE TEL')).toBe('NORTHWIND CORP PAYMENT ACCT TEL')
+  })
+
+  it('strips account numbers masked with dots or spaced, or written after an account word', () => {
+    expect(apiDescription('PAYMENT TO NORTHWIND ACCT ...4321')).toBe('PAYMENT TO NORTHWIND ACCT')
+    expect(apiDescription('NORTHWIND ACCT XXXX 4321 WEB')).toBe('NORTHWIND ACCT WEB')
+    expect(apiDescription('NORTHWIND ACCT 0012345678 WEB')).toBe('NORTHWIND ACCT WEB')
+    expect(apiDescription('NORTHWIND ACCOUNT #: 123456 WEB')).toBe('NORTHWIND ACCOUNT WEB')
+  })
+
+  it('keeps short numbers that are part of a merchant name', () => {
+    expect(apiDescription('NORTHWIND STORE 1234 SEATTLE WA')).toBe('NORTHWIND STORE 1234 SEATTLE WA')
+    expect(apiDescription('7-ELEVEN 32145')).toBe('7-ELEVEN 32145')
+  })
+
+  it('has no regex lookbehind, which Safari before 16.4 cannot parse', () => {
+    expect(source).not.toMatch(/\(\?<[!=]/)
   })
 })

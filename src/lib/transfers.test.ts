@@ -857,12 +857,12 @@ describe('detectTransfers — peer payments', () => {
     expect(detectTransfers(other).has('out')).toBe(false)
   })
 
-  it('does not count a state code as a name word', () => {
+  it('pairs a transfer to yourself when your surname is also a state code', () => {
     const txns = [
-      makeTx({ id: 'out', type: 'debit', amount: 50, sourceFile: 'checking.csv', date: new Date('2024-02-01'), description: 'ZELLE TO SAM CA' }),
-      makeTx({ id: 'in', type: 'credit', amount: 50, sourceFile: 'savings.csv', date: new Date('2024-02-03'), description: 'ZELLE FROM SAM CA' }),
+      makeTx({ id: 'out', type: 'debit', amount: 2000, sourceFile: 'checking.csv', date: new Date('2024-02-01'), description: 'ZELLE TO WEI MA' }),
+      makeTx({ id: 'in', type: 'credit', amount: 2000, sourceFile: 'savings.csv', date: new Date('2024-02-02'), description: 'ZELLE FROM WEI MA' }),
     ]
-    expect(detectTransfers(txns).has('out')).toBe(false)
+    expect([...detectTransfers(txns)].sort()).toEqual(['in', 'out'])
   })
 
   it('treats a peer payment to a payee named like an issuer as a peer payment', () => {

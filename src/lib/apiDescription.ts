@@ -10,8 +10,10 @@ const HOLDER_NAME = new RegExp(String.raw`\b(?:INDN|IND\s*NAME)\s*:.*?(?=\s+${FI
 const ID_FIELD = /\b(?:(?:CO|IND|ORIG)\s*ID|TRACE\s*#?|EED|TRN)\s*:\s*\S*/gi
 /** BofA's bare "ID:" field, one token: an account number, or the payee ("ID:UBER"). */
 const BARE_ID = /\bID\s*:\s*(\S*)/gi
-/** A masked account number anywhere ("ACCT XXXX1234", "Confirmation# *****5678"). */
-const MASKED_NUMBER = /(?<![A-Za-z0-9])[X*]{2,}\d{2,}/gi
+/** A masked account number anywhere ("ACCT XXXX1234", "XXXX 1234", "ACCT ...1234", "Confirmation# *****5678"). */
+const MASKED_NUMBER = /(^|[^A-Za-z0-9])[X*.]{2,}\s?\d{2,}/gi
+/** An account number after an account word ("ACCT 0012345678", "ACCOUNT #: 1234"); the word stays. */
+const ACCOUNT_NUMBER = /\b(ACCT|ACCOUNT|A\/C)(\s*(?:#|NO\.?|NUMBER)?\s*:?\s*)\d{4,}\b/gi
 
 /**
  * A description as sent to the API: the merchant's words, without the holder's name or
@@ -23,7 +25,8 @@ export function apiDescription(description: string): string {
     .replace(HOLDER_NAME, '')
     .replace(ID_FIELD, '')
     .replace(BARE_ID, (field, value: string) => (/\d/.test(value) ? '' : field))
-    .replace(MASKED_NUMBER, '')
+    .replace(MASKED_NUMBER, '$1')
+    .replace(ACCOUNT_NUMBER, '$1')
     .replace(/\s+/g, ' ')
     .trim()
 }

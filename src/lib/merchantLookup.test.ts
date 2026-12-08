@@ -599,6 +599,7 @@ describe('classifyByMerchant — bills, card payments and peer payments', () => 
 
   it('files a returned peer payment with the payments it undoes', () => {
     expect(classifyByMerchant('ZELLE PAYMENT RETURNED JANE DOE', 'credit')).toMatchObject({ category: 'Other', subcategory: 'Peer Payment' })
+    expect(classifyByMerchant('ZELLE CHARGEBACK JANE DOE', 'credit')).toMatchObject({ category: 'Other', subcategory: 'Peer Payment' })
   })
 
   it('lets the property tax and donation rules see a peer payment first', () => {

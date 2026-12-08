@@ -103,10 +103,11 @@ const NOT_A_NAME = new Set([
   'RECEIVED', 'RECD', 'TRANSFER', 'XFER', 'WEB', 'ONLINE', 'MOBILE', 'INST', 'INSTANT', 'CONF', 'REF',
   'DEBIT', 'CREDIT', 'ACH', 'THE', 'AND', 'FOR', 'CASHOUT', 'ADDFUNDS', 'CASHAPP', 'SQUARECASH', 'INC', 'LLC',
   'ID', 'OF', 'ON', 'AT', 'BY', 'IN', 'CO', 'NO', 'RE', 'PD', 'CR', 'DR',
-  // US state codes: a city and state after the name aren't part of it ("ZELLE TO SAM CA").
-  ...'AL AK AZ AR CA CT DE FL GA HI IL IA KS KY LA ME MD MA MI MN MS MO MT NE NV NH NJ NM NY NC ND OH OK OR PA RI SC SD TN TX UT VT VA WA WV WI WY DC'.split(' '),
   // Titles and suffixes, and "ST" (street, saint) and "US": not what tells two people apart.
-  'JR', 'SR', 'ST', 'US', 'MR', 'MRS', 'MS', 'II', 'III', 'IV',
+  // Not state codes, though: some are surnames ("WEI MA", "OH", "DE").
+  'JR', 'SR', 'ST', 'US', 'MR', 'MRS', 'II', 'III', 'IV',
+  // A returned payment's wording, so it is shown under the payee it undoes.
+  'RETURN', 'RETURNED', 'REVERSAL', 'REVERSED', 'REFUND', 'REFUNDED', 'CHARGEBACK', 'NSF', 'ITEM',
 ])
 /** Name-like words: confirmation codes carry digits, so they are dropped. */
 const nameWords = (description: string): string[] =>
@@ -248,7 +249,7 @@ const toCents = (amount: number): number => Math.round(amount * 100)
 const CARD_SIDE_TRANSFER = /\btransfer\s+from\s+(?:acct|account)\s+ending\s+(?:in\s+)?\d{2,}\b/i
 
 /** A payment that bounced or was undone: never the card side of a payment that went through. */
-const REVERSED = /\b(?:reversal|reversed|returned?|refund(?:ed)?|chargeback|nsf)\b/i
+export const REVERSED = /\b(?:reversal|reversed|returned?|refund(?:ed)?|chargeback|nsf)\b/i
 
 const isCardPaymentReceived = (tx: Transaction): boolean =>
   tx.type === 'credit' && !REVERSED.test(tx.description) && CARD_PAYMENT_RECEIVED.some((p) => p.test(tx.description))

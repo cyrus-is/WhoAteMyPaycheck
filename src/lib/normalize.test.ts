@@ -160,13 +160,14 @@ describe('normalizeVendorName — peer payments', () => {
     expect(sitter).not.toBe('Zelle')
   })
 
-})
-
-describe('normalizeVendorName — peer payments', () => {
   it('groups peer payments by app and payee, not by their IDs and dates', () => {
     expect(normalizeVendorName('VENMO PAYMENT 1023456789 WEB ID: 3264681992')).toBe('Venmo')
     expect(normalizeVendorName('VENMO PAYMENT 1098765432 WEB ID: 3264681992')).toBe('Venmo')
     expect(normalizeVendorName('ZELLE TO JANE SITTER ON 01/10 REF # PP0ABC')).toBe('Zelle Jane Sitter')
     expect(normalizeVendorName('ZELLE TO JANE SITTER ON 02/10 REF # PP0XYZ')).toBe('Zelle Jane Sitter')
+  })
+
+  it('shows a returned peer payment under the payee it undoes', () => {
+    expect(normalizeVendorName('ZELLE PAYMENT RETURNED JANE DOE')).toBe(normalizeVendorName('ZELLE TO JANE DOE'))
   })
 })

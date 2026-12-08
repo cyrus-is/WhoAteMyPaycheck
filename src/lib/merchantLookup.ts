@@ -14,7 +14,7 @@
 
 import type { Category } from './types'
 import { normalizeMerchant, PROCESSOR_PREFIXES, stripProcessorPrefix } from './merchant'
-import { CARD_PAYMENT_SENT, CARD_PAYMENT_TOKEN } from './transfers'
+import { CARD_PAYMENT_SENT, CARD_PAYMENT_TOKEN, REVERSED } from './transfers'
 
 // Re-exported for callers/tests that used to import processor-prefix handling from here —
 // the canonical implementation now lives in merchant.ts alongside the rest of normalization.
@@ -712,7 +712,7 @@ const TRANSFER: MerchantRule[] = [
   // by transfers.ts's cross-file pairing when both accounts are loaded. Generic: the app's name
   // isn't the vendor, so display grouping uses the payee, not one "Zelle" bucket.
   // A returned peer payment undoes one sent: filed with it, so the two cancel.
-  { name: 'Peer Payment Returned', pattern: new RegExp(`^(?=.*(?:${PEER_APP.source})).*\\b(?:RETURNED?|REVERS(?:AL|ED)|REFUND(?:ED)?)\\b`, 'i'), category: 'Other', subcategory: 'Peer Payment', generic: true, requiresCredit: true },
+  { name: 'Peer Payment Returned', pattern: new RegExp(`^(?=.*(?:${PEER_APP.source})).*(?:${REVERSED.source})`, 'i'), category: 'Other', subcategory: 'Peer Payment', generic: true, requiresCredit: true },
   { name: 'Venmo',                pattern: /\bVENMO\b/i,                                    category: 'Transfer', subcategory: 'Transfer', generic: true, requiresCredit: true },
   { name: 'Zelle',                pattern: /\bZELLE\b/i,                                    category: 'Transfer', subcategory: 'Transfer', generic: true, requiresCredit: true },
   { name: 'Cash App',             pattern: /\bCASH\s*APP\b|SQUARE\s*CASH/i,                     category: 'Transfer', subcategory: 'Transfer', generic: true, requiresCredit: true },
