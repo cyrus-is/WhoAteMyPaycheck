@@ -204,7 +204,12 @@ function samePeerTransfer(out: string, into: string): boolean {
   if (!a.anchored && !b.anchored && service !== ZELLE) return false
   // A card-rail line ("CASH APP*JANE DOE SAN FRANCISCO CA", "VENMO *VISA DIRECT NEW YORK NY") ends
   // in a city: there, a shorter name inside a longer one counts only when read after TO or FROM.
-  if (service !== ZELLE && a.words.length !== b.words.length && !(a.words.length < b.words.length ? a : b).named) return false
+  if (service !== ZELLE && a.words.length !== b.words.length) {
+    const [shorter, longer] = a.words.length < b.words.length ? [a, b] : [b, a]
+    // Unless the shorter name starts the longer one: the name, then a city ("VENMO *ALEX DOE NEW YORK NY").
+    const starts = shorter.words.every((w, i) => longer.words[i] === w)
+    if (!shorter.named && !starts) return false
+  }
   return sameName(a, b)
 }
 /**
@@ -412,7 +417,9 @@ const REVERSED = /\b(?:reversal|reversed|returned?|refund(?:ed)?|chargeback|nsf)
 const RETURN_WORD = /\b(?:reversal|reversed|return(?:ed)?|rtn|cancell?ed|chargeback|nsf)\b/i
 /** How a bank posts a peer payment that never went through, on a line that names nobody ("VENMO CASHOUT FAILED"). */
 const FAILED_WORD =
-  /\b(?:expired|failed|declined|rejected|recall(?:ed)?|void(?:ed)?|bounced|unpaid|cancellation|cancel|reverse|rvsl|rev|ret|rtrn|retn|adj(?:ustment)?|stop\s+payment|stopped|undeliverable|unclaimed|insufficient)\b/i
+  /\b(?:expired|failed|declined|rejected|recall(?:ed)?|void(?:ed)?|bounced|unpaid|cancellation|reverse|adjustment|stop\s+payment|stopped|undeliverable|unclaimed|insufficient)\b/i
+/** Short forms of the same ("RVSL", "ADJ"), which also start names ("REV JOHN SMITH", "ADJ PLUMBING"): only right before a TO/FROM payee, or last on a line that names nobody. */
+const FAILED_ABBREVIATION = /\b(?:cancel|rev|ret|rvsl|rtrn|retn|adj)\b/i
 /** A return word a bank appends, even after a memo; not a bare "RETURN", which a memo can end with. */
 const TRAILING_RETURN = /\b(?:reversal|reversed|returned|rtn|cancell?ed|chargeback|nsf)\b/i
 /** After a FOR memo, a bank's appended word; not CANCELLED, which a memo ends with too ("FOR FLIGHT CANCELLED"). */
@@ -458,11 +465,14 @@ export function isPeerReturned(description: string, type?: 'debit' | 'credit'): 
   // ("SP *ZELLE RETURNED TO JANE DOE"). A "*" or ";" right after the name only separates it
   // ("CASH APP*RETURN JANE DOE").
   const app = P2P_WORD.exec(text)
-  if (app && (RETURN_WORD.test(text.slice(0, app.index)) || FAILED_WORD.test(text.slice(0, app.index)))) return true
+  // Not a failure word in a payee written before the app ("Online Transfer from ADJ PLUMBING via Zelle").
+  if (app && (RETURN_WORD.test(text.slice(0, app.index)) || FAILED_WORD.test(text.slice(0, app.index).split(/\b(?:to|from|via)\b/i)[0]))) return true
   const rest = text.slice(app ? app.index + app[0].length : 0).replace(/^\s*[*;]/, '')
   const payee = /\b(?:to|from)\b|[*;]/i.exec(rest)
   if (payee) {
-    if (RETURN_WORD.test(rest.slice(0, payee.index))) return true
+    const head = rest.slice(0, payee.index)
+    if (RETURN_WORD.test(head)) return true
+    if (/^\s*(?:to|from)\b/i.test(rest.slice(payee.index)) && (FAILED_WORD.test(head) || FAILED_ABBREVIATION.test(head))) return true
   } else {
     for (const word of rest.split(/[^a-z]+/i).filter(Boolean)) {
       if (!NOT_A_NAME.has(word.toUpperCase())) break
@@ -482,7 +492,7 @@ export function isPeerReturned(description: string, type?: 'debit' | 'credit'): 
   // A line that names nobody: a bare RETURN after an ACH entry code ("... CO ID:3264681992 WEB
   // RETURN"), or a failure word ("VENMO PAYMENT ... FAILED").
   if (side === undefined && /^return$/i.test(last) && /^(?:web|ppd|ccd|tel|nsf|ach|credit)$/i.test(previous)) return true
-  if (side === undefined && FAILED_WORD.test(last) && !namesSomeone(counterparty(text))) return true
+  if (side === undefined && (FAILED_WORD.test(last) || FAILED_ABBREVIATION.test(last)) && !namesSomeone(counterparty(text))) return true
   if (memo === null) return false
   return MEMO_END_RETURN.test(lastWord(description.replace(/"[^"]*"?|\s'[^']*'?/g, ' ')))
 }
@@ -626,6 +636,9 @@ function pairStrength(debit: Transaction, credit: Transaction): number {
 export function detectTransfers(transactions: Transaction[]): Set<string> {
   const transferIds = new Set<string>()
   const netted = nettedPeerPairs(transactions)
+  // A card statement: a file with a card's payment line. Its reversal of a payment that bounced is
+  // a transfer on its own; in a bank account, "PAYMENT REVERSAL" may take back income.
+  const cardFiles = new Set(transactions.filter(isCardLine).map((tx) => tx.sourceFile))
 
   for (const tx of transactions) {
     if (netted.has(tx.id)) {
@@ -638,7 +651,9 @@ export function detectTransfers(transactions: Transaction[]): Set<string> {
     // payment sent coming back isn't one, a payment received taken back is.
     const flagged = isPeerPayment(tx.description)
       ? (tx.type === 'credit') !== isPeerReturned(tx.description, tx.type) || isAppTopUp(tx.description)
-      : isCardLine(tx) || (tx.type === 'debit' && CARD_SIDE_REVERSAL.test(tx.description)) || TRANSFER_PATTERNS.some((p) => p.test(tx.description))
+      : isCardLine(tx) ||
+        (tx.type === 'debit' && cardFiles.has(tx.sourceFile) && CARD_SIDE_REVERSAL.test(tx.description)) ||
+        TRANSFER_PATTERNS.some((p) => p.test(tx.description))
     if (flagged) {
       transferIds.add(tx.id)
     }

@@ -1116,7 +1116,13 @@ describe('detectTransfers — peer payments', () => {
       }
     })
     it("hides a card's reversal of a payment, and nets a bill only after it was paid", () => {
-      expect(detectTransfers([makeTx({ id: 'x', type: 'debit', amount: 5, description: 'PAYMENT REVERSAL', sourceFile: 'card.csv' })]).has('x')).toBe(true)
+      const card = [
+        makeTx({ id: 'p', type: 'credit', amount: 5, description: 'PAYMENT THANK YOU', sourceFile: 'card.csv' }),
+        makeTx({ id: 'x', type: 'debit', amount: 5, description: 'PAYMENT REVERSAL', sourceFile: 'card.csv' }),
+      ]
+      expect(detectTransfers(card).has('x')).toBe(true)
+      // In a bank account it may take back income.
+      expect(detectTransfers([makeTx({ id: 'x', type: 'debit', amount: 5, description: 'PAYMENT REVERSAL', sourceFile: 'chk.csv' })]).has('x')).toBe(false)
       expect(detectTransfers([row('in', 'credit', 1, 'NORTHWIND LLC ACH PAYMENT'), row('bill', 'debit', 10, 'NORTHWIND LLC ACH PAYMENT')]).has('bill')).toBe(false)
     })
     it('reads the side a name follows, not the first TO', () => {
@@ -1153,6 +1159,15 @@ describe('detectTransfers — peer payments', () => {
     ])('pairs a Zelle %j with a receipt that does not name Zelle, %j', (out, into) => {
       expect(detectTransfers(across(out, into))).toEqual(new Set(['out', 'in']))
     })
+    it('pairs a card-rail line whose name is followed by a city', () => {
+      expect(detectTransfers(across('VENMO *ALEX DOE', 'VENMO *ALEX DOE NEW YORK NY'))).toEqual(new Set(['out', 'in']))
+    })
+    it.each(['ZELLE SEND REV JOHN SMITH', 'ZELLE PAYMENT ADJ PLUMBING LLC', 'Online Transfer to ADJ PLUMBING LLC via Zelle', 'CASH APP*REV COFFEE'])(
+      'counts %j as a payment, though the payee starts with a return abbreviation',
+      (description) => {
+        expect(detectTransfers([makeTx({ id: 't', type: 'debit', amount: 40, description })]).has('t')).toBe(false)
+      },
+    )
     it('does not pair a card-rail payment with a cash-out that names only its city', () => {
       expect(detectTransfers(across('CASH APP*JANE DOE SAN FRANCISCO CA', 'CASH APP*CASH OUT SAN FRANCISCO CA')).has('out')).toBe(false)
       expect(detectTransfers(across('VENMO *JANE DOE NEW YORK NY', 'VENMO *VISA DIRECT NEW YORK NY')).has('out')).toBe(false)
