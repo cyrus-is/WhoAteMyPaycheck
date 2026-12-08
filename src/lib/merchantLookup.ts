@@ -14,7 +14,7 @@
 
 import type { Category } from './types'
 import { normalizeMerchant, PROCESSOR_PREFIXES, stripProcessorPrefix } from './merchant'
-import { CARD_PAYMENT_SENT, isPeerPayment, PEER_CARD_PAYMENT, PEER_RETURNED, WALLET_TOP_UP } from './transfers'
+import { CARD_PAYMENT_SENT, isPeerPayment, isPeerReturned, PEER_CARD_PAYMENT, WALLET_TOP_UP } from './transfers'
 
 // Re-exported for callers/tests that used to import processor-prefix handling from here —
 // the canonical implementation now lives in merchant.ts alongside the rest of normalization.
@@ -43,6 +43,8 @@ export interface MerchantRule {
   /** Restricts this rule to debit-type transactions: the same words mean something else
    *  when money comes in (e.g. a brokerage sale, or a peer payment received). */
   requiresDebit?: boolean
+  /** A further check, in code where a regex would backtrack: the rule matches only if it holds too. */
+  when?: (text: string) => boolean
 }
 
 export interface ClassificationResult {
@@ -712,9 +714,9 @@ const TRANSFER: MerchantRule[] = [
   // by transfers.ts's cross-file pairing when both accounts are loaded. Generic: the app's name
   // isn't the vendor, so display grouping uses the payee, not one "Zelle" bucket.
   // A peer payment sent, returned: filed with the payments it undoes, so the two cancel.
-  { name: 'Peer Payment Returned', pattern: new RegExp(`^(?=.*(?:${PEER_APP.source}))(?=${PEER_RETURNED.source})`, 'i'), category: 'Other', subcategory: 'Peer Payment', generic: true, requiresCredit: true },
+  { name: 'Peer Payment Returned', pattern: PEER_APP, when: isPeerReturned, category: 'Other', subcategory: 'Peer Payment', generic: true, requiresCredit: true },
   // A payment received, taken back: undoes a transfer, so it is one.
-  { name: 'Peer Receipt Reversed', pattern: new RegExp(`^(?=.*(?:${PEER_APP.source}))(?=${PEER_RETURNED.source})`, 'i'), category: 'Transfer', subcategory: 'Transfer', generic: true, requiresDebit: true },
+  { name: 'Peer Receipt Reversed', pattern: PEER_APP, when: isPeerReturned, category: 'Transfer', subcategory: 'Transfer', generic: true, requiresDebit: true },
   { name: 'Venmo',                pattern: /\bVENMO\b/i,                                    category: 'Transfer', subcategory: 'Transfer', generic: true, requiresCredit: true },
   { name: 'Zelle',                pattern: /\bZELLE\b/i,                                    category: 'Transfer', subcategory: 'Transfer', generic: true, requiresCredit: true },
   { name: 'Cash App',             pattern: /\bCASH\s*APP\b|SQUARE\s*CASH/i,                     category: 'Transfer', subcategory: 'Transfer', generic: true, requiresCredit: true },
@@ -909,7 +911,7 @@ function matchRules(text: string, type: 'debit' | 'credit' | undefined): Classif
     if (rule.requiresCredit && type === 'debit') continue
     if (rule.requiresDebit && type === 'credit') continue
     if (peer && !rule.generic) continue
-    if (rule.pattern.test(text)) {
+    if (rule.pattern.test(text) && (!rule.when || rule.when(text))) {
       return {
         category: rule.category,
         subcategory: rule.subcategory,

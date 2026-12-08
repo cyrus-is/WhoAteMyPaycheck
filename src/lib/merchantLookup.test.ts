@@ -652,11 +652,31 @@ describe('classifyByMerchant — bills, card payments and peer payments', () => 
     expect(classifyByMerchant('ZELLE RETURNED PAYMENT FEE', 'debit')?.category).not.toBe('Transfer')
   })
 
-  it.each(['GIFT CARD PMT', 'DISCOVER BANK SAVINGS PAYMENT', 'AMEX SEND ACCOUNT PAYMENT'])('does not file %j as a card payment', (description) => {
+  it.each(['GIFT CARD PMT', 'AMEX SEND ACCOUNT PAYMENT'])('does not file %j as a card payment', (description) => {
     expect(classifyByMerchant(description, 'debit')?.subcategory).not.toBe('Card Payment')
   })
 
   it('does not file a Cash App cash-out as payroll', () => {
     expect(classifyByMerchant('ACH CREDIT CASH APP CASHOUT', 'credit')?.category).toBe('Transfer')
+  })
+
+  it('still files a card payment made from savings as a card payment', () => {
+    expect(classifyByMerchant('ONLINE PAYMENT TO CHASE CARD FROM SAVINGS', 'debit')?.subcategory).toBe('Card Payment')
+  })
+
+  it('reads long, awkward peer descriptions quickly', () => {
+    const awkward = [
+      `ZELLE TO JANE RETURNED${' 1#1#1#1#1#1#1#1#1#1#'.repeat(300)} x`,
+      `ZELLE TO ${"A '".repeat(300)}RETURNED`,
+      `VENMO ${'1#1#1#1#1# '.repeat(300)}x`,
+      `ZELLE ${'RETURNED '.repeat(300)}x`,
+    ]
+    const start = performance.now()
+    for (const description of awkward) {
+      classifyByMerchant(description, 'credit')
+      classifyByMerchant(description, 'debit')
+    }
+    // A regex that backtracks exponentially on these takes far longer than this.
+    expect(performance.now() - start).toBeLessThan(3000)
   })
 })

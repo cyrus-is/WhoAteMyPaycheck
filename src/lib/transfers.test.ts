@@ -286,6 +286,10 @@ describe('detectTransfers — card payments', () => {
       `TFR TO ${'A1 '.repeat(60)}x`,
       `${'DEPOSIT '.repeat(60)}x`,
       `ZELLE ${'TO '.repeat(60)}x`,
+      `ZELLE TO JANE RETURNED${' 1#1#1#1#1#1#1#1#1#1#'.repeat(300)} x`,
+      `ZELLE TO ${"A '".repeat(300)}RETURNED`,
+      `VENMO ${'1#1#1#1#1# '.repeat(300)}x`,
+      `ZELLE ${'RETURNED '.repeat(300)}x`,
     ]
     const txns = [
       makeTx({ id: 'cardDebit', type: 'debit', amount: 99, sourceFile: 'checking.csv', date: new Date('2024-04-02'), description: 'NORTHWIND CRCARDPMT' }),
@@ -946,5 +950,25 @@ describe('detectTransfers — peer payments', () => {
       makeTx({ id: 'fee', type: 'debit', amount: 15, description: 'ZELLE RETURNED PAYMENT FEE' }),
     ]
     expect(detectTransfers(txns).size).toBe(0)
+  })
+
+  it('pairs a card payment made from savings with the card line', () => {
+    const txns = [
+      makeTx({ id: 'pay', type: 'debit', amount: 500, sourceFile: 'savings.csv', date: new Date('2024-02-01'), description: 'ONLINE PAYMENT TO CHASE CARD FROM SAVINGS' }),
+      makeTx({ id: 'card', type: 'credit', amount: 500, sourceFile: 'card.csv', date: new Date('2024-02-02'), description: 'PAYMENT THANK YOU' }),
+    ]
+    expect([...detectTransfers(txns)].sort()).toEqual(['card', 'pay'])
+  })
+
+  it('reads a return word after the payee only as the last word, and REFUND never', () => {
+    const txns = [
+      makeTx({ id: 'trip', type: 'debit', amount: 200, description: 'ZELLE TO JANE DOE RETURN TRIP' }),
+      makeTx({ id: 'ref', type: 'credit', amount: 30, description: 'ZELLE REFUND FROM JOHN DOE' }),
+      makeTx({ id: 'conf', type: 'credit', amount: 60, description: 'ZELLE PAYMENT TO JANE DOE RETURNED CONF 4X9Q2' }),
+    ]
+    const flagged = detectTransfers(txns)
+    expect(flagged.has('trip')).toBe(false)
+    expect(flagged.has('ref')).toBe(true)
+    expect(flagged.has('conf')).toBe(false)
   })
 })

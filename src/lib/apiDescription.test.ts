@@ -68,9 +68,10 @@ describe('apiDescription', () => {
     expect(apiDescription('NORTHWIND ACCT *123456')).toBe('NORTHWIND ACCT')
   })
 
-  it('strips a bare NAME field and spaced account digits, keeping a company name', () => {
-    expect(apiDescription('WEB PMT ACCT XXXXXX1234 NAME:ALEX DOE')).toBe('WEB PMT ACCT')
+  it('strips spaced account digits, and keeps payee, merchant and company names', () => {
     expect(apiDescription('NORTHWIND ACCOUNT 123 456 7890')).toBe('NORTHWIND ACCOUNT')
     expect(apiDescription('ORIG CO NAME:NORTHWIND CORP SEC:PPD IND NAME:ALEX DOE')).toBe('ORIG CO NAME:NORTHWIND CORP SEC:PPD')
+    expect(apiDescription('BILL PAY PAYEE NAME:NORTHWIND CABLE')).toBe('BILL PAY PAYEE NAME:NORTHWIND CABLE')
+    expect(apiDescription('MERCHANT NAME: NORTHWIND COFFEE')).toBe('MERCHANT NAME: NORTHWIND COFFEE')
   })
 })

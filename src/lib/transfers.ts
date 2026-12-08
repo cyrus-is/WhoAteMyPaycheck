@@ -179,7 +179,7 @@ export const WALLET_TOP_UP = new RegExp(String.raw`${PEER_HEAD}(?:\badd\s*(?:fun
 export const isPeerPayment = (description: string): boolean =>
   P2P_WORD.test(description) && !PEER_CARD_PAYMENT.test(description)
 
-const NOT_A_CARD = String.raw`(?!.*\b(?:mortgage|mtg|loans?|lending|heloc|home\s+equity|escrow|lease|ins|insurance|p\s*&\s*c|auto\s+(?:loan|fin|finance)|purchase|pur|pos|dda|checkcard|check\s+card|debit\s+(?:card|crd|purchase)|dbt\s+(?:card|crd)|visa\s+debit|atm|fee|gift|savings?|send)\b)`
+const NOT_A_CARD = String.raw`(?!.*\b(?:mortgage|mtg|loans?|lending|heloc|home\s+equity|escrow|lease|ins|insurance|p\s*&\s*c|auto\s+(?:loan|fin|finance)|purchase|pur|pos|dda|checkcard|check\s+card|debit\s+(?:card|crd|purchase)|dbt\s+(?:card|crd)|visa\s+debit|atm|fee|gift|amex\s+send)\b)`
 const CARD_TOKEN = String.raw`\bcrd\s*(?:des:\s*)?(?:auto\s*pay|epay|pmt|pymt)\b|\bto\s+crd\b|\bto\s+credit\s*card\b|\bcrcardpmt\b|\bcc\s*(?:pmt|pymt|payment)\b|\bccpa?ymt\b|\bcardmember\s*serv|\bcard\s*(?:srvc|svcs?|services?)\b|\bapplecard\b|\bbarclaycard\b|\bcredit\s*card\s*(?:auto\s*pay|pmt|pymt|payment|epay)\b|\bcreditcard\b|\bcard\s*(?:pmt|pymt|autopay|auto\s*pay)\b`
 /**
  * A peer-app line that pays a card: a card-payment token ("VENMO CREDIT CARD PMT") before any
@@ -263,19 +263,32 @@ const CARD_SIDE_TRANSFER = /\btransfer\s+from\s+(?:acct|account)\s+ending\s+(?:i
 
 /** A payment that bounced or was undone: never the card side of a payment that went through. */
 export const REVERSED = /\b(?:reversal|reversed|return(?:ed)?|refund(?:ed)?|chargeback|nsf)\b/i
-/** A bank's word for a payment that came back; not "refund", which a memo uses too. */
+/** A bank's word for a payment that came back; not "refund", which a memo or a repayment uses too. */
 const RETURN_WORD = /\b(?:reversal|reversed|return(?:ed)?|chargeback|nsf)\b/i
+const RETURN_FEE = /\b(?:fees?|charge)\b/i
+/** Where a peer line's memo starts: FOR, a quote, or an apostrophe after a space (not "O'BRIEN"). */
+const MEMO_START = /\bfor\b|"|\s'/i
+/** A reference after a return word: a token with a digit, or a label ("CONF", "REF #"). */
+const isReference = (token: string): boolean => /\d/.test(token) || /^(?:conf|ref|trace|id|no)?[#:.-]*$/i.test(token)
 /**
- * A peer payment returned or reversed: return wording before the payee ("ZELLE PAYMENT RETURNED
- * JANE DOE"), or a bank's return word after it ("ZELLE PAYMENT TO JANE DOE RETURNED"). Never in
- * a memo, after FOR or a quote ("... FOR RETURNED ITEM", "\"refund for dinner\""), and not a
- * "REFUND" after the payee ("ZELLE FROM JOHN DOE REFUND" is someone paying the user back). Not a
- * fee for a return ("ZELLE RETURNED PAYMENT FEE"), which is spending.
+ * A peer payment returned or reversed: a bank's return word before the payee ("ZELLE PAYMENT
+ * RETURNED JANE DOE"), or as the line's last word, a reference aside ("ZELLE PAYMENT TO JANE DOE
+ * RETURNED CONF 4X9Q2"). Not elsewhere after the payee, where it is a memo ("ZELLE TO JANE DOE
+ * RETURN TRIP"), nor after FOR or a quote; not "REFUND" ("ZELLE REFUND FROM JOHN DOE" and
+ * "ZELLE FROM JOHN DOE REFUND" are both someone paying the user back). Not a fee for a return
+ * ("ZELLE RETURNED PAYMENT FEE"), which is spending. Code, not a regex: a pattern for "the last
+ * word, a reference aside" backtracked exponentially on a long run of reference tokens.
  */
-export const PEER_RETURNED = new RegExp(
-  String.raw`^(?!.*\b(?:fees?|charge)\b)(?:${PEER_HEAD}(?:${REVERSED.source})|^(?:(?!\bfor\b|"|\s').)*(?:${RETURN_WORD.source}))`,
-  'i',
-)
+export function isPeerReturned(description: string): boolean {
+  if (RETURN_FEE.test(description)) return false
+  const memo = MEMO_START.exec(description)
+  const text = memo ? description.slice(0, memo.index) : description
+  const payee = /\b(?:to|from)\b/i.exec(text)
+  if (RETURN_WORD.test(payee ? text.slice(0, payee.index) : text)) return true
+  const tokens = text.trim().split(/\s+/)
+  while (tokens.length > 0 && isReference(tokens[tokens.length - 1])) tokens.pop()
+  return RETURN_WORD.test(tokens[tokens.length - 1] ?? '')
+}
 
 const isCardPaymentReceived = (tx: Transaction): boolean =>
   tx.type === 'credit' && !REVERSED.test(tx.description) && CARD_PAYMENT_RECEIVED.some((p) => p.test(tx.description))
@@ -383,7 +396,7 @@ export function detectTransfers(transactions: Transaction[]): Set<string> {
     // the user's own balance ("VENMO ADDFUNDS"). A return undoes the other direction: a
     // payment sent coming back isn't one, a payment received taken back is.
     const flagged = isPeerPayment(tx.description)
-      ? (tx.type === 'credit') !== PEER_RETURNED.test(tx.description) || WALLET_TOP_UP.test(tx.description)
+      ? (tx.type === 'credit') !== isPeerReturned(tx.description) || WALLET_TOP_UP.test(tx.description)
       : isCardLine(tx) || TRANSFER_PATTERNS.some((p) => p.test(tx.description))
     if (flagged) {
       transferIds.add(tx.id)
