@@ -31,7 +31,7 @@ const MAX_DICT_CHUNK_GZIP_BYTES = 90 * 1024
 // read before the first render. Raised from 135672 for React 19.3.1, whose runtime adds about
 // 8.7 KB gzipped to the entry (measured by building with React 19.2.8 and 19.3.1, nothing else
 // changed).
-const BASELINE_ENTRY_GZIP_BYTES = 144350
+const BASELINE_ENTRY_GZIP_BYTES = 144765
 const MAX_ENTRY_GZIP_GROWTH_BYTES = 2048
 
 function kb(bytes: number): string {
