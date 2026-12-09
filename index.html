@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https://api.anthropic.com; script-src 'self'; style-src 'self' 'unsafe-inline'" />
     <title>WhoAteMyPaycheck</title>
-    <meta name="description" content="Drag-drop your bank CSVs, see where your money goes. Runs in your browser: no account, no bank login." />
+    <meta name="description" content="Fully client-side and open source. Your bank CSVs never leave your browser. No account, no tracking. Bring your own Claude API key." />
     <meta name="theme-color" content="#0f1117" />
 
     <link rel="icon" href="/favicon.ico" sizes="16x16 32x32 48x48" />
@@ -13,13 +13,13 @@
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <link rel="manifest" href="/site.webmanifest" />
 
-    <!-- Link previews. Crawlers need absolute URLs, so these name production. -->
+    <!-- Link previews. Crawlers need absolute URLs: %SITE_URL% is the site's address (vite.config.ts), production's unless SITE_URL is set; CI builds staging's. -->
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="WhoAteMyPaycheck" />
-    <meta property="og:title" content="WhoAteMyPaycheck" />
-    <meta property="og:description" content="Drag-drop your bank CSVs, see where your money goes. Runs in your browser: no account, no bank login." />
-    <meta property="og:url" content="https://whoatemypaycheck.com/" />
-    <meta property="og:image" content="https://whoatemypaycheck.com/og-image.png" />
+    <meta property="og:title" content="WhoAteMyPaycheck: see where your money goes" />
+    <meta property="og:description" content="Fully client-side and open source. Your bank CSVs never leave your browser. No account, no tracking. Bring your own Claude API key." />
+    <meta property="og:url" content="%SITE_URL%/" />
+    <meta property="og:image" content="%SITE_URL%/og-image.png" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
     <meta property="og:image:alt" content="The WhoAteMyPaycheck logo, a dollar bill breaking up into pixels, above the name and tagline" />

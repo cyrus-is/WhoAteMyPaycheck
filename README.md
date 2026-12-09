@@ -181,7 +181,7 @@ npm run lint  # ESLint
 
 ## Self-hosting
 
-This is open source for personal use and self-hosting. Clone the repo, run `npm install && npm run build`, and serve the `dist/` directory from any static host (S3, Vercel, Netlify, nginx — whatever you have). No backend required.
+This is open source for personal use and self-hosting. Clone the repo, run `npm install && npm run build`, and serve the `dist/` directory from any static host (S3, Vercel, Netlify, nginx — whatever you have). No backend required. Set `SITE_URL` to your site's address when building (`SITE_URL=https://example.com npm run build`), so link previews of your copy name it rather than whoatemypaycheck.com.
 
 ## License
 
