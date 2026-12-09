@@ -34,43 +34,46 @@ export function RecurringPanel({ merchants }: RecurringPanelProps) {
         </span>
       </div>
 
-      <table className="recurring-table">
-        <thead>
-          <tr>
-            <th>Merchant</th>
-            <th>Cadence</th>
-            <th>Average</th>
-            <th>Last</th>
-          </tr>
-        </thead>
-        <tbody>
-          {sorted.map((m) => {
-            const drift = driftFraction(m)
-            const drifted = Math.abs(drift) > DRIFT_THRESHOLD
-            return (
-              <tr key={m.merchant} className={`recurring-row${drifted ? ' recurring-row--drift' : ''}`}>
-                <td>
-                  <span className="recurring-row__merchant">{m.merchant}</span>
-                  <span className="recurring-row__category">{m.category}</span>
-                </td>
-                <td>{CADENCE_LABELS[m.cadence]}</td>
-                <td>{formatCurrency(m.averageAmount)}</td>
-                <td>
-                  {formatCurrency(m.lastAmount)}
-                  {drifted && (
-                    <span
-                      className="recurring-row__drift-flag"
-                      title={`${drift > 0 ? '+' : ''}${(drift * 100).toFixed(1)}% vs average`}
-                    >
-                      {drift > 0 ? '▲' : '▼'} {Math.abs(drift * 100).toFixed(0)}%
-                    </span>
-                  )}
-                </td>
-              </tr>
-            )
-          })}
-        </tbody>
-      </table>
+      {/* Scrolls on its own on a narrow screen, rather than widening the page */}
+      <div className="recurring-table-scroll">
+        <table className="recurring-table">
+          <thead>
+            <tr>
+              <th>Merchant</th>
+              <th>Cadence</th>
+              <th>Average</th>
+              <th>Last</th>
+            </tr>
+          </thead>
+          <tbody>
+            {sorted.map((m) => {
+              const drift = driftFraction(m)
+              const drifted = Math.abs(drift) > DRIFT_THRESHOLD
+              return (
+                <tr key={m.merchant} className={`recurring-row${drifted ? ' recurring-row--drift' : ''}`}>
+                  <td>
+                    <span className="recurring-row__merchant">{m.merchant}</span>
+                    <span className="recurring-row__category">{m.category}</span>
+                  </td>
+                  <td>{CADENCE_LABELS[m.cadence]}</td>
+                  <td>{formatCurrency(m.averageAmount)}</td>
+                  <td>
+                    {formatCurrency(m.lastAmount)}
+                    {drifted && (
+                      <span
+                        className="recurring-row__drift-flag"
+                        title={`${drift > 0 ? '+' : ''}${(drift * 100).toFixed(1)}% vs average`}
+                      >
+                        {drift > 0 ? '▲' : '▼'} {Math.abs(drift * 100).toFixed(0)}%
+                      </span>
+                    )}
+                  </td>
+                </tr>
+              )
+            })}
+          </tbody>
+        </table>
+      </div>
     </section>
   )
 }

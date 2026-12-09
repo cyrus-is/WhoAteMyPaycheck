@@ -6,7 +6,7 @@ const CONSOLE = 'https://platform.claude.com'
 export function ApiKeyGuide() {
   return (
     <div className="app">
-      <header className="app-header guide-header">
+      <header className="app-header">
         <a href="/" className="app-header__logo" aria-label="WhoAteMyPaycheck">
           <img src="/favicon.svg" alt="" width={56} height={56} />
         </a>
