@@ -13,7 +13,7 @@
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <link rel="manifest" href="/site.webmanifest" />
 
-    <!-- Link previews. Crawlers need absolute URLs, so these name production. -->
+    <!-- Link previews. Crawlers need absolute URLs: %SITE_URL% is the site's address (vite.config.ts), production's unless SITE_URL is set; CI builds staging's. -->
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="WhoAteMyPaycheck" />
     <meta property="og:title" content="WhoAteMyPaycheck: see where your money goes" />

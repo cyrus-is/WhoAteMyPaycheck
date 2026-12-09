@@ -33,7 +33,8 @@ jobs:
       - if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         uses: actions/upload-artifact@v7
         with:
-          name: dist
+          # Built for staging (SITE_URL above): production is built and deployed by hand
+          name: dist-staging
           path: dist/
           retention-days: 7
 
@@ -56,7 +57,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@v8
         with:
-          name: dist
+          name: dist-staging
           path: dist
 
       - uses: aws-actions/configure-aws-credentials@v6
