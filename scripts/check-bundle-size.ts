@@ -16,7 +16,7 @@
  */
 import { build } from 'vite'
 import { gzipSync } from 'node:zlib'
-import type { OutputChunk, RollupOutput } from 'rollup'
+import type { Rolldown } from 'vite'
 
 const MAX_DICT_CHUNK_GZIP_BYTES = 90 * 1024
 
@@ -30,8 +30,8 @@ const MAX_DICT_CHUNK_GZIP_BYTES = 90 * 1024
 // hooks/useSaveVisit.ts, lib/ids.ts and the Forget note load with the page, since the visit is
 // read before the first render. Raised from 135672 for React 19.3.1, whose runtime adds about
 // 8.7 KB gzipped to the entry (measured by building with React 19.2.8 and 19.3.1, nothing else
-// changed).
-const BASELINE_ENTRY_GZIP_BYTES = 144765
+// changed). Lowered from 144765 for Vite 8: Rolldown's output gzips about 5 KB smaller.
+const BASELINE_ENTRY_GZIP_BYTES = 139580
 const MAX_ENTRY_GZIP_GROWTH_BYTES = 2048
 
 function kb(bytes: number): string {
@@ -45,8 +45,8 @@ async function main(): Promise<void> {
   // entry-chunk size relative to a real `vite build` CLI run.
   process.env.NODE_ENV = 'production'
   const result = await build({ logLevel: 'silent', mode: 'production' })
-  const output = (Array.isArray(result) ? result[0] : result) as RollupOutput
-  const chunks = output.output.filter((o): o is OutputChunk => o.type === 'chunk')
+  const output = (Array.isArray(result) ? result[0] : result) as Rolldown.RolldownOutput
+  const chunks = output.output.filter((o): o is Rolldown.OutputChunk => o.type === 'chunk')
 
   const dictChunk = chunks.find((c) => c.moduleIds.some((id) => id.includes('merchantDict.generated.json')))
   if (!dictChunk) {
