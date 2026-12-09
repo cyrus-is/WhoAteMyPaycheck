@@ -211,11 +211,21 @@ describe('layouts the first version misread (review findings)', () => {
   })
 
   it("doesn't let one misread kind overturn a file's clear majority of signs", () => {
-    // The only kind with a direction word is a checking account's card payment
-    const lines = ['Date,Description,Amount,Type', '01/02/2024,ACME PAYROLL,2500.00,DEP']
-    for (let d = 3; d < 11; d++) lines.push(`01/${String(d).padStart(2, '0')}/2024,SHOP ${d},-${d}.00,POS`)
-    lines.push('01/12/2024,CARD AUTOPAY,-300.00,Credit Card Payment')
-    expect(read('chk.csv', lines.join('\n')).mapping.positiveIsCredit).toBe(true)
+    // The only kind with a direction word is a money-out row's: misread as credit, and a card payment
+    for (const withBalance of [false, true]) {
+      const lines = [`Date,Description,Amount,Type${withBalance ? ',Balance' : ''}`]
+      let balance = 1000
+      const row = (date: string, text: string, amount: number, type: string) => {
+        balance = Math.round((balance + amount) * 100) / 100
+        lines.push(`${date},${text},${amount.toFixed(2)},${type}${withBalance ? `,${balance.toFixed(2)}` : ''}`)
+      }
+      row('01/02/2024', 'ACME PAYROLL', 2500, 'DEP')
+      for (let d = 3; d < 9; d++) row(`01/0${d}/2024`, `SHOP ${d}`, -d, 'POS')
+      row('01/10/2024', 'MOBILE CHECK', -300, 'DEPOSIT REVERSAL')
+      row('01/12/2024', 'CARD BILL PAY', -300, 'Credit Card Payment')
+      row('01/15/2024', 'SIDE JOB', 300, 'MISC')
+      expect(read('chk.csv', lines.join('\n')).mapping.positiveIsCredit).toBe(true)
+    }
   })
 
   it("reads a short checking file's sign from its running balance, oldest or newest first", () => {
@@ -229,7 +239,7 @@ describe('layouts the first version misread (review findings)', () => {
     const deposits = read('dep.csv', ['Date,Description,Amount,Type', '01/02/2024,ACME PAYROLL,1200.00,ACH CREDIT', '01/09/2024,SIDE JOB,1500.12,ACH CREDIT',
       '01/12/2024,MOBILE DEPOSIT,300.00,MISC', '01/20/2024,RENT,-2000.00,CHECK'].join('\n'))
     expect(deposits.mapping.positiveIsCredit).toBe(true)
-    const short = read('s.csv', ['Date,Description,Amount,Type', '01/02/2024,ACME PAYROLL,2500.00,ACH_CREDIT', '01/05/2024,CARD AUTOPAY,-300.00,Credit Card Payment'].join('\n'))
+    const short = read('s.csv', ['Date,Description,Amount,Type', '01/02/2024,ACME PAYROLL,2500.00,ACH_CREDIT', '01/05/2024,CARD BILL PAY,-300.00,Credit Card Payment'].join('\n'))
     expect(short.mapping.positiveIsCredit).toBe(true)
   })
 
@@ -268,6 +278,8 @@ describe('layouts the first version misread (review findings)', () => {
     const card = read('c.csv', ['Date,Description,Amount', '01/04/2024,STREAMFLIX.COM,-15.49', '01/20/2024,THANK YOU FOR YOUR PAYMENT,15.49'].join('\n'))
     expect(card.mapping.positiveIsCredit).toBe(true)
     expect(read('d.csv', 'Date,Description,Amount\n01/02/2024,CAFE,15.01.2024\n01/03/2024,BAKERY,-1.00').skippedRows).toBe(1)
+    const points = read('p.csv', 'Date,Description,Amount\n01/02/2024,CAFE,-5.\n01/03/2024,RENT,"-1,234."\n01/04/2024,REFUND,(5.)')
+    expect(points.transactions.map((t) => t.amount)).toEqual([5, 1234, 5])
   })
 
   it('reads Value and Net Amount columns, and refuses a file with no amount column', () => {
@@ -335,5 +347,13 @@ describe('layouts the first version misread (review findings)', () => {
     const b = read('b.csv', [header, '01/09/2024,CORNER CAFE,-4.50,', '01/09/2024,BOOK NOOK,-12.00,', '01/12/2024,FUEL STOP,-41.20,646.80',
       '01/16/2024,MOBILE DEPOSIT,150.00,796.80'].join('\n'))
     expect(findDuplicates([a.file, b.file]).duplicates.size).toBe(0)
+  })
+
+  it('merges downloads that share only rows pending at the end of the earlier one', () => {
+    const header = 'Date,Description,Amount,Running Bal.'
+    const a = read('a.csv', [header, '01/02/2024,ACME PAYROLL,2500.00,3500.00', '01/04/2024,CORNER GROCER,-82.15,3417.85',
+      '01/09/2024,CORNER CAFE,-4.50,', '01/09/2024,BOOK NOOK,-43.45,'].join('\n'))
+    const b = read('b.csv', [header, '01/09/2024,CORNER CAFE,-4.50,3413.35', '01/09/2024,BOOK NOOK,-43.45,3369.90', '01/12/2024,FUEL STOP,-41.20,3328.70'].join('\n'))
+    expect(findDuplicates([a.file, b.file]).duplicates.size).toBe(2)
   })
 })

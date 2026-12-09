@@ -228,13 +228,14 @@ function balanceSays(values: (number | undefined)[], balances: number[], newestF
  * Whether a positive amount is money in, for a single signed amount column. In order:
  * - A file that marks only one direction (CR on credits, or DR on debits): its unmarked rows are
  *   the other direction.
- * - Rows whose kind or description shows their direction vote, and a 2:1 vote decides: a lightly
- *   used card (one charge and one payment a month) has no majority of either sign, but its
- *   payments say "PAYMENT THANK YOU".
- * - A running balance, which shows each row's direction. After the votes: a card's or loan's
+ * - Rows whose kind or description shows their direction vote, and a 2:1 vote decides when it has
+ *   two votes or a card payment line: a lightly used card (one charge and one payment a month) has
+ *   no majority of either sign, but its payments say "PAYMENT THANK YOU".
+ * - A running balance, which shows each row's direction. After those votes: a card's or loan's
  *   balance can be the amount owed, which runs the other way.
- * - Otherwise a file of mostly negative amounts (more than 2:1, at least two) is the convention
- *   where a charge is negative.
+ * - A majority of more than 2:1 over five rows or more: negative amounts mean a charge is negative.
+ * - A lone kind vote, which can be misread, so only once the rest is silent.
+ * - Otherwise a short file of mostly negative amounts (more than 2:1, at least two) is spending.
  */
 function guessPositiveIsCredit(
   rows: Record<string, string>[], amountCol: string, descCol: string, kindCols: string[],
@@ -244,8 +245,9 @@ function guessPositiveIsCredit(
   const markers = new Set(cells.map((c) => c?.marker).filter(Boolean))
   if (markers.size === 1) return markers.has('debit')
   const values = cells.map((c) => (c && !c.marker && !Number.isNaN(c.value) && c.value !== 0 ? c.value : undefined))
-  let forCredit = 0
-  let forDebit = 0
+  // Votes for "a positive amount is money in" (true) and against (false); payment lines apart
+  const votes = { true: 0, false: 0 }
+  const paymentLines = { true: 0, false: 0 }
   let negatives = 0
   let positives = 0
   rows.forEach((row, i) => {
@@ -253,19 +255,23 @@ function guessPositiveIsCredit(
     if (value === undefined) return
     if (value < 0) negatives++
     else positives++
-    const kinds = kindCols.map((col) => kindOf(row[col] ?? '')).filter(Boolean)
-    const direction = kinds.length > 0 ? kinds[0] : MONEY_IN.test(row[descCol] ?? '') ? 'credit' : undefined
-    if (!direction) return
-    if ((direction === 'credit') === (value > 0)) forCredit++
-    else forDebit++
+    const kind = kindCols.map((col) => kindOf(row[col] ?? '')).find(Boolean)
+    if (kind) votes[String((kind === 'credit') === (value > 0)) as 'true' | 'false']++
+    else if (MONEY_IN.test(row[descCol] ?? '')) paymentLines[String(value > 0) as 'true' | 'false']++
   })
-  if (forCredit > 0 && forCredit >= 2 * forDebit) return true
-  if (forDebit > 0 && forDebit >= 2 * forCredit) return false
+  const forCredit = votes.true + paymentLines.true
+  const forDebit = votes.false + paymentLines.false
+  const voted = forCredit > 0 && forCredit >= 2 * forDebit ? true : forDebit > 0 && forDebit >= 2 * forCredit ? false : undefined
+  if (voted !== undefined && ((voted ? forCredit : forDebit) >= 2 || paymentLines[String(voted) as 'true' | 'false'] > 0)) {
+    return voted
+  }
   if (balanceCol) {
     const balances = rows.map((r) => parseAmountCell(r[balanceCol] ?? '')?.value ?? NaN)
     const said = balanceSays(values, balances, newestFirst)
     if (said !== undefined) return said
   }
+  if (negatives + positives >= 5 && (negatives > 2 * positives || positives > 2 * negatives)) return negatives > positives
+  if (voted !== undefined) return voted
   // Two negative rows are enough: a short file of mostly negative amounts is spending far more
   // often than it is refunds and payments received
   return negatives >= 2 && negatives > positives * 2
@@ -425,7 +431,7 @@ export function parseAmountCell(raw: string): AmountCell | null {
     digits = digits.replace(/,/g, '')
   }
   // One decimal point at most: a dotted date (15.01.2024) isn't an amount
-  if (!/^\d*\.?\d+$/.test(digits)) return { value: NaN }
+  if (!/^(\d+\.?\d*|\.\d+)$/.test(digits)) return { value: NaN }
   const n = parseFloat(digits)
   return { value: negative ? -n : n, ...(marker ? { marker } : {}) }
 }

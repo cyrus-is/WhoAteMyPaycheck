@@ -3,8 +3,8 @@ import { localIso } from './spending'
 
 /**
  * Two files are exports of the same account when they share a header row and, where their dates
- * overlap, the rows match: at least MIN_MATCHED of them with equal identity values (not agreeing
- * only through a pending row's blank), at least this share of the smaller side's
+ * overlap, the rows match: at least MIN_MATCHED of them with equal identity values or through a
+ * pending row's blank (one newer than its file's posted rows), at least this share of the smaller side's
  * rows, and at least LARGER_SHARE of the larger side's. A join hides the later file's matching
  * rows, so one matching row is not proof: it may be the one real row that would be hidden. Two
  * cards from the same bank share a header row but few identical rows.
@@ -46,15 +46,15 @@ const agreeingValues = (a: string[], b: string[]) => positions(a, b).every((i) =
 
 /**
  * Pair rows of `later` one-to-one with rows of `earlier` that share their base key: those with
- * equal identity values first, then those whose values agree wherever both have one. Later row id
- * to earlier row id, and how many pairs have equal values.
+ * equal identity values first, then those whose values agree wherever both have one. Later row to
+ * earlier row by id, and the later rows paired by equal values.
  */
-function pairRows(later: Row[], earlier: Row[]): { pairs: Map<string, string>; exact: number } {
+function pairRows(later: Row[], earlier: Row[]): { pairs: Map<string, string>; exact: Set<string> } {
   const byBase = new Map<string, Row[]>()
   for (const row of earlier) byBase.set(row.base, [...(byBase.get(row.base) ?? []), row])
   const pairs = new Map<string, string>()
   const used = new Set<string>()
-  let exact = 0
+  const exact = new Set<string>()
   for (const fits of [sameValues, agreeingValues]) {
     for (const row of later) {
       if (pairs.has(row.id)) continue
@@ -62,7 +62,7 @@ function pairRows(later: Row[], earlier: Row[]): { pairs: Map<string, string>; e
       if (!twin) continue
       pairs.set(row.id, twin.id)
       used.add(twin.id)
-      if (fits === sameValues) exact++
+      if (fits === sameValues) exact.add(row.id)
     }
   }
   return { pairs, exact }
@@ -82,6 +82,8 @@ interface FileRows {
   rows: Row[]
   first: string
   last: string
+  /** Whether a row lacks an identity value other rows of its file have, newer than every row that has them all: pending */
+  pending: (row: Row) => boolean
 }
 
 function fileRows(file: LoadedFile): FileRows {
@@ -92,7 +94,11 @@ function fileRows(file: LoadedFile): FileRows {
     if (day < first) first = day
     if (day > last) last = day
   }
-  return { file, headers: file.rawHeaders.join('\u0000'), rows, first, last }
+  const width = Math.max(0, ...rows.map((r) => r.identity.length))
+  const partial = (r: Row) => [...Array(width).keys()].some((i) => !r.identity[i])
+  const lastFull = rows.reduce((at, r) => (!partial(r) && r.day > at ? r.day : at), '')
+  const pending = (r: Row) => width > 0 && partial(r) && r.day >= lastFull
+  return { file, headers: file.rawHeaders.join('\u0000'), rows, first, last, pending }
 }
 
 function sameAccount(a: FileRows, b: FileRows): boolean {
@@ -103,12 +109,18 @@ function sameAccount(a: FileRows, b: FileRows): boolean {
   const within = (rows: Row[]) => rows.filter(({ day }) => day >= from && day <= to)
   const [wa, wb] = [within(a.rows), within(b.rows)]
   // Rows whose identity agrees only through a blank count toward the shares, but the evidence of
-  // MIN_MATCHED rows must be equal values: two accounts' identical purchases, pending on one side,
-  // don't join them
+  // MIN_MATCHED rows is equal values or a pending row, newer than every posted row of its file:
+  // two accounts' identical purchases, blank on one side among posted rows, don't join them
   const { pairs, exact } = pairRows(wb, wa)
+  const byId = new Map([...wa, ...wb].map((r) => [r.id, r]))
+  let evidence = 0
+  for (const [id, twin] of pairs) {
+    const [later, earlier] = [byId.get(id), byId.get(twin)]
+    if (exact.has(id) || (later && b.pending(later)) || (earlier && a.pending(earlier))) evidence++
+  }
   const matched = pairs.size
   const [na, nb] = [wa.length, wb.length]
-  return exact >= MIN_MATCHED &&
+  return evidence >= MIN_MATCHED &&
     matched >= SMALLER_SHARE * Math.min(na, nb) &&
     matched >= LARGER_SHARE * Math.max(na, nb)
 }

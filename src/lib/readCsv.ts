@@ -4,7 +4,7 @@ import { findHeaderRow, headerlessColumns } from './parser'
 export interface CsvReadResult {
   headers: string[]
   rows: Record<string, string>[]
-  /** No header row was found, and the columns couldn't be told apart by what they hold */
+  /** The first row holds data, not names, and the columns couldn't be told apart by what they hold */
   noHeaderRow?: true
 }
 
@@ -34,24 +34,30 @@ function readBytes(file: File): Promise<Uint8Array> {
 }
 
 /**
- * A CSV file's text from its bytes: UTF-16 when it starts with a UTF-16 byte-order mark; UTF-8
- * when it starts with a UTF-8 one, or when any of its non-ASCII text is valid UTF-8 (stray invalid
- * bytes replaced, as before); otherwise, when it has non-ASCII bytes and none is valid UTF-8,
- * Windows-1252, which most exports that aren't UTF-8 use (a café's é would otherwise be garbled).
- * Windows-1252's accented letters, each followed by plain text, are never valid UTF-8. UTF-16
- * without a byte-order mark isn't recognized.
+ * A CSV file's text from its bytes: UTF-16 when it starts with a UTF-16 byte-order mark; UTF-8 when
+ * it starts with a UTF-8 one, or has no invalid UTF-8, or more valid non-ASCII characters than
+ * invalid bytes, or any valid Western letter or symbol (é, £, €, a curly quote): stray invalid
+ * bytes are replaced, as before. Otherwise Windows-1252, which most exports that aren't UTF-8 use
+ * (a café's é would otherwise be garbled). Windows-1252's accented letters followed by plain text
+ * are never valid UTF-8; followed by a curly quote or a dash, a capital (É’) can be, as a rare
+ * letter (ɒ), which doesn't count as Western. UTF-16 without a byte-order mark isn't recognized.
  */
 export function decodeCsv(bytes: Uint8Array): string {
   if (bytes[0] === 0xff && bytes[1] === 0xfe) return new TextDecoder('utf-16le').decode(bytes)
   if (bytes[0] === 0xfe && bytes[1] === 0xff) return new TextDecoder('utf-16be').decode(bytes)
   const text = new TextDecoder('utf-8').decode(bytes)
   if (bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf) return text
-  let invalid = false
+  let invalid = 0
+  let valid = 0
+  let western = false
   for (const ch of text) {
-    if (ch === '\ufffd') invalid = true
-    else if (ch > '\u007f') return text
+    if (ch === '\ufffd') invalid++
+    else if (ch > '\u007f') {
+      valid++
+      if ((ch >= '\u00a0' && ch <= '\u017f') || (ch >= '\u2010' && ch <= '\u20bf')) western = true
+    }
   }
-  return invalid ? new TextDecoder('windows-1252').decode(bytes) : text
+  return invalid === 0 || valid > invalid || western ? text : new TextDecoder('windows-1252').decode(bytes)
 }
 
 /**
@@ -68,7 +74,9 @@ export function parseCsvText(text: string): CsvReadResult {
   const [names, body] = at >= 0 ? [data[at], data.slice(at + 1)] : named ? [named, data] : [data[0] ?? [], data.slice(1)]
   const headers = uniqueHeaders(names)
   const rows = body.map((cells) => Object.fromEntries(headers.map((h, i) => [h, cells[i] ?? ''])))
-  return at < 0 && !named ? { headers, rows, noHeaderRow: true } : { headers, rows }
+  // The first row taken for the header holds a date or an amount: the file has no header row
+  const dataFirst = at < 0 && !named && (data[0] ?? []).some((cell) => /^[\s$£€(+-]*\d[\d\s.,/:-]*\)?\s*$/.test(cell))
+  return dataFirst ? { headers, rows, noHeaderRow: true } : { headers, rows }
 }
 
 /** Trimmed header names, a blank one named by its position, a repeated one numbered: "Reference (2)". */
