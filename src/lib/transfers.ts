@@ -69,7 +69,7 @@ const ACCOUNT_NUMBER = /^(?:#|(?:a\/c|c\/a|s\/a)[\s:-]*)?(?:[x*.]{2,}\s*)?\d{2,}
  * person ("E-470 PUBLIC HIGHWAY", "K 12 ACADEMY", "S 76 GAS", "X 1234 ALEX DOE").
  */
 const LETTER_ACCOUNT = /^[xscd][\s:-]*(?:[x*.]{2,}\s*)?\d{2,}(.*)$/i
-const AFTER_ACCOUNT_WORD = /^(?:on|ref|conf|id|trn|transaction|regular|shares?)$/i
+const AFTER_ACCOUNT_WORD = /^(?:on|ref|reference|conf|confirmation|id|trn|transaction|regular|shares?)$/i
 const letterAccount = (target: string): boolean => {
   const rest = LETTER_ACCOUNT.exec(target)?.[1]
   return rest !== undefined && (rest.match(/[a-z]{2,}/gi) ?? []).every((w) => AFTER_ACCOUNT_WORD.test(w) || ACCOUNT_REF.test(w))

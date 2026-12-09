@@ -1364,6 +1364,7 @@ describe('detectTransfers — peer payments', () => {
     for (const out of ['TFR TO D 0009', 'TFR TO C 01', 'TFR TO X1234 ON 03/10', 'TFR TO S 0001 REGULAR SHARES']) {
       expect([...pairs(out, 'DEPOSIT')].sort()).toEqual(['in', 'out'])
     }
+    expect([...pairs('Withdrawal to X1234 CONFIRMATION 12345', 'TFR FROM CHK 1234')].sort()).toEqual(['in', 'out'])
     // A loan's number, someone else's account, a name beside the account's kind, a road or a school: not the user's.
     for (const out of ['TFR TO L 0050', 'TFR TO A/C OF ALEX DOE', 'TFR TO ALEX DOE A/C 12345678', 'TFR TO ACME S/A', 'TFR TO C/A ALEX DOE']) {
       expect(pairs(out, 'DEPOSIT').has('out')).toBe(false)
