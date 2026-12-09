@@ -116,7 +116,7 @@ Lenses live in `src/lib/lenses/`. Each lens remaps category strings for the Sank
 1. **Client-side only.** No backend, no database. The only network call is the Claude API for categorization. The Anthropic SDK is lazy-loaded — it doesn't ship in the initial bundle.
 2. **Privacy-first.** Bank data never touches a server we control. The Claude API call sends merchant descriptions, amounts, and debit/credit type only — no account numbers, balances, or PII. API key is in sessionStorage by default; localStorage only when the user opts in via "Remember my key".
 3. **CSV-first, not bank-API.** Users export CSVs manually. Avoids Plaid/credentials complexity. Every bank supports CSV export.
-4. **Budget from reality.** The budget generator uses actual spending patterns (median monthly for discretionary, last-observed for fixed recurring, CV thresholds to classify). No prescriptive targets.
+4. **Budget from reality.** The budget generator uses actual spending patterns (median monthly for discretionary, average amount for recurring bills, CV thresholds to classify). No prescriptive targets.
 5. **BSL over fully permissive.** Open for personal use and self-hosting; public competing services require permission. Converts to MIT in 2030.
 
 ## Coding Standards

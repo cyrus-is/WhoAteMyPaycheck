@@ -3,6 +3,7 @@ import { select } from 'd3-selection'
 import { sankey, sankeyLinkHorizontal, sankeyLeft } from 'd3-sankey'
 import type { SankeyNodeMinimal, SankeyLinkMinimal } from 'd3-sankey'
 import type { SankeyData, VendorTotal } from '../lib/sankey'
+import { isOverBudget } from '../lib/budget'
 
 interface SankeyChartProps {
   data: SankeyData
@@ -195,7 +196,7 @@ export function SankeyChart({ data, mergeThreshold, onMergeThresholdChange, widt
         if (budgetOverlay && d.id.startsWith('cat:')) {
           const category = d.id.slice(4)
           const budgeted = budgetOverlay[category]
-          if (budgeted !== undefined && (d.value ?? 0) > budgeted) return '#c53030'
+          if (budgeted !== undefined && isOverBudget(d.value ?? 0, budgeted)) return '#c53030'
         }
         return d.color
       })

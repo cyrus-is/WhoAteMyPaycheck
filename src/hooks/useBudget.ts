@@ -2,10 +2,10 @@ import { useCallback, useMemo, useState } from 'react'
 import type { Transaction } from '../lib/types'
 import type { Budget } from '../lib/budget-types'
 import type { DateRange } from '../components/DateFilter'
-import { generateBudget, compareBudgetToActual, countMonths } from '../lib/budget'
+import { generateBudget, compareBudgetToActual, countMonths, budgetSource, budgetOverlay } from '../lib/budget'
+import { dataRange } from '../lib/spending'
 import type { BudgetComparisonResult } from '../lib/budget-types'
 import { saveBudget, loadBudget, clearBudget } from '../lib/budgetStorage'
-import { isUnclassifiedDefault } from '../lib/classification'
 
 function toDateStr(d: Date): string {
   return d.toISOString().substring(0, 10)
@@ -37,40 +37,36 @@ export function useBudget(
   const [budget, setBudget] = useState<Budget | null>(() => loadBudget())
   const [showBudgetOverlay, setShowBudgetOverlay] = useState(false)
 
+  // The viewed range with its start moved up to the loaded data, so a preset reaching back past it
+  // doesn't count months with no data (see dataRange)
+  const viewRange = useMemo(() => dataRange(dateRange, minDate, maxDate), [dateRange, minDate, maxDate])
+
   const budgetComparison = useMemo(() => {
     if (!budget || !hasCategorized || filteredTransactions.length === 0) return null
-    if (!dateRange.start || !dateRange.end) return null
-    return compareBudgetToActual(budget, filteredTransactions, overrides, dateRange, allTransactions)
-  }, [budget, hasCategorized, filteredTransactions, overrides, dateRange, allTransactions])
+    if (!dateRange.start || !dateRange.end || !viewRange) return null
+    return compareBudgetToActual(budget, filteredTransactions, overrides, viewRange, allTransactions)
+  }, [budget, hasCategorized, filteredTransactions, overrides, dateRange, viewRange, allTransactions])
 
   const hasEnoughHistory = useMemo(() => {
     if (!minDate || !maxDate) return false
     return countMonths(minDate, maxDate) >= 3
   }, [minDate, maxDate])
 
+  // Scaled to the viewed range's months of data: the Sankey's nodes are totals over that range
   const budgetOverlayMap = useMemo(() => {
-    if (!budget || !showBudgetOverlay || activeLens !== 'spending') return undefined
-    const map: Record<string, number> = {}
-    for (const line of budget.expenses) {
-      if (line.type === 'one-time') continue
-      map[line.category] = (map[line.category] ?? 0) + line.amount
-    }
-    return map
-  }, [budget, showBudgetOverlay, activeLens])
+    if (!budget || !showBudgetOverlay || activeLens !== 'spending' || !viewRange) return undefined
+    return budgetOverlay(budget, countMonths(viewRange.start, viewRange.end))
+  }, [budget, showBudgetOverlay, activeLens, viewRange])
 
   const handleGenerateBudget = useCallback(() => {
     if (!hasCategorized || allTransactions.length === 0) return
     const sourceRange = minDate && maxDate
       ? { start: minDate, end: maxDate }
       : { start: toDateStr(new Date()), end: toDateStr(new Date()) }
-    // Exclude still-unclassified debit spend so it doesn't silently book into the "Other"
-    // expense line — income is left untouched since it's already correctly bucketed as
-    // Income regardless of subcategory detail.
-    const classified = allTransactions.filter((tx) => tx.type !== 'debit' || !isUnclassifiedDefault(tx))
-    const generated = generateBudget(classified, sourceRange)
+    const generated = generateBudget(budgetSource(allTransactions, overrides), sourceRange)
     setBudget(generated)
     saveBudget(generated)
-  }, [hasCategorized, allTransactions, minDate, maxDate])
+  }, [hasCategorized, allTransactions, overrides, minDate, maxDate])
 
   const handleUpdateBudget = useCallback((updated: Budget) => {
     setBudget(updated)
