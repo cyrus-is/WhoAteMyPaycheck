@@ -28,8 +28,10 @@ const MAX_DICT_CHUNK_GZIP_BYTES = 90 * 1024
 // while the gate wasn't run in CI.) The epsilon absorbs small changes, so not every commit has
 // to touch this number. Raised from 133174 for saving between visits (#43): lib/savedVisit.ts,
 // hooks/useSaveVisit.ts, lib/ids.ts and the Forget note load with the page, since the visit is
-// read before the first render.
-const BASELINE_ENTRY_GZIP_BYTES = 135672
+// read before the first render. Raised from 135672 for React 19.3.1, whose runtime adds about
+// 8.7 KB gzipped to the entry (measured by building with React 19.2.8 and 19.3.1, nothing else
+// changed).
+const BASELINE_ENTRY_GZIP_BYTES = 144350
 const MAX_ENTRY_GZIP_GROWTH_BYTES = 2048
 
 function kb(bytes: number): string {
