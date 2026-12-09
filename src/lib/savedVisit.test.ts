@@ -1,5 +1,5 @@
 import { afterEach, describe, it, expect, vi } from 'vitest'
-import { IDBFactory } from 'fake-indexeddb'
+import { IDBFactory, forceCloseDatabase } from 'fake-indexeddb'
 import type { SavedVisit } from './savedVisit'
 import { keptFiles, visitStore } from './savedVisit'
 import type { LoadedFile, Transaction } from './types'
@@ -31,22 +31,38 @@ function visitOf(files: LoadedFile[]): SavedVisit {
   }
 }
 
-/** Writes a record as another version of the app might have, beside the store's own connection */
-function putRecord(factory: IDBFactory, record: unknown): Promise<void> {
+/** Runs one request beside the store's own connection, as another version of the app might */
+function direct<T>(factory: IDBFactory, make: (store: IDBObjectStore) => IDBRequest<T>): Promise<T> {
   return new Promise((resolve, reject) => {
     const req = factory.open('whoatemypaycheck', 1)
     req.onerror = () => reject(req.error)
     req.onsuccess = () => {
       const db = req.result
       const t = db.transaction('visit', 'readwrite')
-      t.objectStore('visit').put(record, 'current')
+      const made = make(t.objectStore('visit'))
       t.oncomplete = () => {
         db.close()
-        resolve()
+        resolve(made.result)
       }
       t.onabort = () => reject(t.error)
     }
   })
+}
+const putRecord = (factory: IDBFactory, record: unknown) => direct(factory, (s) => s.put(record, 'current'))
+const getRecord = (factory: IDBFactory) => direct<unknown>(factory, (s) => s.get('current'))
+
+// Typed by fake-indexeddb as taking the IDBDatabase class, though it takes a connection
+const forceClose = forceCloseDatabase as unknown as (db: IDBDatabase) => void
+
+/** The browser's IndexedDB, with each connection the store opens kept for the test to close */
+function watched(factory: IDBFactory): { factory: IDBFactory; opened: IDBDatabase[] } {
+  const opened: IDBDatabase[] = []
+  const open = (name: string, version?: number) => {
+    const req = factory.open(name, version)
+    req.addEventListener('success', () => opened.push(req.result))
+    return req
+  }
+  return { factory: { open } as unknown as IDBFactory, opened }
 }
 
 afterEach(() => {
@@ -58,12 +74,83 @@ describe('savedVisit', () => {
     const factory = new IDBFactory()
     expect(await visitStore(() => factory).load()).toEqual({ visit: null, canSave: true })
 
-    await visitStore(() => factory).save(visitOf([read]))
+    expect(await visitStore(() => factory).save(visitOf([read]))).toBe('saved')
     // A later page: a store of its own over the same browser's IndexedDB
     const { visit, canSave } = await visitStore(() => factory).load()
     expect(canSave).toBe(true)
     expect(visit).toEqual(visitOf([read]))
     expect(visit!.files[0].transactions[0].date).toBeInstanceOf(Date)
+  })
+
+  it('keeps each date as its calendar day, so a later visit in another time zone shows the same day', async () => {
+    const factory = new IDBFactory()
+    const store = visitStore(() => factory)
+    await store.save(visitOf([read]))
+    const record = (await getRecord(factory)) as { files: { transactions: { date: unknown }[] }[] }
+    expect(record.files[0].transactions.map((t) => t.date)).toEqual(['2024-01-05', '2024-01-05'])
+
+    // Kept as the local day at any hour: either end of it is another day in UTC, west or east of it
+    const late = { ...tx('tx-3', 'CORNER GROCER'), date: new Date(2024, 0, 5, 23, 30) }
+    const early = { ...tx('tx-4', 'CORNER GROCER'), date: new Date(2024, 0, 5, 0, 30) }
+    expect(await store.save(visitOf([{ ...read, transactions: [late, early] }]))).toBe('saved')
+    const days = ((await getRecord(factory)) as typeof record).files[0].transactions.map((t) => t.date)
+    expect(days).toEqual(['2024-01-05', '2024-01-05'])
+
+    // A day kept as such reads as that day at local midnight, wherever the browser is
+    await putRecord(factory, { ...record, files: [{ ...record.files[0], transactions: [{ ...record.files[0].transactions[0], date: '2024-02-29' }] }] })
+    const date = (await visitStore(() => factory).load()).visit!.files[0].transactions[0].date
+    expect([date.getFullYear(), date.getMonth(), date.getDate(), date.getHours()]).toEqual([2024, 1, 29, 0])
+  })
+
+  it("never writes over a visit another tab saved or forgot since this one last read or saved", async () => {
+    const factory = new IDBFactory()
+    const tabA = visitStore(() => factory)
+    const tabB = visitStore(() => factory)
+    await tabA.load()
+    await tabB.load()
+
+    // B saves its files; A, opened before, would replace or delete them
+    expect(await tabB.save(visitOf([read]))).toBe('saved')
+    expect(await tabA.save(visitOf([unread]))).toBe('overtaken')
+    expect(await tabA.save({ ...visitOf([read]), names: {} })).toBe('overtaken')
+    expect((await tabB.load()).visit).toEqual(visitOf([read]))
+
+    // A forgets the visit: B's next change doesn't bring it back
+    await tabA.forget()
+    expect(await tabB.save({ ...visitOf([read]), categorizationMode: 'simple' })).toBe('overtaken')
+    expect(await getRecord(factory)).toBeUndefined()
+
+    // A, having forgotten it, saves anew; B, having read it, saves over it
+    expect(await tabA.save(visitOf([read]))).toBe('saved')
+    await tabB.load()
+    expect(await tabB.save({ ...visitOf([read]), names: {} })).toBe('saved')
+    expect(await tabA.save(visitOf([read]))).toBe('overtaken')
+  })
+
+  it('leaves the visit kept as it was when a save fails, and the next save goes through', async () => {
+    const factory = new IDBFactory()
+    const store = visitStore(() => factory)
+    await store.save(visitOf([read]))
+    // A value IndexedDB can't keep: the write is refused, as one over the browser's quota is
+    const refused = { ...visitOf([read]), names: { 'checking.csv\u0000': (() => 'Joint ZQX') as unknown as string } }
+    await expect(store.save(refused)).rejects.toThrow()
+    expect((await visitStore(() => factory).load()).visit).toEqual(visitOf([read]))
+    expect(await store.save({ ...visitOf([read]), categorizationMode: 'simple' })).toBe('saved')
+  })
+
+  it('opens the database again when the browser closes it, said or unsaid', async () => {
+    const { factory, opened } = watched(new IDBFactory())
+    const store = visitStore(() => factory)
+    await store.save(visitOf([read]))
+
+    // This site's data cleared while the page is open: the browser closes the connection
+    forceClose(opened[0])
+    expect(await store.save({ ...visitOf([read]), categorizationMode: 'simple' })).toBe('saved')
+    // A connection lost without a close event
+    opened[1].close()
+    expect(await store.save(visitOf([read]))).toBe('saved')
+    expect(opened).toHaveLength(3)
+    expect((await store.load()).visit).toEqual(visitOf([read]))
   })
 
   it("keeps only the files read into transactions, and never a file's raw rows", async () => {
@@ -100,13 +187,17 @@ describe('savedVisit', () => {
   it("reads nothing from a record of another format or shape, and the next save replaces it", async () => {
     const factory = new IDBFactory()
     const store = visitStore(() => factory)
-    await store.load()
-    const kept = { format: 1, ...visitOf([read]) }
+    await store.save(visitOf([read]))
+    const kept = (await getRecord(factory)) as Record<string, unknown>
+    const withDate = (date: unknown) => ({ ...kept, files: [{ ...read, transactions: [{ ...tx('tx-1', 'CORNER GROCER'), date }] }] })
 
     for (const record of [
       { ...kept, format: 2 },
       { ...kept, files: 'checking.csv' },
-      { ...kept, files: [{ ...read, transactions: [{ ...tx('tx-1', 'CORNER GROCER'), date: '2024-01-05' }] }] },
+      withDate(new Date(2024, 0, 5)),
+      withDate('2024-1-5'),
+      withDate('2024-01-05T00:00:00Z'),
+      { ...kept, files: [{ ...read, transactions: [{ date: '2024-01-05' }] }] },
       { ...kept, categorizationMode: 'fancy' },
       { ...kept, lastCategorizedMode: undefined },
       { ...kept, names: { 'checking.csv\u0000': 7 } },

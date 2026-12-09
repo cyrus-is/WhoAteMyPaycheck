@@ -84,6 +84,8 @@ export function useCategorization(apiKey: string, keepCorrections = true, saved:
   const [categorizationMode, setCategorizationMode] = useState<CategorizationMode>(saved?.categorizationMode ?? 'simple')
   const [lastCategorizedMode, setLastCategorizedMode] = useState<CategorizationMode | null>(saved?.lastCategorizedMode ?? null)
   const abortRef = useRef<AbortController | null>(null)
+  // Counts Clear alls, so files still being read when one comes aren't added after it
+  const clears = useRef(0)
 
   // Rows an earlier export of the same account already holds (lib/dedupe.ts) are left out
   const allTransactions = useMemo(
@@ -170,6 +172,7 @@ export function useCategorization(apiKey: string, keepCorrections = true, saved:
   const handleFiles = useCallback(async (newFiles: File[]) => {
     setError(null)
     setAppState('loading')
+    const clearsAtStart = clears.current
     try {
       const loaded = await Promise.all(
         newFiles.map(async (f): Promise<LoadedFile> => {
@@ -217,6 +220,8 @@ export function useCategorization(apiKey: string, keepCorrections = true, saved:
         // promise on rejection so the next file drop retries the fetch.
       }
 
+      // Cleared while these were read (a visit forgotten): they go with the rest
+      if (clears.current !== clearsAtStart) return
       setFiles((prev) => {
         // The same export dropped again is skipped, whatever name it loaded under. Another file
         // named like one already loaded ("Activity.csv" from another bank) loads under a unique
@@ -245,6 +250,7 @@ export function useCategorization(apiKey: string, keepCorrections = true, saved:
 
   // Corrections outlive the files: they are kept for the rows and merchants of later visits
   const handleClearAll = useCallback(() => {
+    clears.current++
     setFiles([])
     setError(null)
     setLastCategorizedMode(null)
@@ -316,6 +322,9 @@ export function useCategorization(apiKey: string, keepCorrections = true, saved:
 
     try {
       const { categorizeTransactions } = await import('../lib/categorize')
+      // A row Claude leaves out takes the offline layers' answer (lib/mergeCategorization.ts), the
+      // dictionary's among them: a page opened on a saved visit hasn't loaded it with a file drop
+      await loadMerchantDict().catch(() => {})
       const results = await categorizeTransactions(
         uncategorized,
         apiKey,

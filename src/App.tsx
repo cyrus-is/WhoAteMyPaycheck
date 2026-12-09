@@ -24,6 +24,8 @@ import { usePeople } from './hooks/usePeople'
 import { useSaveVisit } from './hooks/useSaveVisit'
 import { SavedVisitNote } from './components/SavedVisitNote'
 import type { SavedVisit, VisitOnLoad } from './lib/savedVisit'
+import { clearCache } from './lib/categorizationCache'
+import { clearTaxCache } from './lib/lenses/taxCache'
 import { PeoplePanel } from './components/PeoplePanel'
 import type { Transaction } from './lib/types'
 import { HowItWorksModal } from './components/HowItWorksModal'
@@ -196,11 +198,14 @@ export function App({ saved = NOTHING_KEPT }: AppProps) {
   }, [cat, resetDemoState])
 
   // Names are dropped with the files they were given for (usePeople); corrections and the budget
-  // are kept apart from the visit, and stay
+  // are kept apart from the visit, and stay. Claude's answers for this tab go too: their keys hold
+  // the rows' descriptions and amounts
   const handleForgetVisit = useCallback(() => {
     cat.handleCancel()
     cat.handleClearAll()
     tax.reset()
+    clearCache()
+    clearTaxCache()
     setDateRange({ start: '', end: '' })
     setActiveLens('spending')
     keeping.forget().catch(() => cat.setError("This browser couldn't forget the saved visit. Try again, or clear this site's data."))
@@ -478,7 +483,7 @@ export function App({ saved = NOTHING_KEPT }: AppProps) {
           <LensSwitcher
             active={activeLens}
             onChange={handleLensChange}
-            taxReady={cat.hasCategorized && !!apiKey}
+            taxReady={cat.hasCategorized && (!!apiKey || tax.taxResults !== null)}
             taxDisabledReason={
               !apiKey
                 ? 'Add a Claude API key to unlock the Tax lens'

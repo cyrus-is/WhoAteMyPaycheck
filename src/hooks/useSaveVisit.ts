@@ -1,43 +1,68 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import type { SavedVisit, VisitStore } from '../lib/savedVisit'
+import type { SaveOutcome, SavedVisit, VisitStore } from '../lib/savedVisit'
 import { savedVisits } from '../lib/savedVisit'
 
-/** saved: kept for the next visit; failed: the browser refused the last save; off: it can't keep one */
-export type SaveStatus = 'saved' | 'failed' | 'off'
+/**
+ * saved: kept for the next visit; overtaken: another tab changed what's kept, so this one isn't saved;
+ * failed: the browser refused the last save; off: this browser can't keep a visit
+ */
+export type SaveStatus = SaveOutcome | 'failed' | 'off'
 
 /** A change is saved once changes stop for this long, so a name typed is written once, not per key */
 const SAVE_DELAY_MS = 300
 
 /**
- * Keeps the visit for the next one (lib/savedVisit.ts) after each change. A null visit (sample data)
- * leaves the one kept as it is. What the page loaded with isn't written back.
+ * Keeps the visit for the next one (lib/savedVisit.ts) after each change, and at once when the page
+ * is hidden or closed. A null visit (sample data) leaves the one kept as it is. The visit the page
+ * loaded with isn't written back.
  */
 export function useSaveVisit(visit: SavedVisit | null, canSave: boolean, store: VisitStore = savedVisits) {
-  const [failed, setFailed] = useState(false)
-  const loaded = useRef(true)
+  const [status, setStatus] = useState<SaveOutcome | 'failed'>('saved')
+  // Compared by identity, not a first-run flag: StrictMode runs effects twice on mount
+  const loaded = useRef(visit)
+  // The save waiting out the delay, to be made at once if the page goes away first
+  const pending = useRef<(() => void) | null>(null)
 
   useEffect(() => {
-    if (loaded.current) {
-      loaded.current = false
-      return
-    }
-    if (!canSave || visit === null) return
+    if (!canSave || visit === null || visit === loaded.current) return
     let current = true
-    const timer = setTimeout(() => {
+    const write = () => {
+      pending.current = null
+      clearTimeout(timer)
       store.save(visit).then(
-        () => current && setFailed(false),
-        () => current && setFailed(true),
+        (outcome) => current && setStatus(outcome),
+        () => current && setStatus('failed'),
       )
-    }, SAVE_DELAY_MS)
+    }
+    const timer = setTimeout(write, SAVE_DELAY_MS)
+    pending.current = write
     return () => {
       current = false
       clearTimeout(timer)
+      if (pending.current === write) pending.current = null
     }
   }, [visit, canSave, store])
 
-  /** Forgets the visit kept now, without waiting for the next save: rejects if the browser refuses */
-  const forget = useCallback(() => store.forget(), [store])
+  useEffect(() => {
+    const flush = () => pending.current?.()
+    const onHidden = () => {
+      if (document.visibilityState === 'hidden') flush()
+    }
+    document.addEventListener('visibilitychange', onHidden)
+    window.addEventListener('pagehide', flush)
+    return () => {
+      document.removeEventListener('visibilitychange', onHidden)
+      window.removeEventListener('pagehide', flush)
+    }
+  }, [])
 
-  const status: SaveStatus = !canSave ? 'off' : failed ? 'failed' : 'saved'
-  return { status, forget }
+  /** Forgets the visit kept now, without waiting for the next save: rejects if the browser refuses.
+   *  A browser that can't keep a visit has none to forget */
+  const forget = useCallback(async () => {
+    if (!canSave) return
+    await store.forget()
+    setStatus('saved')
+  }, [canSave, store])
+
+  return { status: canSave ? status : ('off' as const), forget }
 }

@@ -822,3 +822,52 @@ describe('useCategorization — a saved visit', () => {
     expect(new Set(ids).size).toBe(ids.length)
   })
 })
+
+describe('useCategorization — a saved visit, forgotten or categorized again', () => {
+  it("doesn't add files still being read when everything is cleared", async () => {
+    const { result } = renderHook(() => useCategorization(''))
+    let reading: Promise<void> = Promise.resolve()
+    act(() => {
+      reading = result.current.handleFiles([debitCreditFile('savings.csv', ['03/01/2024,ZQXV KIOSK,4.00,'])])
+    })
+    act(() => result.current.handleClearAll())
+    await act(() => reading)
+    expect(result.current.files).toEqual([])
+    expect(result.current.appState).toBe('idle')
+  })
+
+  it("gives a row Claude leaves out the dictionary's answer on a page opened on a saved visit", async () => {
+    // A fresh page: the shipped dictionary isn't loaded until something asks for it
+    vi.resetModules()
+    vi.doMock('../lib/categorize', () => ({
+      // Claude's reply leaves the row out: categorize answers it with the placeholder
+      categorizeTransactions: vi.fn(async (transactions: { id: string }[]) =>
+        transactions.map((tx) => ({ id: tx.id, category: 'Other', subcategory: '' })),
+      ),
+    }))
+    try {
+      const { useCategorization: fresh } = await import('./useCategorization')
+      const { classifyByMerchant } = await import('../lib/merchantLookup')
+      // Known to the dictionary only, not the merchant table
+      expect(classifyByMerchant('RESY', 'debit')).toBeNull()
+      const row: Transaction = {
+        id: 'tx-1', date: new Date(2024, 0, 5), description: 'RESY', amount: 60, type: 'debit',
+        category: 'Dining', subcategory: 'Restaurant', sourceFile: 'card.csv',
+      }
+      const saved: SavedVisit = {
+        files: [{ id: 'file-1', name: 'card.csv', rawHeaders: [], transactions: [row] }],
+        categorizationMode: 'simple', lastCategorizedMode: 'simple', names: {}, taxResults: null, taxOverrides: {},
+      }
+      const { result } = renderHook(() => fresh('sk-ant-test-key', true, saved))
+      act(() => result.current.setCategorizationMode('detailed'))
+      await act(async () => {
+        await result.current.handleCategorize()
+      })
+      expect(result.current.allTransactions.map(({ category, subcategory }) => ({ category, subcategory }))).toEqual([
+        { category: 'Dining', subcategory: 'Restaurant' },
+      ])
+    } finally {
+      vi.doUnmock('../lib/categorize')
+    }
+  })
+})

@@ -26,8 +26,10 @@ const MAX_DICT_CHUNK_GZIP_BYTES = 90 * 1024
 // the figure from a CI run: the same chunk gzips about 340 B smaller on macOS. (The first
 // baseline, 130455, was measured before PR-7; features since grew the entry past its epsilon
 // while the gate wasn't run in CI.) The epsilon absorbs small changes, so not every commit has
-// to touch this number.
-const BASELINE_ENTRY_GZIP_BYTES = 133174
+// to touch this number. Raised from 133174 for saving between visits (#43): lib/savedVisit.ts,
+// hooks/useSaveVisit.ts, lib/ids.ts and the Forget note load with the page, since the visit is
+// read before the first render.
+const BASELINE_ENTRY_GZIP_BYTES = 135657
 const MAX_ENTRY_GZIP_GROWTH_BYTES = 2048
 
 function kb(bytes: number): string {

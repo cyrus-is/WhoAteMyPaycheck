@@ -7,7 +7,8 @@ interface SavedVisitNoteProps {
 
 const SAYS: Record<SaveStatus, string> = {
   saved: 'Saved in this browser for your next visit',
-  failed: "This browser couldn't save it: it's gone when the page closes",
+  overtaken: "Another tab changed what's saved, so changes here aren't saved. Reload to see it",
+  failed: "This browser couldn't save the latest changes, so your next visit won't have them",
   off: "Not saved: this browser can't keep it",
 }
 

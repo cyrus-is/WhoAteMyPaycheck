@@ -1,6 +1,7 @@
-import type { LoadedFile } from './types'
+import type { LoadedFile, Transaction } from './types'
 import type { Names } from './people'
 import type { TaxArea, TaxResult } from './lenses/types'
+import { localIso } from './spending'
 
 /**
  * A visit kept for the next one: the files read, their rows as classified, the names given
@@ -28,11 +29,16 @@ export interface VisitOnLoad {
   canSave: boolean
 }
 
+/** saved; or overtaken: another tab saved or forgot a visit since this page last read or saved one,
+ *  so nothing was written over it */
+export type SaveOutcome = 'saved' | 'overtaken'
+
 export interface VisitStore {
   /** Never rejects: a browser that can't open the store gets canSave false */
   load(): Promise<VisitOnLoad>
   /** Keeps this visit in place of the one kept; a visit with no files read forgets it */
-  save(visit: SavedVisit): Promise<void>
+  save(visit: SavedVisit): Promise<SaveOutcome>
+  /** Forgets the visit kept, whichever tab saved it */
   forget(): Promise<void>
 }
 
@@ -43,6 +49,12 @@ const STORE = 'visit'
 const KEY = 'current'
 /** A browser whose IndexedDB doesn't answer by then is treated as one that can't keep a visit */
 const LOAD_TIMEOUT_MS = 5000
+
+/** A row as kept: its date as the calendar day it is (parser.ts reads days, not instants), so the
+ *  next visit shows the same day in any time zone, and its corrections and dedupe keys still match */
+type KeptTransaction = Omit<Transaction, 'date'> & { date: string }
+type KeptFile = Omit<LoadedFile, 'transactions'> & { transactions: KeptTransaction[] }
+const DAY = /^(\d{4})-(\d{2})-(\d{2})$/
 
 /** The files a visit keeps: those read into transactions, without the raw rows of any other */
 export function keptFiles(files: LoadedFile[]): LoadedFile[] {
@@ -61,6 +73,9 @@ export function keptFiles(files: LoadedFile[]): LoadedFile[] {
 export function visitStore(factory: () => IDBFactory | undefined = () => globalThis.indexedDB): VisitStore {
   // One connection, opened on first use: writes made through it apply in the order they're made
   let connection: Promise<IDBDatabase> | null = null
+  // Which write this page last read or made: a save over any other write would undo another tab's
+  let seen: string | null = null
+
   const open = (): Promise<IDBDatabase> => {
     connection ??= openDatabase(factory()).then(
       (db) => {
@@ -79,10 +94,30 @@ export function visitStore(factory: () => IDBFactory | undefined = () => globalT
     return connection
   }
 
+  /** Runs work on the connection, and once more on a new one if the browser has closed it (this
+   *  site's data cleared while the page is open, a connection lost), whether or not it said so */
+  const withDatabase = async <T>(work: (db: IDBDatabase) => Promise<T>): Promise<T> => {
+    const db = await open()
+    try {
+      return await work(db)
+    } catch (err) {
+      if (!(err instanceof DOMException && err.name === 'InvalidStateError')) throw err
+      if (connection !== null && (await connection) === db) connection = null
+      return work(await open())
+    }
+  }
+
   return {
     async load() {
       try {
-        const record = await within(LOAD_TIMEOUT_MS, open().then((db) => request(db, 'readonly', (s) => s.get(KEY))))
+        const record = await within(
+          LOAD_TIMEOUT_MS,
+          withDatabase((db) => transact<unknown>(db, 'readonly', (store, answer) => {
+            const req = store.get(KEY)
+            req.onsuccess = () => answer(req.result)
+          })),
+        )
+        seen = writeOf(record)
         return { visit: readVisit(record), canSave: true }
       } catch {
         return { visit: null, canSave: false }
@@ -90,12 +125,29 @@ export function visitStore(factory: () => IDBFactory | undefined = () => globalT
     },
     async save(visit) {
       const files = keptFiles(visit.files)
-      const db = await open()
-      if (files.length === 0) await request(db, 'readwrite', (s) => s.delete(KEY))
-      else await request(db, 'readwrite', (s) => s.put({ format: FORMAT, ...visit, files }, KEY))
+      const write = files.length === 0 ? null : newWrite()
+      const outcome = await withDatabase((db) => transact<SaveOutcome>(db, 'readwrite', (store, answer) => {
+        const req = store.get(KEY)
+        req.onsuccess = () => {
+          if (writeOf(req.result) !== seen) {
+            answer('overtaken')
+            return
+          }
+          if (write === null) store.delete(KEY)
+          else store.put({ format: FORMAT, write, ...visit, files: files.map(keptFile) }, KEY)
+          answer('saved')
+        }
+      }))
+      // Set once the write has gone through: a save that fails leaves what's kept, and what was seen
+      if (outcome === 'saved') seen = write
+      return outcome
     },
     async forget() {
-      await request(await open(), 'readwrite', (s) => s.delete(KEY))
+      await withDatabase((db) => transact<void>(db, 'readwrite', (store, answer) => {
+        store.delete(KEY)
+        answer()
+      }))
+      seen = null
     },
   }
 }
@@ -114,13 +166,20 @@ function openDatabase(factory: IDBFactory | undefined): Promise<IDBDatabase> {
   })
 }
 
-/** Runs one request in its own transaction, settled once the transaction is */
-function request<T>(db: IDBDatabase, mode: IDBTransactionMode, make: (store: IDBObjectStore) => IDBRequest<T>): Promise<T> {
+/** Runs work in one transaction; settles once the transaction has, with the answer work gave */
+function transact<T>(
+  db: IDBDatabase,
+  mode: IDBTransactionMode,
+  work: (store: IDBObjectStore, answer: (value: T) => void) => void,
+): Promise<T> {
   return new Promise((resolve, reject) => {
     const tx = db.transaction(STORE, mode)
-    const req = make(tx.objectStore(STORE))
-    tx.oncomplete = () => resolve(req.result)
-    tx.onabort = () => reject(tx.error ?? req.error ?? new Error('The saved visit could not be changed'))
+    let result: { value: T } | null = null
+    work(tx.objectStore(STORE), (value) => {
+      result = { value }
+    })
+    tx.oncomplete = () => (result ? resolve(result.value) : reject(new Error('The saved visit gave no answer')))
+    tx.onabort = () => reject(tx.error ?? new Error('The saved visit could not be changed'))
   })
 }
 
@@ -132,30 +191,48 @@ function within<T>(ms: number, work: Promise<T>): Promise<T> {
   return Promise.race([work, late]).finally(() => clearTimeout(timer))
 }
 
+/** A name for one write, unique enough that two tabs never make the same */
+function newWrite(): string {
+  return Array.from(crypto.getRandomValues(new Uint32Array(4)), (n) => n.toString(36)).join('-')
+}
+
+/** The write a record came from; null for none kept, or one kept before writes were named */
+function writeOf(record: unknown): string | null {
+  return isRecord(record) && typeof record.write === 'string' ? record.write : null
+}
+
+function keptFile(file: LoadedFile): KeptFile {
+  return { ...file, transactions: file.transactions.map((tx) => ({ ...tx, date: localIso(tx.date) })) }
+}
+
 /** The visit a record holds, or null for none or one this version can't read */
 function readVisit(record: unknown): SavedVisit | null {
   if (!isRecord(record) || record.format !== FORMAT) return null
   const { files, categorizationMode, lastCategorizedMode, names, taxResults, taxOverrides } = record
-  if (!Array.isArray(files) || !files.every(isFile)) return null
+  if (!Array.isArray(files)) return null
+  const read = files.map(readFile)
+  if (!read.every((f): f is LoadedFile => f !== null)) return null
   if (!MODES.has(categorizationMode) || (lastCategorizedMode !== null && !MODES.has(lastCategorizedMode))) return null
   if (!isRecord(names) || !Object.values(names).every((n) => typeof n === 'string')) return null
   if (taxResults !== null && !Array.isArray(taxResults)) return null
   if (!isRecord(taxOverrides)) return null
   // Checked as far as a record this module wrote could differ: its own format, by key and type
-  return { files, categorizationMode, lastCategorizedMode, names, taxResults, taxOverrides } as SavedVisit
+  return { files: read, categorizationMode, lastCategorizedMode, names, taxResults, taxOverrides } as SavedVisit
+}
+
+function readFile(value: unknown): LoadedFile | null {
+  if (!isRecord(value) || typeof value.id !== 'string' || typeof value.name !== 'string') return null
+  if (!Array.isArray(value.rawHeaders) || !Array.isArray(value.transactions)) return null
+  const transactions: Transaction[] = []
+  for (const tx of value.transactions) {
+    const day = isRecord(tx) && typeof tx.id === 'string' && typeof tx.date === 'string' ? DAY.exec(tx.date) : null
+    if (!day) return null
+    // The calendar day as a local date, as parser.ts makes them
+    transactions.push({ ...(tx as unknown as Transaction), date: new Date(Number(day[1]), Number(day[2]) - 1, Number(day[3])) })
+  }
+  return { ...(value as unknown as LoadedFile), transactions }
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
-}
-
-function isFile(value: unknown): value is LoadedFile {
-  return (
-    isRecord(value) &&
-    typeof value.id === 'string' &&
-    typeof value.name === 'string' &&
-    Array.isArray(value.rawHeaders) &&
-    Array.isArray(value.transactions) &&
-    value.transactions.every((tx) => isRecord(tx) && typeof tx.id === 'string' && tx.date instanceof Date)
-  )
 }
