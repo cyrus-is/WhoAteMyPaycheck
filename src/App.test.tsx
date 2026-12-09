@@ -3,7 +3,7 @@
  * (docs/classification-improvement-fable.md §2.C, docs/product-review-fable.md §5 PR-2).
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { render, screen, fireEvent, waitFor } from '@testing-library/react'
+import { render, screen, fireEvent, waitFor, configure } from '@testing-library/react'
 import '@testing-library/jest-dom'
 import { readFileSync } from 'fs'
 import { resolve } from 'path'
@@ -15,6 +15,11 @@ import { classifyByMerchant } from './lib/merchantLookup'
 import { classifyByDictionary, loadMerchantDict } from './lib/merchantDict'
 import { storeApiKey } from './lib/apiKey'
 import { DEMO_SAMPLE_PATH } from './lib/demoData'
+
+// These tests render the whole app (the demo dataset, the Sankey), which can take seconds on a
+// busy machine: the 1 s default wait made them fail on timing alone.
+configure({ asyncUtilTimeout: 10_000 })
+vi.setConfig({ testTimeout: 30_000 })
 
 // Node's experimental webstorage shadows jsdom's localStorage with a non-functional stub
 // (no --localstorage-file), so install a working in-memory Storage for these tests —

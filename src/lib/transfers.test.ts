@@ -1336,4 +1336,72 @@ describe('detectTransfers — peer payments', () => {
       expect(performance.now() - start).toBeLessThan(1000)
     })
   })
+
+  it('does not pair a transfer with a deposit or withdrawal that names someone else', () => {
+    // The transfer side is a transfer on its own wording; the question is the plain side.
+    const flagged = (out: string, into: string) =>
+      detectTransfers([
+        makeTx({ id: 'out', type: 'debit', amount: 640, sourceFile: 'a.csv', date: new Date('2024-02-01'), description: out }),
+        makeTx({ id: 'in', type: 'credit', amount: 640, sourceFile: 'b.csv', date: new Date('2024-02-02'), description: into }),
+      ])
+    expect(flagged('ONLINE TRANSFER TO SAVINGS', 'Deposit from ACME INC').has('in')).toBe(false)
+    expect(flagged('Withdrawal to JOHN SMITH', 'ONLINE TRANSFER FROM CHECKING').has('out')).toBe(false)
+    // Still pairs when the plain side names nobody, or the user's own account.
+    expect(flagged('ONLINE TRANSFER TO SAVINGS', 'DEPOSIT').has('in')).toBe(true)
+    expect(flagged('Withdrawal to 360 Performance Savings XXXXXXX1234', 'ONLINE TRANSFER FROM CHECKING').has('out')).toBe(true)
+  })
+
+  it('reads a single-letter mask, a share ID or a UK account after TO/FROM as an account', () => {
+    const pairs = (out: string, into: string) =>
+      detectTransfers([
+        makeTx({ id: 'out', type: 'debit', amount: 640, sourceFile: 'a.csv', date: new Date('2024-02-01'), description: out }),
+        makeTx({ id: 'in', type: 'credit', amount: 640, sourceFile: 'b.csv', date: new Date('2024-02-02'), description: into }),
+      ])
+    expect([...pairs('TFR TO X1234', 'TFR FROM X5678')].sort()).toEqual(['in', 'out'])
+    expect([...pairs('TFR TO S 0001', 'DEPOSIT')].sort()).toEqual(['in', 'out'])
+    expect([...pairs('TFR TO A/C 12345678', 'TFR FROM A/C 87654321')].sort()).toEqual(['in', 'out'])
+    expect([...pairs('TRF TO C/A', 'TFR FROM A/C 87654321')].sort()).toEqual(['in', 'out'])
+    for (const out of ['TFR TO D 0009', 'TFR TO C 01', 'TFR TO X1234 ON 03/10', 'TFR TO S 0001 REGULAR SHARES']) {
+      expect([...pairs(out, 'DEPOSIT')].sort()).toEqual(['in', 'out'])
+    }
+    expect([...pairs('Withdrawal to X1234 CONFIRMATION 12345', 'TFR FROM CHK 1234')].sort()).toEqual(['in', 'out'])
+    // A loan's number, someone else's account, a name beside the account's kind, a road or a school: not the user's.
+    for (const out of ['TFR TO L 0050', 'TFR TO A/C OF ALEX DOE', 'TFR TO ALEX DOE A/C 12345678', 'TFR TO ACME S/A', 'TFR TO C/A ALEX DOE']) {
+      expect(pairs(out, 'DEPOSIT').has('out')).toBe(false)
+    }
+    for (const out of ['Withdrawal to E-470 PUBLIC HIGHWAY', 'Withdrawal to K 12 ACADEMY', 'Withdrawal to I-95 EXPRESS TOLL', 'Withdrawal to S 76 GAS', 'Withdrawal to X 1234 ALEX DOE', 'Withdrawal to C 21 BAR']) {
+      expect(pairs(out, 'Deposit from X5678').has('out')).toBe(false)
+    }
+  })
+
+  it("pairs a deposit naming the bank's external transfer with the other bank's transfer", () => {
+    const txns = [
+      makeTx({ id: 'out', type: 'debit', amount: 640, sourceFile: 'a.csv', date: new Date('2024-02-01'), description: 'Online Transfer to  ...5678 transaction#: 19876543210' }),
+      makeTx({ id: 'in', type: 'credit', amount: 640, sourceFile: 'b.csv', date: new Date('2024-02-02'), description: 'Deposit from JPMorgan Chase Ext Trnsfr' }),
+    ]
+    expect([...detectTransfers(txns)].sort()).toEqual(['in', 'out'])
+  })
+
+  it('reads a long plain deposit quickly', () => {
+    const long = 'DEPOSIT ' + 'A '.repeat(10000)
+    const start = performance.now()
+    detectTransfers([
+      makeTx({ id: 'in', type: 'credit', amount: 5, description: long, sourceFile: 'b.csv' }),
+      ...Array.from({ length: 20 }, (_, i) => makeTx({ id: `o${i}`, type: 'debit', amount: 5, description: 'TFR TO SAV 1234', sourceFile: 'a.csv' })),
+    ])
+    expect(performance.now() - start).toBeLessThan(500)
+  })
+
+  it('reads initials after TO or FROM as a person, not an account', () => {
+    const txns = [
+      makeTx({ id: 'out', type: 'debit', amount: 300, sourceFile: 'a.csv', date: new Date('2024-02-01'), description: 'TFR TO J K' }),
+      makeTx({ id: 'in', type: 'credit', amount: 300, sourceFile: 'b.csv', date: new Date('2024-02-02'), description: 'TFR FROM J K' }),
+    ]
+    expect(detectTransfers(txns).has('out')).toBe(false)
+    const own = [
+      makeTx({ id: 'out', type: 'debit', amount: 300, sourceFile: 'a.csv', date: new Date('2024-02-01'), description: 'TFR TO ...1234' }),
+      makeTx({ id: 'in', type: 'credit', amount: 300, sourceFile: 'b.csv', date: new Date('2024-02-02'), description: 'TFR FROM ...5678' }),
+    ]
+    expect([...detectTransfers(own)].sort()).toEqual(['in', 'out'])
+  })
 })

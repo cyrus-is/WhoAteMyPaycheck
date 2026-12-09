@@ -1,5 +1,5 @@
 import type { LoadedFile, Transaction } from './types'
-import { defaultCategory } from './classification'
+import { defaultCategory, isSkippedPlaceholder } from './classification'
 import { withOfflineAnswer } from './classifyOffline'
 
 /** One answer from a categorization run. */
@@ -26,6 +26,8 @@ export interface MergeContext {
  *  - after a mode change, a row held when the run started and released mid-run drops the
  *    old-mode answer it got back, and gets the offline layers as a row released after the run
  *    does;
+ *  - a row Claude skipped takes the offline layers' answer if they have one, and otherwise stays
+ *    unanswered, so it is retried;
  *  - every other answered row takes the run's answer.
  */
 export function mergeCategorization(
@@ -42,10 +44,10 @@ export function mergeCategorization(
       if (tx.category === 'Transfer') {
         // An offline layer's Transfer (not held by the detector) keeps its answer.
         if (!tx.beforeTransfer) return tx
-        if (answer) return { ...tx, beforeTransfer: isPlaceholder(answer) ? notAnswered : answered(answer) }
+        if (answer) return { ...tx, beforeTransfer: isSkippedPlaceholder(answer) ? classificationOf(skipped(tx)) : answered(answer) }
         return modeChangedRun ? { ...tx, beforeTransfer: notAnswered } : tx
       }
-      if (answer) return { ...tx, ...(isPlaceholder(answer) ? notAnswered : answered(answer)) }
+      if (answer) return isSkippedPlaceholder(answer) ? skipped(tx) : { ...tx, ...answered(answer) }
       if (modeChangedRun && heldAtStart.has(tx.id)) return withOfflineAnswer({ ...tx, ...notAnswered })
       return tx
     }),
@@ -53,10 +55,17 @@ export function mergeCategorization(
 }
 
 /**
- * categorize's stand-in for a row Claude left out of its reply: "Other" with no subcategory. The
- * row stays unanswered, at its default category (a credit stays Income), so it is retried.
+ * A row Claude left out of its reply: the offline layers' answer if they have one, as after a
+ * mode change, when a row they answered is sent to Claude again; otherwise unanswered, at its
+ * default category (a credit stays Income), so it is retried.
  */
-const isPlaceholder = (answer: CategorizationAnswer): boolean => answer.category === 'Other' && answer.subcategory === ''
+function skipped(tx: Transaction): Transaction {
+  return withOfflineAnswer({ ...tx, category: defaultCategory(tx.type), subcategory: '', source: undefined })
+}
+
+function classificationOf({ category, subcategory, source }: Transaction): Pick<Transaction, 'category' | 'subcategory' | 'source'> {
+  return { category, subcategory, source }
+}
 
 /** An answer as a row's classification, written as it came back. */
 function answered({ category, subcategory }: CategorizationAnswer): Pick<Transaction, 'category' | 'subcategory' | 'source'> {

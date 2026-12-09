@@ -1,6 +1,7 @@
 import Anthropic from '@anthropic-ai/sdk'
 import type { Transaction } from './types'
 import { getCached, setCached } from './categorizationCache'
+import { isSkippedPlaceholder } from './classification'
 import { classifyByMerchant } from './merchantLookup'
 import { resolveCategoryAlias } from './categoryAliases'
 import { apiDescription } from './apiDescription'
@@ -308,11 +309,11 @@ export async function categorizeTransactions(
         })
         const text = response.content[0]?.type === 'text' ? response.content[0].text : ''
         const results = parseBatchResponse(text, requestedIds, mode)
-        // Write results to cache
+        // Write answers to cache; not a skipped row's placeholder, so a retry reaches Claude
         const txMap = new Map(batch.map((tx) => [tx.id, tx]))
         for (const r of results) {
           const tx = txMap.get(r.id)
-          if (tx) setCached(tx.description, tx.type, mode, { category: r.category, subcategory: r.subcategory })
+          if (tx && !isSkippedPlaceholder(r)) setCached(tx.description, tx.type, mode, { category: r.category, subcategory: r.subcategory })
         }
         return results
       } catch (err) {
