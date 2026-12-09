@@ -394,6 +394,12 @@ const CARD_SIDE_FROM = /^\W*(?:(?:online|mobile|web|internet|electronic)\s+)?(?:
  */
 const CARD_SIDE_REVERSAL =
   /^(?!.*\b(?:fees?|charge)\b)\W*(?:(?:(?:automatic|online|electronic|mobile|ach|autopay)\s+)?(?:payment|pymt|pmt)\b[\s-]*(?:reversal|reversed|returned|return|rtn)\b|(?:returned|reversed)\s+(?:payment|pymt|pmt)\b|return\s+of\s+(?:payment|pymt|pmt)\b)/i
+/** A line without the dashes, colons, brackets and spaces left at its end; a loop, as a regex went quadratic. */
+function trimTrailing(line: string): string {
+  let end = line.length
+  while (end > 0 && /[\s\-–:()]/.test(line[end - 1])) end--
+  return line.slice(0, end)
+}
 const RETURNED_ITEM_ALL = /\b(?:reversal|reversed|return(?:ed)?|rtn|cancell?ed|chargeback|nsf|bounced|dishonou?red|reject(?:ed)?|unpaid)\b/gi
 /**
  * Any card-side payment line with return wording, once that is set aside ("PAYMENT THANK YOU
@@ -403,7 +409,7 @@ const RETURNED_ITEM_ALL = /\b(?:reversal|reversed|return(?:ed)?|rtn|cancell?ed|c
 const isCardSideReversal = (description: string): boolean => {
   if (CARD_SIDE_REVERSAL.test(description)) return true
   if (/\b(?:fees?|charge)\b/i.test(description) || !isReturnedItem(description)) return false
-  const line = description.replace(RETURNED_ITEM_ALL, ' ').replace(/[\s\-–:()]+$/, '').replace(/\s+/g, ' ').trim()
+  const line = trimTrailing(description.replace(RETURNED_ITEM_ALL, ' ')).replace(/\s+/g, ' ').trim()
   return (
     /^\W*(?:(?:ach|automatic|online|electronic|internet)\s+)?(?:payment|pymt|pmt)\W*$/i.test(line) ||
     CARD_PAYMENT_RECEIVED.some((p) => p.test(line)) ||
@@ -506,13 +512,23 @@ export function isPeerReturned(description: string, type?: 'debit' | 'credit'): 
 function lastWord(text: string): string {
   return lastWords(text)[1]
 }
+const WORD_CHAR = /[\p{L}\p{N}]/u
+const REFERENCE_END = /[\p{L}\p{N}#:.-]/u
+/**
+ * A token without the punctuation around it ("(RETURN)" is RETURN, "-" is nothing), keeping a
+ * reference's own trailing "#", ":", "." or "-". A loop: as a regex, a long run of punctuation
+ * went quadratic.
+ */
+function trimToken(token: string): string {
+  let start = 0
+  let end = token.length
+  while (start < end && !WORD_CHAR.test(token[start])) start++
+  while (end > start && !REFERENCE_END.test(token[end - 1])) end--
+  return token.slice(start, end)
+}
 /** The last words of a line, references and dates aside: two by default, the last one last. */
 function lastWords(text: string, count = 2): string[] {
-  const tokens = text
-    .trim()
-    .split(/\s+/)
-    .map((t) => t.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}#:.-]+$/gu, ''))
-    .filter(Boolean)
+  const tokens = text.trim().split(/\s+/).map(trimToken).filter(Boolean)
   while (tokens.length > 0 && isReference(tokens[tokens.length - 1], tokens[tokens.length - 2])) tokens.pop()
   const tail = tokens.slice(-count)
   return [...Array<string>(count - tail.length).fill(''), ...tail]

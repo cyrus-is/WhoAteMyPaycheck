@@ -15,14 +15,14 @@ const BARE_ID = /\bID\s*:\s*(\S*)/gi
  * A field value that is a number, not a name: masked ("XXXXX1234", "XXXX"); four or more digits
  * and no more letters than digits ("A1234"); or digits and letters mixed one at a time, no two
  * letters together ("A1B2C3"). Not a payee with a short number or an X in its name ("99 RANCH",
- * "3M", "7ELEVEN", "84LUMBER", "TJMAXX").
+ * "3M", "F45", "7ELEVEN", "84LUMBER", "TJMAXX").
  */
 const isNumberLike = (value: string): boolean => {
   const digits = value.match(/\d/g)?.length ?? 0
   const letters = value.match(/[A-Za-z]/g)?.length ?? 0
   if (/[X*]{2,}\d|^[X*]+$/i.test(value)) return true
   if (digits >= 4 && digits >= letters) return true
-  return digits >= 2 && letters >= 1 && digits >= letters && !/[A-Za-z]{2}/.test(value)
+  return digits >= 2 && letters >= 2 && digits >= letters && !/[A-Za-z]{2}/.test(value)
 }
 /**
  * A masked account number anywhere, four or more digits after the mask ("XXXX1234", "XXXX-1234",

@@ -1123,6 +1123,16 @@ describe('detectTransfers — peer payments', () => {
       expect(detectTransfers([makeTx({ id: 'x', type: 'debit', amount: 5, description: 'PAYMENT REVERSAL', sourceFile: 'chk.csv' })]).has('x')).toBe(false)
       expect(detectTransfers([row('in', 'credit', 1, 'NORTHWIND LLC ACH PAYMENT'), row('bill', 'debit', 10, 'NORTHWIND LLC ACH PAYMENT')]).has('bill')).toBe(false)
     })
+    it('reads a long run of punctuation quickly', () => {
+      const start = performance.now()
+      for (const d of ['CASH APP*' + '\u2013'.repeat(10000) + 'Z', 'VENMO' + '*'.repeat(10000) + 'Z', 'CITI AUTOPAY PAYMENT RETURNED' + '\u2013'.repeat(10000) + 'Z']) {
+        detectTransfers([
+          makeTx({ id: 'a', type: 'debit', amount: 5, description: d, sourceFile: 'a.csv' }),
+          makeTx({ id: 'b', type: 'credit', amount: 5, description: 'CHASE CREDIT CRD AUTOPAY RETURN', sourceFile: 'b.csv' }),
+        ])
+      }
+      expect(performance.now() - start).toBeLessThan(500)
+    })
     it('reads the side a name follows, not the first TO', () => {
       expect(detectTransfers([makeTx({ id: 'x', type: 'debit', amount: 5, description: 'ZELLE RECEIVE TO CHK 1234 FROM JANE DOE REVERSAL' })]).has('x')).toBe(true)
     })
