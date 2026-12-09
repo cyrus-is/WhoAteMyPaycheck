@@ -1,4 +1,5 @@
 import type { Transaction } from './types'
+import { US_STATE_CODES } from './merchant'
 
 /**
  * Phase 1 — descriptions that are transfers on their own, whichever way the money moves.
@@ -187,7 +188,10 @@ const writesPayee = (description: string): boolean => {
     if (nameIn(line.slice(m.index + m[0].length), true).letters !== '') return true
   }
   const star = /[*;]\s*(.*)$/.exec(line)?.[1]
-  return star !== undefined && nameIn(star.replace(/(?:^|\s)[a-z]{2}\s*$/i, ''), true).letters !== ''
+  if (star === undefined) return false
+  const state = /(?:^|\s)([a-z]{2})\s*$/i.exec(star)
+  const payee = state && US_STATE_CODES.has(state[1].toUpperCase()) ? star.slice(0, state.index) : star
+  return nameIn(payee, true).letters !== ''
 }
 /** A bank field's label: what follows it may be the holder's own name or an ID, not the payee. */
 const FIELD_WORD = /\b(?:des|id|indn|co|orig|trn|trace|name|conf|ref)\b/i
@@ -746,7 +750,9 @@ interface NetRow {
  */
 function nettedPeerPairs(transactions: Transaction[]): Set<string> {
   const netted = new Set<string>()
-  const groups = new Map<string, NetRow[]>()
+  const groups = new Map<string, { kind: string; rows: NetRow[] }>()
+  // Peer debits by app and amount, in every file, for the top-up pass.
+  const debitsByApp = new Map<string, NetRow[]>()
   for (const tx of transactions) {
     const peer = isPeerPayment(tx.description)
     if (!peer && !REVERSIBLE_PAYMENT.test(tx.description) && !CARD_PAYMENT_SENT.test(tx.description)) continue
@@ -761,12 +767,19 @@ function nettedPeerPairs(transactions: Transaction[]): Set<string> {
       plain: tx.description.trim().replace(/\s+/g, ' ').toUpperCase(),
     }
     const group = groups.get(key)
-    if (group) group.push(row)
-    else groups.set(key, [row])
+    if (group) group.rows.push(row)
+    else groups.set(key, { kind, rows: [row] })
+    if (peer && tx.type === 'debit') {
+      const appKey = `${kind}|${toCents(tx.amount)}`
+      const debits = debitsByApp.get(appKey)
+      if (debits) debits.push(row)
+      else debitsByApp.set(appKey, [row])
+    }
   }
-  for (const [key, rows] of groups) {
+  for (const debits of debitsByApp.values()) debits.sort((a, b) => a.day - b.day)
+  for (const { kind, rows } of groups.values()) {
     rows.sort((a, b) => a.day - b.day)
-    const bill = key.split('|')[1] === 'bill'
+    const bill = kind === 'bill'
     const pass = (only: (row: NetRow) => boolean, matches: (a: NetRow, b: NetRow) => boolean): void => {
       for (let i = 0; i < rows.length; i++) {
         const later = rows[i]
@@ -788,28 +801,46 @@ function nettedPeerPairs(transactions: Transaction[]): Set<string> {
     }
     pass((row) => row.returned, (a, b) => samePayee(a, b, true))
     pass(() => true, (a, b) => samePayee(a, b, false))
-    // Last, a return that names nobody may be the app sending back a top-up ("VENMO TOP UP", then
-    // "VENMO REFUND"), whose words aren't a payee's: only when no payment it could undo is left
-    // in the window, since a return worded unlike its payment fails samePayee.
+  }
+  // Last, once every file has netted, a return that names nobody may be the app sending back a
+  // top-up in its file ("VENMO TOP UP", then "VENMO REFUND"), whose words aren't a payee's: only
+  // when no payment it could undo is left in the window in any file, since a return worded unlike
+  // its payment fails samePayee.
+  for (const { kind, rows } of groups.values()) {
+    if (kind === 'bill') continue
     for (let i = 0; i < rows.length; i++) {
       const back = rows[i]
       if (netted.has(back.tx.id) || !back.returned || back.tx.type !== 'credit' || namesSomeone(back.party) || writesPayee(back.tx.description)) continue
-      const near = (k: number): boolean =>
-        !netted.has(rows[k].tx.id) && rows[k].tx.type === 'debit' && Math.abs(rows[k].day - back.day) <= RETURN_WINDOW_DAYS
-      let payment = false
-      for (let k = Math.max(0, i - NET_SCAN_LIMIT); k <= Math.min(rows.length - 1, i + NET_SCAN_LIMIT) && !payment; k++) {
-        payment = k !== i && near(k) && !rows[k].topUp
-      }
-      if (payment) continue
+      if (paymentNear(debitsByApp.get(`${kind}|${toCents(back.tx.amount)}`) ?? [], back.day, netted)) continue
       for (let k = i - 1; k >= Math.max(0, i - NET_SCAN_LIMIT); k--) {
-        if (!near(k) || !rows[k].topUp) continue
-        netted.add(rows[k].tx.id)
+        const up = rows[k]
+        if (back.day - up.day > RETURN_WINDOW_DAYS) break
+        if (netted.has(up.tx.id) || !up.topUp) continue
+        netted.add(up.tx.id)
         netted.add(back.tx.id)
         break
       }
     }
   }
   return netted
+}
+/**
+ * An unnetted peer debit other than a top-up within RETURN_WINDOW_DAYS of `day`, in debits sorted
+ * by day. Past NET_SCAN_LIMIT rows in the window, assume one is.
+ */
+function paymentNear(debits: NetRow[], day: number, netted: Set<string>): boolean {
+  let lo = 0
+  let hi = debits.length
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1
+    if (debits[mid].day < day - RETURN_WINDOW_DAYS) lo = mid + 1
+    else hi = mid
+  }
+  for (let k = lo, seen = 0; k < debits.length && debits[k].day <= day + RETURN_WINDOW_DAYS; k++, seen++) {
+    if (seen >= NET_SCAN_LIMIT) return true
+    if (!debits[k].topUp && !netted.has(debits[k].tx.id)) return true
+  }
+  return false
 }
 /**
  * Two peer lines of one app about one payment. Exactly the same name; the same text with a name;
