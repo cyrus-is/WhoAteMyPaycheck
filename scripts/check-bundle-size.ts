@@ -1,10 +1,12 @@
 /**
- * Bundle-size gate for the shipped merchant dictionary (PR-7 acceptance criteria,
- * docs/classification-improvement-fable.md §4 PR-7):
+ * Bundle-size gate, run in CI (.github/workflows/ci.yml). It began as the shipped merchant
+ * dictionary's acceptance check (docs/classification-improvement-fable.md §4 PR-7):
  *
  *   - the merchantDict.generated.json chunk must be <= 90 KB gzipped
- *   - the initial (entry) bundle must be unchanged, i.e. within a small epsilon of the
- *     pre-PR-7 measured baseline — the dictionary must only ever ship as a lazy chunk
+ *   - the Anthropic SDK must not ship in the entry chunk: it loads with the first Claude call
+ *   - the initial (entry) bundle may grow by at most a small epsilon over the recorded
+ *     baseline. The baseline is a ratchet: a change that means to grow the first-load bundle
+ *     raises BASELINE_ENTRY_GZIP_BYTES in the same commit and says why
  *
  * Runs a real production build via Vite's JS API (no new dependency — vite is already a
  * devDependency) and inspects the Rollup output directly, rather than pattern-matching
@@ -18,14 +20,14 @@ import type { OutputChunk, RollupOutput } from 'rollup'
 
 const MAX_DICT_CHUNK_GZIP_BYTES = 90 * 1024
 
-// Measured on main before PR-7 (index-Bi0uwod3.js), via the exact same zlib.gzipSync(...)
-// call this script uses below — not Vite's own CLI-reported "kB" figure, which rounds and
-// uses decimal (1000-byte) kilobytes, not binary bytes; mixing the two produced a false
-// ~3 KB "regression" during development of this script. A lazy-loader shim
-// (the loadMerchantDict/classifyByDictionary call site) necessarily still ships in the
-// entry chunk — only the generated JSON itself is lazy — so allow a small epsilon rather
-// than requiring byte-for-byte equality.
-const BASELINE_ENTRY_GZIP_BYTES = 130455
+// Measured by this script in CI (ubuntu-latest, Node 22) on main at c09d41d (2026-12-09), via
+// the exact same zlib.gzipSync(...) call it uses below — not Vite's own CLI-reported "kB" figure,
+// which rounds and uses decimal (1000-byte) kilobytes, not binary bytes. CI is the gate, so take
+// the figure from a CI run: the same chunk gzips about 340 B smaller on macOS. (The first
+// baseline, 130455, was measured before PR-7; features since grew the entry past its epsilon
+// while the gate wasn't run in CI.) The epsilon absorbs small changes, so not every commit has
+// to touch this number.
+const BASELINE_ENTRY_GZIP_BYTES = 133174
 const MAX_ENTRY_GZIP_GROWTH_BYTES = 2048
 
 function kb(bytes: number): string {
@@ -60,16 +62,23 @@ async function main(): Promise<void> {
   if (!entryChunk) {
     throw new Error('no entry chunk found in build output')
   }
-  const entryGzipBytes = gzipSync(Buffer.from(entryChunk.code, 'utf8')).length
-  console.log(`entry chunk (${entryChunk.fileName}): ${kb(entryGzipBytes)} gzipped (baseline ${kb(BASELINE_ENTRY_GZIP_BYTES)})`)
-  const growth = entryGzipBytes - BASELINE_ENTRY_GZIP_BYTES
-  if (growth > MAX_ENTRY_GZIP_GROWTH_BYTES) {
+  const sdkModules = entryChunk.moduleIds.filter((id) => id.includes('/node_modules/@anthropic-ai/sdk/'))
+  if (sdkModules.length > 0) {
     throw new Error(
-      `entry chunk grew by ${kb(growth)} (baseline ${kb(BASELINE_ENTRY_GZIP_BYTES)} -> ${kb(entryGzipBytes)}), exceeds the ${kb(MAX_ENTRY_GZIP_GROWTH_BYTES)} epsilon — the merchant dictionary must stay a lazy chunk, not ship in the initial bundle`,
+      `the entry chunk includes the Anthropic SDK (${sdkModules.length} modules): something imports it statically. It must load with the first Claude call (lib/categorize.ts, lib/lenses/tax-us.ts)`,
     )
   }
 
-  console.log('\nBundle-size gate passed: dictionary chunk within budget, initial bundle unchanged.')
+  const entryGzipBytes = gzipSync(Buffer.from(entryChunk.code, 'utf8')).length
+  console.log(`entry chunk (${entryChunk.fileName}): ${kb(entryGzipBytes)} (${entryGzipBytes} B) gzipped (baseline ${kb(BASELINE_ENTRY_GZIP_BYTES)})`)
+  const growth = entryGzipBytes - BASELINE_ENTRY_GZIP_BYTES
+  if (growth > MAX_ENTRY_GZIP_GROWTH_BYTES) {
+    throw new Error(
+      `entry chunk grew by ${kb(growth)} (baseline ${kb(BASELINE_ENTRY_GZIP_BYTES)} -> ${kb(entryGzipBytes)}), exceeds the ${kb(MAX_ENTRY_GZIP_GROWTH_BYTES)} epsilon. If the growth is intended, raise BASELINE_ENTRY_GZIP_BYTES in scripts/check-bundle-size.ts in the same change and say why; otherwise find what moved into the first-load bundle (the merchant dictionary and the Anthropic SDK must stay lazy chunks)`,
+    )
+  }
+
+  console.log('\nBundle-size gate passed: dictionary chunk within budget, SDK lazy, entry chunk within its allowance.')
 }
 
 main().catch((err) => {

@@ -70,6 +70,7 @@ npm run dev       # Dev server
 npm run build     # Production build (tsc + vite)
 npm test          # Run test suite
 npm run lint      # ESLint (--max-warnings 0)
+npm run check:bundle-size  # First-load bundle gate, also in CI; raise its baseline on purpose
 ```
 
 ## Architecture
