@@ -82,6 +82,15 @@ describe('detectFormat', () => {
     expect(detectFormat(['Date', 'Description', 'Amount', 'Type'], kinds).positiveIsCredit).toBe(false)
   })
 
+  it("doesn't flip a card whose charge reads like money in", () => {
+    const card = [
+      { Date: '01/04/2024', Description: 'HOTEL DEPOSIT', Amount: '200.00' },
+      { Date: '01/09/2024', Description: 'PAYROLL SERVICE FEE', Amount: '45.00' },
+      { Date: '01/12/2024', Description: 'BOOKS', Amount: '12.00' },
+    ]
+    expect(detectFormat(['Date', 'Description', 'Amount'], card).positiveIsCredit).toBe(false)
+  })
+
   it('detects a bank-provided Category column when present', () => {
     const headers = ['Transaction Date', 'Post Date', 'Description', 'Category', 'Type', 'Amount', 'Memo']
     const mapping = detectFormat(headers, [])

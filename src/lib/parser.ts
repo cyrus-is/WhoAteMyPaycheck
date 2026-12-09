@@ -170,8 +170,12 @@ function kindOf(value: string): Direction | undefined {
   return debit === credit ? undefined : debit ? 'debit' : 'credit'
 }
 
-/** Descriptions that are money in whatever a file's sign convention: a card payment received, pay, a deposit. */
-const MONEY_IN = /PAYMENT\s*-?\s*THANK\s*YOU|PAYMENT\s+RECEIVED|DIRECT\s*DEP|PAYROLL|\bDEPOSIT\b/i
+/**
+ * Descriptions that are money in whatever a file's sign convention: a card payment received. Not
+ * pay or deposits: a card can be charged a "PAYROLL SERVICE FEE" or a "HOTEL DEPOSIT", and one
+ * vote can decide a file.
+ */
+const MONEY_IN = /PAYMENT\s*-?\s*THANK\s*YOU|PAYMENT\s+RECEIVED/i
 
 /**
  * Whether a positive amount is money in, for a single signed amount column. Rows whose kind or
