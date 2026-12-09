@@ -418,11 +418,6 @@ describe('parseTransactions — whose card a row is on', () => {
       .toEqual(['Card ending 1234', 'Card ending 1234'])
   })
 
-  it('tells two cardholders\' identical rows apart by the holder column', () => {
-    const headers = ['Status', 'Date', 'Description', 'Debit', 'Credit', 'Member Name']
-    expect(detectFormat(headers, []).identity).toEqual(['Member Name'])
-  })
-
   it("leaves a row's holder unset when the export doesn't say, or the row's cell is blank", () => {
     expect(holders(['Date', 'Description', 'Amount', 'Name'], [['01/04/2024', 'CORNER GROCER', '5.00', 'Jane Doe']])).toEqual([undefined])
     expect(holders(['Date', 'Description', 'Amount', 'Card Member'], [['01/04/2024', 'CORNER GROCER', '5.00', ' ']])).toEqual([undefined])

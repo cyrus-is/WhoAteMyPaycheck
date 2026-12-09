@@ -58,6 +58,8 @@ describe('people', () => {
     expect(holdersNamed(holdersOf(rows), names, 'JANE DOE').map((h) => h.holder)).toEqual(['JANE DOE', 'JOHN DOE'])
     // Capitals fold as the parser's do: a card member WEISS is the Weiß typed for another account
     expect(peopleIn(holdersOf(rows), withName(withName({}, jane, 'WEISS'), checking, 'Weiß'))).toEqual(['WEISS', 'JOHN DOE'])
+    // José with its accent as one character, and as two
+    expect(peopleIn(holdersOf(rows), withName(withName({}, jane, 'Jos\u00e9'), checking, 'Jose\u0301'))).toEqual(['Jos\u00e9', 'JOHN DOE'])
     expect(hasUnnamed(holdersOf(rows), names)).toBe(false)
     expect(hasUnnamed(holdersOf(rows), {})).toBe(true)
     expect(holdersNamed(holdersOf(rows), {}, '').map((h) => h.account)).toEqual(['checking.csv'])

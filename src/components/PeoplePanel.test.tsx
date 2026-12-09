@@ -38,6 +38,14 @@ describe('PeoplePanel', () => {
     // Leaving a field unchanged names nothing
     fireEvent.blur(card)
     expect(onName).toHaveBeenCalledTimes(2)
+    // Escape drops what's typed; Enter while an input method composes isn't the end of the name
+    fireEvent.change(checking, { target: { value: 'Sharde' } })
+    fireEvent.keyDown(checking, { key: 'Escape' })
+    expect((checking as HTMLInputElement).value).toBe('')
+    fireEvent.blur(checking)
+    fireEvent.change(checking, { target: { value: 'カ' } })
+    fireEvent.keyDown(checking, { key: 'Enter', isComposing: true })
+    expect(onName).toHaveBeenCalledTimes(2)
   })
 
   it('chooses everyone, a person, or the accounts with no one named', () => {

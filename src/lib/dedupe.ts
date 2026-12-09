@@ -35,6 +35,8 @@ interface Row {
   day: string
   base: string
   identity: string[]
+  /** Whose card the row is on (Transaction.holder), when the export says */
+  holder?: string
   /** The running balance after the row, in cents, when shown */
   balance?: number
   /** The row's signed amount in cents: money in positive */
@@ -50,8 +52,11 @@ const agreeingValues = (a: string[], b: string[]) => positions(a, b).every((i) =
 
 /**
  * Pair rows of `later` one-to-one with rows of `earlier` that share their base key: those with
- * equal identity values first, then those whose values agree wherever both have one. Later row to
- * earlier row by id, and the later rows paired by equal values.
+ * equal identity values on the same card first, so two cardholders' identical rows each pair with
+ * their own; then those with equal identity values; then those whose values agree wherever both have
+ * one. Later row to earlier row by id, and the later rows paired by equal values. The card only
+ * orders the pairing: a row whose card reads differently in another download (blank while pending,
+ * or a replaced card's number) still pairs, as it did before the card was known.
  */
 function pairRows(later: Row[], earlier: Row[]): { pairs: Map<string, string>; exact: Set<string> } {
   const byBase = new Map<string, Row[]>()
@@ -59,14 +64,19 @@ function pairRows(later: Row[], earlier: Row[]): { pairs: Map<string, string>; e
   const pairs = new Map<string, string>()
   const used = new Set<string>()
   const exact = new Set<string>()
-  for (const fits of [sameValues, agreeingValues]) {
+  const passes: { fits: (a: Row, b: Row) => boolean; exact: boolean }[] = [
+    { fits: (a, b) => a.holder === b.holder && sameValues(a.identity, b.identity), exact: true },
+    { fits: (a, b) => sameValues(a.identity, b.identity), exact: true },
+    { fits: (a, b) => agreeingValues(a.identity, b.identity), exact: false },
+  ]
+  for (const { fits, exact: isExact } of passes) {
     for (const row of later) {
       if (pairs.has(row.id)) continue
-      const twin = byBase.get(row.base)?.find((e) => !used.has(e.id) && fits(row.identity, e.identity))
+      const twin = byBase.get(row.base)?.find((e) => !used.has(e.id) && fits(row, e))
       if (!twin) continue
       pairs.set(row.id, twin.id)
       used.add(twin.id)
-      if (fits === sameValues) exact.add(row.id)
+      if (isExact) exact.add(row.id)
     }
   }
   return { pairs, exact }
@@ -96,6 +106,7 @@ function fileRows(file: LoadedFile): FileRows {
     day: localIso(tx.date),
     base: baseKey(tx),
     identity: tx.identity ?? [],
+    ...(tx.holder ? { holder: tx.holder } : {}),
     ...(tx.balanceCents !== undefined ? { balance: tx.balanceCents } : {}),
     change: Math.round(tx.amount * 100) * (tx.type === 'credit' ? 1 : -1),
   }))

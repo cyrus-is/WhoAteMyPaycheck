@@ -21,9 +21,10 @@ function nameKey(file: string, holder: string | undefined): string {
   return `${file}\u0000${holder ?? ''}`
 }
 
-/** A name as compared: in capitals, so Jane and JANE match, and Weiß and WEISS */
+/** A name as compared: in one Unicode form and in capitals, so Jane and JANE match, Weiß and WEISS,
+ *  and an accent typed as one character or two */
 export function fold(name: string): string {
-  return name.toUpperCase()
+  return name.normalize('NFC').toUpperCase()
 }
 
 /** One spelling of a name: trimmed, spacing collapsed */

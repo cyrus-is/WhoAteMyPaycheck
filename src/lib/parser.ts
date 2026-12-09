@@ -347,8 +347,9 @@ export function detectFormat(
   if (quantity) mapping.quantity = quantity
   const holder = HOLDER_COLUMNS.map((p) => unmapped.find((h) => p.test(h.trim()))).find((h) => h !== undefined)
   if (holder) mapping.holder = holder
-  // Whose card a row is on tells two cardholders' identical rows apart, as a Card Member column does
-  const identity = unmapped.filter((h) => h !== status && (h === holder || matchesAny(h.trim(), IDENTITY_PATTERNS)))
+  // The holder column orders dedupe's pairing (lib/dedupe.ts) without being an identity column: a
+  // card that reads differently in another download mustn't stop two exports joining
+  const identity = unmapped.filter((h) => h !== status && matchesAny(h.trim(), IDENTITY_PATTERNS))
   if (identity.length > 0) mapping.identity = identity
 
   // Prefer explicit debit/credit split over a single signed amount column —

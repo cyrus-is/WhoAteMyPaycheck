@@ -10,7 +10,7 @@ export interface NameFieldProps {
 
 /**
  * The name of one account or card. What's typed is kept here until the field is left or Enter is
- * pressed, so typing doesn't rebuild every view on each keystroke.
+ * pressed, so typing doesn't rebuild every view on each keystroke; Escape drops it.
  */
 export function NameField({ holder, name, onName }: NameFieldProps) {
   const [draft, setDraft] = useState<string | null>(null)
@@ -27,7 +27,9 @@ export function NameField({ holder, name, onName }: NameFieldProps) {
       onChange={(e) => setDraft(e.target.value)}
       onBlur={commit}
       onKeyDown={(e) => {
-        if (e.key === 'Enter') commit()
+        // Enter while an input method is composing picks a character, not the name
+        if (e.key === 'Enter' && !e.nativeEvent.isComposing) commit()
+        if (e.key === 'Escape') setDraft(null)
       }}
     />
   )
