@@ -176,6 +176,16 @@ const counterparty = (description: string): Counterparty => {
   const plainHeading = heading !== undefined && nameTokens(heading).length === 0 && !FIELD_WORD.test(heading)
   return nameIn(plainHeading ? whole.slice(heading.length) : whole, false)
 }
+/** Any letters after TO, FROM, "*" or ";": a payee, if only initials ("FROM J", "CASH APP*AL"). */
+const writesPayee = (description: string): boolean => {
+  const line = description.slice(0, PARTY_SCAN_LIMIT)
+  const anchor = /\b(?:to|from)\b:?\s+/gi
+  for (let m = anchor.exec(line); m !== null; m = anchor.exec(line)) {
+    if (nameIn(line.slice(m.index + m[0].length), true).letters !== '') return true
+  }
+  const star = /[*;]\s*(.*)$/.exec(line)?.[1]
+  return star !== undefined && nameIn(star, true).letters !== ''
+}
 /** A bank field's label: what follows it may be the holder's own name or an ID, not the payee. */
 const FIELD_WORD = /\b(?:des|id|indn|co|orig|trn|trace|name|conf|ref)\b/i
 /** A name, not a lone state or initial ("TO SENDER NY"): two words, or one of three or more letters. */
@@ -477,9 +487,10 @@ export function isPeerReturned(description: string, type?: 'debit' | 'credit'): 
   let nameless: boolean | undefined
   const namesNobody = (): boolean => (nameless ??= !namesSomeone(counterparty(text)))
   const shortForm = (words: string): boolean => FAILED_ABBREVIATION.test(words) && namesNobody()
-  // REFUND is someone paying the user back only when the line names them; on one that names
-  // nobody, the payment came back ("REFUND VENMO PAYMENT 1023456789 WEB", "CASH APP*REFUNDED").
-  if (/\brefund(?:ed)?\b/i.test(text) && namesNobody()) return true
+  // REFUND is someone paying the user back when the line names them, even by initials ("ZELLE
+  // REFUND FROM AL", "CASH APP*J D REFUND"); on one that names nobody, the payment came back
+  // ("REFUND VENMO PAYMENT 1023456789 WEB", "CASH APP*REFUNDED").
+  if (/\brefund(?:ed)?\b/i.test(text) && namesNobody() && !writesPayee(text)) return true
   if (app) {
     const before = text.slice(0, app.index)
     const head = before.split(/\b(?:to|from|via)\b/i)[0]

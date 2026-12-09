@@ -1122,6 +1122,10 @@ describe('detectTransfers — peer payments', () => {
     it('still reads REFUND from someone as them paying the user back', () => {
       expect(isPeerReturned('ZELLE REFUND FROM JOHN DOE', 'credit')).toBe(false)
       expect(isPeerReturned('ZELLE FROM JOHN DOE REFUND', 'credit')).toBe(false)
+      for (const d of ['ZELLE REFUND FROM AL', 'ZELLE REFUND FROM J', 'ZELLE FROM AL REFUND', 'CASH APP*AL REFUND', 'ZELLE REFUND FROM J.D.', 'ZELLE PAYMENT FROM JO REFUNDED']) {
+        expect(isPeerReturned(d, 'credit')).toBe(false)
+      }
+      expect(isPeerReturned('CASH APP*REFUNDED', 'credit')).toBe(true)
     })
     it('reads a cancelled nameless cash-out sent back', () => {
       expect(detectTransfers([makeTx({ id: 'x', type: 'debit', amount: 5, description: 'CANCEL CASH APP*CASH OUT' })]).has('x')).toBe(true)
