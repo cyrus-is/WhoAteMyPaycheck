@@ -327,7 +327,7 @@ export async function categorizeTransactions(
         // uncached, and the rest of the run still lands
         if (err instanceof ClaudeDeclinedError) return []
         lastError = err
-        if (signal?.aborted) throw new Error('Categorization cancelled.')
+        if (signal?.aborted) throw new Error('Categorization cancelled.', { cause: err })
         if (attempt < MAX_ATTEMPTS) {
           // Exponential backoff: 2s, 4s
           await new Promise((res) => setTimeout(res, 1000 * 2 ** attempt))

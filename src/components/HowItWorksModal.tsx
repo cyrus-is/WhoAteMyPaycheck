@@ -46,7 +46,11 @@ export function HowItWorksModal({ open, onClose }: HowItWorksModalProps) {
   }, [open, onClose])
 
   // Reset carousel when modal reopens
-  useEffect(() => { if (open) setSlide(0) }, [open])
+  const [shown, setShown] = useState(open)
+  if (open !== shown) {
+    setShown(open)
+    if (open) setSlide(0)
+  }
 
   if (!open) return null
 

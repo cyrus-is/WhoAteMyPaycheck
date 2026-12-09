@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useMemo, useState } from 'react'
 import type { LoadedFile, Transaction } from '../lib/types'
 import type { Holder, Names } from '../lib/people'
 import { fold, hasUnnamed, holderKey, holdersNamed, holdersOf, peopleIn, resolveNames, settleNames, withName } from '../lib/people'
@@ -19,7 +19,8 @@ export function usePeople(transactions: Transaction[], files: LoadedFile[], save
   const holders = useMemo(() => holdersOf(files.flatMap((f) => f.transactions)), [files])
   // A name is kept under each export its account has now, so it outlives the one it was typed for,
   // and dropped with the last of them
-  useEffect(() => setNames((prev) => settleNames(holders, prev)), [holders])
+  const settled = useMemo(() => settleNames(holders, typed), [holders, typed])
+  if (settled !== typed) setNames(settled)
   const names = useMemo(() => resolveNames(holders, typed), [holders, typed])
   const people = useMemo(() => peopleIn(holders, names), [holders, names])
   const unnamed = useMemo(() => hasUnnamed(holders, names), [holders, names])
