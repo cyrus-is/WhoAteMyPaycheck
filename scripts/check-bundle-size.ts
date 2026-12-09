@@ -29,7 +29,7 @@ const MAX_DICT_CHUNK_GZIP_BYTES = 90 * 1024
 // to touch this number. Raised from 133174 for saving between visits (#43): lib/savedVisit.ts,
 // hooks/useSaveVisit.ts, lib/ids.ts and the Forget note load with the page, since the visit is
 // read before the first render.
-const BASELINE_ENTRY_GZIP_BYTES = 135657
+const BASELINE_ENTRY_GZIP_BYTES = 135672
 const MAX_ENTRY_GZIP_GROWTH_BYTES = 2048
 
 function kb(bytes: number): string {

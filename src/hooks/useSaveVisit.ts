@@ -56,10 +56,14 @@ export function useSaveVisit(visit: SavedVisit | null, canSave: boolean, store: 
     }
   }, [])
 
-  /** Forgets the visit kept now, without waiting for the next save: rejects if the browser refuses.
-   *  A browser that can't keep a visit has none to forget */
+  /** Forgets the visit kept now, without waiting for the next save: rejects if the browser refuses */
   const forget = useCallback(async () => {
-    if (!canSave) return
+    if (!canSave) {
+      // This page couldn't read the store, but a visit may be kept there (IndexedDB too slow to
+      // answer on load): deleted if the browser lets it, without waiting on it or failing
+      store.forget().catch(() => {})
+      return
+    }
     await store.forget()
     setStatus('saved')
   }, [canSave, store])

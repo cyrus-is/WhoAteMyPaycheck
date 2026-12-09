@@ -311,6 +311,8 @@ export async function categorizeTransactions(
           system: mode === 'detailed' ? DETAILED_SYSTEM_PROMPT : SYSTEM_PROMPT,
           messages: [{ role: 'user', content: JSON.stringify(items) }],
         })
+        // A reply that lands after a cancel isn't cached: a visit forgotten meanwhile cleared the cache
+        if (signal?.aborted) throw new Error('Categorization cancelled.')
         const text = replyText(response)
         const results = parseBatchResponse(text, requestedIds, mode)
         // Write answers to cache; not a skipped row's placeholder, so a retry reaches Claude

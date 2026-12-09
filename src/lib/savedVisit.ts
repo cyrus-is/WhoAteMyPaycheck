@@ -101,7 +101,8 @@ export function visitStore(factory: () => IDBFactory | undefined = () => globalT
     try {
       return await work(db)
     } catch (err) {
-      if (!(err instanceof DOMException && err.name === 'InvalidStateError')) throw err
+      // InvalidStateError: closed; UnknownError: Safari's "Connection to Indexed Database server lost"
+      if (!(err instanceof DOMException && (err.name === 'InvalidStateError' || err.name === 'UnknownError'))) throw err
       if (connection !== null && (await connection) === db) connection = null
       return work(await open())
     }

@@ -149,8 +149,13 @@ describe('savedVisit', () => {
     // A connection lost without a close event
     opened[1].close()
     expect(await store.save(visitOf([read]))).toBe('saved')
-    expect(opened).toHaveLength(3)
-    expect((await store.load()).visit).toEqual(visitOf([read]))
+    // Safari's lost connection
+    opened[2].transaction = () => {
+      throw new DOMException('Connection to Indexed Database server lost. Refresh the page to try again', 'UnknownError')
+    }
+    expect(await store.save({ ...visitOf([read]), names: {} })).toBe('saved')
+    expect(opened).toHaveLength(4)
+    expect((await store.load()).visit).toEqual({ ...visitOf([read]), names: {} })
   })
 
   it("keeps only the files read into transactions, and never a file's raw rows", async () => {

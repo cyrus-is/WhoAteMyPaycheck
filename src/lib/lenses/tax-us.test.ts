@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { taxCategorize } from './tax-us'
-import { clearTaxCache } from './taxCache'
+import { clearTaxCache, getTaxCached } from './taxCache'
 import type { Transaction } from '../types'
 
 // Mock the Anthropic SDK
@@ -41,6 +41,18 @@ describe('taxCategorize', () => {
     const mockCreate = await getMockCreate()
     mockCreate.mockReset()
     clearTaxCache()
+  })
+
+  it("doesn't cache a reply that lands after a cancel", async () => {
+    const controller = new AbortController()
+    const mockCreate = await getMockCreate()
+    mockCreate.mockImplementation(async () => {
+      controller.abort()
+      return { content: [{ type: 'text', text: JSON.stringify([{ id: 'tx-1', taxArea: 'schedule-a', ambiguous: false }]) }] }
+    })
+
+    await expect(taxCategorize([makeTx({ id: 'tx-1', description: 'ZQXV KIOSK' })], 'test-key', undefined, controller.signal)).rejects.toThrow(/cancelled/)
+    expect(getTaxCached('ZQXV KIOSK', 50)).toBeNull()
   })
 
   it('parses a well-formed tax response', async () => {

@@ -115,7 +115,7 @@ describe('useSaveVisit', () => {
     expect(result.current.status).toBe('off')
   })
 
-  it('forgets the visit kept right away, and there is none to forget where nothing can be kept', async () => {
+  it('forgets the visit kept right away, and tries quietly where the page could not read it', async () => {
     const store = fakeStore()
     store.save.mockResolvedValueOnce('overtaken')
     const { result, rerender } = renderHook(({ visit, canSave }) => useSaveVisit(visit, canSave, store), {
@@ -129,8 +129,12 @@ describe('useSaveVisit', () => {
     expect(store.forget).toHaveBeenCalledTimes(1)
     expect(result.current.status).toBe('saved')
 
+    // A load that timed out may have left a visit kept: it is deleted if it can be, and a browser
+    // that refuses doesn't make Forget fail
+    store.forget.mockRejectedValueOnce(new Error('This browser has no IndexedDB'))
     rerender({ visit: visitNamed('Joint ZQX'), canSave: false })
     await act(() => result.current.forget())
-    expect(store.forget).toHaveBeenCalledTimes(1)
+    expect(store.forget).toHaveBeenCalledTimes(2)
+    expect(result.current.status).toBe('off')
   })
 })
