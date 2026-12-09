@@ -1106,6 +1106,16 @@ describe('detectTransfers — peer payments', () => {
         expect(detectTransfers([makeTx({ id: 'x', type: 'credit', amount: 5, description: d })]).has('x'), d).toBe(false)
       }
     })
+    it.each([
+      ['VENMO TOP UP', 'VENMO REFUND'],
+      ['CASH APP ADD CASH', 'CASH APP REVERSAL'],
+      ['ADD MONEY TO VENMO', 'VENMO RETURNED'],
+    ])('nets a top-up %j with the app sending it back, %j', (out, back) => {
+      expect(detectTransfers([row('up', 'debit', 5, out), row('back', 'credit', 6, back)])).toEqual(new Set(['up', 'back']))
+    })
+    it('does not net a top-up with a return from someone', () => {
+      expect(detectTransfers([row('up', 'debit', 5, 'VENMO TOP UP'), row('back', 'credit', 6, 'VENMO RETURNED FROM JANE DOE')]).has('back')).toBe(false)
+    })
     it('nets a receipt with the payment sending it back', () => {
       expect(detectTransfers([row('in', 'credit', 1, 'P2P ZELLE RECEIVE JANE DOE'), row('back', 'debit', 4, 'P2P ZELLE STOP PAYMENT JANE DOE')])).toEqual(new Set(['in', 'back']))
     })

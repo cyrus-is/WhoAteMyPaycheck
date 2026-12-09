@@ -723,6 +723,8 @@ interface NetRow {
   party: Counterparty
   /** Worded as a return or reversal (isPeerReturned). */
   returned: boolean
+  /** Money moved into the app (isAppTopUp): "VENMO TOP UP", "CASH APP ADD CASH". */
+  topUp: boolean
   plain: string
 }
 /**
@@ -732,7 +734,8 @@ interface NetRow {
  * payment in Housing.
  * - A peer payment: the same app and amount the other way, within RETURN_WINDOW_DAYS. A row worded
  *   as a return nets first, with the closest earlier row naming the same person (samePayee with
- *   `loose`): a receipt from the same person in between isn't what came back. Then the rest, with
+ *   `loose`), or a top-up when the return names nobody: a receipt from the same person in between
+ *   isn't what came back. Then the rest, with
  *   exactly the same name, or the same text with a name or a reference. That is what main did for
  *   every peer row, and it also nets a repayment of the same amount by the same person.
  * - A bill or card payment ("ACH DEBIT", "CARD PMT"): the same text, amount the other way.
@@ -751,6 +754,7 @@ function nettedPeerPairs(transactions: Transaction[]): Set<string> {
       day: dayNumber(tx.date),
       party: peer ? counterparty(tx.description) : { words: [], letters: '', anchored: false },
       returned: peer && isPeerReturned(tx.description, tx.type),
+      topUp: peer && tx.type === 'debit' && isAppTopUp(tx.description),
       plain: tx.description.trim().replace(/\s+/g, ' ').toUpperCase(),
     }
     const group = groups.get(key)
@@ -779,7 +783,9 @@ function nettedPeerPairs(transactions: Transaction[]): Set<string> {
       pass(() => true, (a, b) => a.tx.type === 'debit' && a.plain === b.plain && namesPayee(a.plain))
       continue
     }
-    pass((row) => row.returned, (a, b) => samePayee(a, b, true))
+    // A return that names nobody may be the app sending back a top-up ("VENMO TOP UP", then
+    // "VENMO REFUND"), whose words aren't a payee's.
+    pass((row) => row.returned, (a, b) => samePayee(a, b, true) || (a.topUp && !namesSomeone(b.party)))
     pass(() => true, (a, b) => samePayee(a, b, false))
   }
   return netted
