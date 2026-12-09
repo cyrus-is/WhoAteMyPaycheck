@@ -562,7 +562,12 @@ export function App() {
           <TransactionTable
             transactions={filteredTransactions}
             overrides={cat.overrides}
+            correctionInfo={cat.correctionInfo}
+            correctionCount={cat.correctionCount}
             onOverride={cat.handleOverride}
+            onRemember={cat.handleRemember}
+            onForget={cat.handleForget}
+            onForgetAll={cat.handleForgetAll}
           />
         ) : (
           <RawTable files={cat.files} onRemove={cat.handleRemove} />

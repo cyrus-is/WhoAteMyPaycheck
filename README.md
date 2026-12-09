@@ -31,6 +31,8 @@ The main view maps every dollar from income sources through to spending categori
 
 Every transaction is listed with its AI-assigned category and subcategory. You can override any category from the dropdown — corrections are reflected immediately in the Sankey.
 
+Corrections are kept in this browser: the same row gets your category again when you load that export (or an overlapping one) on a later visit. After correcting a row, **Apply to N more from *merchant*** gives every transaction from that merchant the same category, now and in later visits, until you forget it. Corrected rows aren't sent to Claude.
+
 ![Transaction table with categories and subcategories](public/images/imported-transactions.png)
 
 ### Budget vs actual
@@ -67,6 +69,7 @@ The tax lens flags transactions that could fit multiple IRS categories for your 
 - The only outbound network call is to the Claude API for transaction categorization
 - That call sends merchant names and amounts only — **account numbers are never sent**
 - Your Claude API key is stored only in your browser — in `sessionStorage` by default (cleared when you close the tab), or in `localStorage` if you check "Remember my key" (kept on this device until you clear it). It is never sent anywhere except Anthropic's API
+- Your category corrections are kept in this browser's `localStorage` under hashed keys, so no description, amount or date is stored readable. **Forget all** in the transaction table clears them. Your transactions themselves aren't kept: reload the CSVs on your next visit
 - No analytics, no telemetry, no server of any kind
 
 This is the core design constraint, not an afterthought. The reason the app exists is that connecting real bank credentials to a third party is a significant trust ask. CSV export sidesteps that entirely.
@@ -143,7 +146,7 @@ Transactions are sorted into 13 categories:
 | **Transfer** | Transfers between your own accounts (auto-detected, excluded from totals) |
 | **Other** | Anything unrecognized |
 
-You can override any category from the transaction table.
+You can override any category from the transaction table, for one row or for every row from a merchant.
 
 ---
 

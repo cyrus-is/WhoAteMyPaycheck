@@ -23,8 +23,8 @@ export function rowKey(tx: Transaction): string {
   return `${baseKey(tx)}|${(tx.identity ?? []).join('|')}`
 }
 
-/** A row's key without its identity columns. */
-function baseKey(tx: Transaction): string {
+/** A row's key without its identity columns: its date, direction, amount in cents and description. */
+export function baseKey(tx: Transaction): string {
   const text = tx.description.trim().replace(/\s+/g, ' ').toUpperCase()
   return `${localIso(tx.date)}|${tx.type}|${Math.round(tx.amount * 100)}|${text}`
 }
