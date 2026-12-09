@@ -309,8 +309,9 @@ export function SankeyChart({ data, mergeThreshold, onMergeThresholdChange, widt
           ref={svgRef}
           viewBox={`0 0 ${width} ${svgHeight}`}
           width="100%"
-          height={svgHeight}
-          style={{ display: 'block' }}
+          // Height follows the width, so a narrow screen shrinks the whole chart
+          // and leaves no blank band; it is never drawn larger than its size.
+          style={{ display: 'block', height: 'auto', maxWidth: width, margin: '0 auto' }}
         />
         {tooltip && (
           <div

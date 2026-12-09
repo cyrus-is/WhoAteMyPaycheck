@@ -37,7 +37,7 @@ describe('SankeyChart', () => {
     expect(widths).toHaveLength(53)
     for (const w of widths) expect(w).toBeGreaterThan(5)
 
-    const svg = container.querySelector('svg')
-    expect(Number(svg?.getAttribute('height'))).toBeGreaterThan(560)
+    const viewBoxHeight = Number(container.querySelector('svg')?.getAttribute('viewBox')?.split(' ')[3])
+    expect(viewBoxHeight).toBeGreaterThan(560)
   })
 })
