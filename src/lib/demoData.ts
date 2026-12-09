@@ -4,9 +4,8 @@
  * parallel parsing path.
  */
 export const DEMO_SAMPLE_PATH = `${import.meta.env.BASE_URL}samples/sfbay-mid-career-tech-couple/checking.csv`
-// Deliberately not "checking.csv" — a user's own export is often named exactly that, and
-// handleFiles dedupes newly-dropped files by name (useCategorization.ts), so a same-named
-// demo file would silently swallow a real drop before the demo state was ever cleared.
+// Deliberately not "checking.csv", a common name for a user's own export, so the demo's file
+// can't be mistaken for one.
 const DEMO_SAMPLE_NAME = 'sample-sfbay-tech-couple-checking.csv'
 
 export async function fetchDemoFile(): Promise<File> {
