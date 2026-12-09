@@ -1,5 +1,6 @@
 import type { Holder, Names } from '../lib/people'
 import { nameOf } from '../lib/people'
+import { NameField } from './NameField'
 
 export interface PeoplePanelProps {
   holders: Holder[]
@@ -17,6 +18,11 @@ const UNNAMED = 'unnamed'
 
 export function PeoplePanel({ holders, names, people, unnamed, person, onChoose, onName }: PeoplePanelProps) {
   const choice = person === null ? EVERYONE : person === '' ? UNNAMED : `person:${person}`
+  // An account with named cards may also have rows with none (a payment): say so, or the entry
+  // reads as the whole account
+  const carded = new Set(holders.filter((holder) => holder.holder).map((holder) => holder.account))
+  const label = (holder: Holder) =>
+    holder.holder ? ` · ${holder.holder}` : carded.has(holder.account) ? ' · no card named' : ''
   const handleChoose = (value: string) => {
     onChoose(value === EVERYONE ? null : value === UNNAMED ? '' : value.slice('person:'.length))
   }
@@ -45,15 +51,9 @@ export function PeoplePanel({ holders, names, people, unnamed, person, onChoose,
             <li key={holder.key}>
               <label>
                 <span className="date-filter__label">
-                  {holder.account}{holder.holder ? ` · ${holder.holder}` : ''} · {holder.rows} row{holder.rows !== 1 ? 's' : ''}
+                  {holder.account}{label(holder)} · {holder.rows} row{holder.rows !== 1 ? 's' : ''}
                 </span>
-                <input
-                  className="date-filter__input"
-                  list="people-panel-names"
-                  value={nameOf(holder, names)}
-                  placeholder="No one named"
-                  onChange={(e) => onName(holder, e.target.value)}
-                />
+                <NameField holder={holder} name={nameOf(holder, names)} onName={onName} />
               </label>
             </li>
           ))}

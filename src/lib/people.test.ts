@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import type { Transaction } from './types'
-import { hasUnnamed, holdersOf, nameOf, peopleIn, personOf, rowsOf, withName } from './people'
+import { hasUnnamed, holdersNamed, holdersOf, nameOf, peopleIn, withName } from './people'
 
 function tx(id: string, sourceFile: string, extra: Partial<Transaction> = {}): Transaction {
   return {
@@ -28,19 +28,26 @@ describe('people', () => {
 
   it("takes a card member as a row's person until the user names one, and a blank name as none", () => {
     const [jane, , checking] = holdersOf(rows)
-    expect(personOf(rows[0], {})).toBe('JANE DOE')
-    expect(personOf(rows[2], {})).toBe('')
+    expect(nameOf(jane, {})).toBe('JANE DOE')
+    expect(nameOf(checking, {})).toBe('')
     let names = withName({}, checking, '  Shared  ')
     names = withName(names, jane, 'Jane')
-    expect(rows.map((r) => personOf(r, names))).toEqual(['Jane', 'JOHN DOE', 'Shared', 'Shared', 'Shared'])
+    expect(peopleIn(holdersOf(rows), names)).toEqual(['Jane', 'JOHN DOE', 'Shared'])
     expect(nameOf(checking, names)).toBe('  Shared  ')
-    expect(personOf(rows[0], withName(names, jane, ''))).toBe('')
+    expect(nameOf(jane, withName(names, jane, ''))).toBe('')
+  })
+
+  it("lists an account's exports beside each card, but no entry made only of rows another export holds", () => {
+    // A row with no card member counted once, as the twin of a row with one
+    const twins = [tx('tx-1', 'a.csv', { holder: 'JANE DOE' }), tx('tx-2', 'b.csv', { account: 'a.csv', duplicateOf: 'tx-1' })]
+    expect(holdersOf(twins).map(({ holder, files, rows: count }) => ({ holder, files, count }))).toEqual([
+      { holder: 'JANE DOE', files: ['a.csv', 'b.csv'], count: 1 },
+    ])
   })
 
   it("keeps an account's name when its earliest export, which the account is named after, is removed", () => {
     const names = withName({}, holdersOf(rows)[2], 'Shared')
     const later = [tx('tx-4', 'checking-2.csv', { account: 'checking-2.csv' })]
-    expect(personOf(later[0], names)).toBe('Shared')
     expect(nameOf(holdersOf(later)[0], names)).toBe('Shared')
   })
 
@@ -48,9 +55,11 @@ describe('people', () => {
     const [jane, john, checking] = holdersOf(rows)
     const names = withName(withName(withName({}, jane, 'Jane Doe'), john, 'jane doe'), checking, 'Shared')
     expect(peopleIn(holdersOf(rows), names)).toEqual(['Jane Doe', 'Shared'])
-    expect(rowsOf(rows, names, 'JANE DOE').map((r) => r.id)).toEqual(['tx-1', 'tx-2'])
+    expect(holdersNamed(holdersOf(rows), names, 'JANE DOE').map((h) => h.holder)).toEqual(['JANE DOE', 'JOHN DOE'])
+    // Capitals fold as the parser's do: a card member WEISS is the Weiß typed for another account
+    expect(peopleIn(holdersOf(rows), withName(withName({}, jane, 'WEISS'), checking, 'Weiß'))).toEqual(['WEISS', 'JOHN DOE'])
     expect(hasUnnamed(holdersOf(rows), names)).toBe(false)
     expect(hasUnnamed(holdersOf(rows), {})).toBe(true)
-    expect(rowsOf(rows, {}, '').map((r) => r.id)).toEqual(['tx-3', 'tx-4', 'tx-5'])
+    expect(holdersNamed(holdersOf(rows), {}, '').map((h) => h.account)).toEqual(['checking.csv'])
   })
 })

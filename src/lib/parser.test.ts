@@ -409,6 +409,18 @@ describe('parseTransactions — whose card a row is on', () => {
     expect(holders(['Transaction Date', 'Card No.', 'Description', 'Debit', 'Credit'], [['01/04/2024', '1234', 'CORNER GROCER', '5.00', ''], ['01/05/2024', 'XXXX-XXXX-XXXX-9876', 'FUEL STOP', '9.00', '']]))
       .toEqual(['Card ending 1234', 'Card ending 9876'])
     expect(holders(['Date', 'Description', 'Amount', 'Card'], [['01/04/2024', 'CORNER GROCER', '5.00', 'Visa']])).toEqual([undefined])
+    // A bare Card column holding the card's type doesn't hide a card number column after it
+    expect(holders(['Date', 'Card', 'Description', 'Amount', 'Card Number'], [['01/04/2024', 'Visa', 'CORNER GROCER', '5.00', '4321']])).toEqual(['Card ending 4321'])
+  })
+
+  it("takes the last run of four digits, not every digit in the cell", () => {
+    expect(holders(['Date', 'Description', 'Amount', 'Card Number'], [['01/04/2024', 'CORNER GROCER', '5.00', 'VISA 1234 EXP 08/27'], ['01/05/2024', 'FUEL STOP', '9.00', '1234.00']]))
+      .toEqual(['Card ending 1234', 'Card ending 1234'])
+  })
+
+  it('tells two cardholders\' identical rows apart by the holder column', () => {
+    const headers = ['Status', 'Date', 'Description', 'Debit', 'Credit', 'Member Name']
+    expect(detectFormat(headers, []).identity).toEqual(['Member Name'])
   })
 
   it("leaves a row's holder unset when the export doesn't say, or the row's cell is blank", () => {

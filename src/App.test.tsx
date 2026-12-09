@@ -126,16 +126,22 @@ describe('App — offline-first categorization', () => {
 
     const checking = screen.getByText(/^chase-checking\.csv · /).closest('label')!.querySelector('input')!
     fireEvent.change(checking, { target: { value: 'John Doe' } })
+    fireEvent.blur(checking)
     const whose = screen.getByRole('combobox', { name: 'Whose spending' })
-    expect(screen.getByRole('button', { name: /Generate Budget/ })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /generate budget/i })).toBeInTheDocument()
     const recurring = () => container.querySelector('.recurring-panel')?.textContent ?? ''
     expect(recurring()).toMatch(/notion/i)
+    fireEvent.click(screen.getByRole('button', { name: 'Generate Budget' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'vs Actual' }))
+    const overlay = () => screen.queryByRole('checkbox', { name: 'Show budget limits on chart' })
+    expect(overlay()).toBeInTheDocument()
 
     fireEvent.change(whose, { target: { value: 'person:John Doe' } })
     const shown = screen.getByText(/ for John Doe$/).textContent!
     expect(Number(shown.split(' ')[0])).toBeGreaterThan(0)
     expect(screen.getByText(/The budget covers everyone's spending/)).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: /Generate Budget/ })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /generate budget/i })).not.toBeInTheDocument()
+    expect(overlay()).not.toBeInTheDocument()
     // The card's subscriptions are Jane's; the checking account's rent is John's
     expect(recurring()).not.toMatch(/notion/i)
     expect(recurring()).toMatch(/rent payment/i)
@@ -145,10 +151,13 @@ describe('App — offline-first categorization', () => {
     const insights = container.querySelector('.anomaly-insights')!.textContent
     expect(insights).toMatch(/Groceries/)
     expect(insights).not.toMatch(/Travel/)
+    expect(screen.getByText(/ for John Doe in range$/)).toBeInTheDocument()
 
     fireEvent.change(whose, { target: { value: 'everyone' } })
-    expect(screen.queryByText(/ for John Doe$/)).not.toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /Generate Budget/ })).toBeInTheDocument()
+    expect(screen.queryByText(/ for John Doe/)).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /generate budget/i })).toBeInTheDocument()
+    // The budget is as the user left it
+    expect(screen.getByRole('button', { name: 'vs Actual' }).className).toContain('budget-view-tab--active')
   })
 
   it('keeps an All time date range following the data as a second file is added', async () => {

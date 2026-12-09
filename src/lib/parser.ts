@@ -99,14 +99,18 @@ const IDENTITY_PATTERNS = [
 const HOLDER_NAME = /^(card\s*member|(card\s*)?member\s*name|card\s*holder(\s*name)?|name\s*on\s*card|purchased\s*by)$/i
 /** A column with the card a row is on: one card per cardholder on a shared account */
 const HOLDER_CARD = /^card\s*(no\.?|number|#|ending|last\s*(4|four))?$/i
+/** The holder columns in the order taken: a name, then a card's number, then a bare Card column, which
+ *  may hold only the card's type */
+const HOLDER_COLUMNS = [HOLDER_NAME, /^card\s*(no\.?|number|#|ending|last\s*(4|four))$/i, /^card$/i]
 
 /** Whose card a row is on, as shown: a name in capitals, or the card's last four digits; '' for none */
 function holderLabel(col: string, raw: string): string {
   const value = raw.trim().replace(/\s+/g, ' ')
   if (!HOLDER_CARD.test(col.trim())) return value.toUpperCase()
-  // A card column with no card number in it (a card type such as Visa) says nothing about whose
-  const digits = value.replace(/\D/g, '')
-  return digits.length >= 4 ? `Card ending ${digits.slice(-4)}` : ''
+  // The last run of four or more digits: "VISA 1234 EXP 08/27" is card 1234, and "1234.00" too. A
+  // card column with no card number in it (a card type such as Visa) says nothing about whose
+  const run = (value.match(/\d{4,}/g) ?? []).pop()
+  return run ? `Card ending ${run.slice(-4)}` : ''
 }
 
 function matchesAny(col: string, patterns: RegExp[]): boolean {
@@ -341,10 +345,11 @@ export function detectFormat(
   mapping.dateOrder = detectDateOrder(live.map((r) => r[dateCol] ?? '').filter(Boolean))
   const quantity = unmapped.find((h) => QUANTITY_HEADER.test(h.trim()))
   if (quantity) mapping.quantity = quantity
-  const identity = unmapped.filter((h) => h !== status && matchesAny(h.trim(), IDENTITY_PATTERNS))
-  if (identity.length > 0) mapping.identity = identity
-  const holder = unmapped.find((h) => HOLDER_NAME.test(h.trim())) ?? unmapped.find((h) => HOLDER_CARD.test(h.trim()))
+  const holder = HOLDER_COLUMNS.map((p) => unmapped.find((h) => p.test(h.trim()))).find((h) => h !== undefined)
   if (holder) mapping.holder = holder
+  // Whose card a row is on tells two cardholders' identical rows apart, as a Card Member column does
+  const identity = unmapped.filter((h) => h !== status && (h === holder || matchesAny(h.trim(), IDENTITY_PATTERNS)))
+  if (identity.length > 0) mapping.identity = identity
 
   // Prefer explicit debit/credit split over a single signed amount column —
   // the split is unambiguous and avoids sign-convention guessing.

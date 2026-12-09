@@ -59,7 +59,7 @@ export function App() {
   // Corrections to the sample data aren't kept: they'd apply to the user's own rows later
   const cat = useCategorization(apiKey, !isDemoMode)
   const tax = useTaxLens()
-  const people = usePeople(cat.allTransactions)
+  const people = usePeople(cat.allTransactions, cat.files)
 
   // Date bounds across all transactions
   const { minDate, maxDate } = useMemo(() => {
@@ -362,6 +362,7 @@ export function App() {
                 <span>
                   {filteredTransactions.length}{' '}
                   {people.person === null ? 'in range' : people.person ? `for ${people.person}` : 'with no one named'}
+                  {people.person !== null && (dateRange.start !== minDate || dateRange.end !== maxDate) && ' in range'}
                 </span>
               </>
             )}
@@ -482,7 +483,7 @@ export function App() {
           </div>
         )}
 
-        {budget.budget && activeLens === 'spending' && cat.hasCategorized && (
+        {budget.budget && activeLens === 'spending' && cat.hasCategorized && people.person === null && (
           <div className="budget-overlay-toggle">
             <label className="budget-overlay-label">
               <input
@@ -560,9 +561,11 @@ export function App() {
           <RecurringPanel merchants={recurringMerchants} />
         </ErrorBoundary>
 
-        {people.person !== null ? (
+        {people.person !== null && (
           <p className="people-panel__note">The budget covers everyone's spending: choose Everyone to see it.</p>
-        ) : (
+        )}
+        {/* Hidden rather than removed while one person is shown, so it stays as the user left it */}
+        <div hidden={people.person !== null}>
         <ErrorBoundary>
           <BudgetPanel
             budget={budget.budget}
@@ -575,7 +578,7 @@ export function App() {
             onClear={budget.handleClearBudget}
           />
         </ErrorBoundary>
-        )}
+        </div>
 
         {cat.allTransactions.length > 0 ? (
           <TransactionTable
