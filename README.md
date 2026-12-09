@@ -107,6 +107,15 @@ The app auto-detects format — you don't need to configure anything. Tested aga
 | Generic Credit Union | YYYY-MM-DD | Separate `Debit` / `Credit` columns |
 | Monzo (UK) | DD/MM/YYYY | `Paid out` / `Paid in` columns, GBP |
 
+It also reads, from synthetic files modeled on published layouts (`sample-data/formats/`):
+- **summary blocks or account details above the header row**, and **files with no header row**;
+- **columns anywhere in the row**, picked by name rank (a leading `Details` column isn't taken for the description), with header names trimmed;
+- **dates:** `Trans. Date`, `Activity Date`, `Started Date`, year-first, dotted, compact and `15-Jan-2024`; impossible days such as month 13 are skipped, not rolled over;
+- **amounts:** `$(12.34)`, `12.34-`, `23.40 DR` / `CR`, decimal commas, `Amount (USD)`, and an unsigned amount beside a `Debit`/`Credit` column;
+- **sign conventions** guessed from row kinds and payment rows, so a lightly used card isn't flipped;
+- **declined and reverted rows** left out;
+- **encodings:** Windows-1252 and UTF-16 as well as UTF-8.
+
 Most other banks follow one of these patterns and will work without any configuration.
 
 ---

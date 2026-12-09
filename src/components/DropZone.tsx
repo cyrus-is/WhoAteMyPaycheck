@@ -16,7 +16,7 @@ export function DropZone({ onFiles, disabled }: DropZoneProps) {
       setDragging(false)
       if (disabled) return
       const files = Array.from(e.dataTransfer.files).filter(
-        (f) => f.name.endsWith('.csv') || f.type === 'text/csv',
+        (f) => /\.csv$/i.test(f.name) || f.type === 'text/csv',
       )
       if (files.length > 0) onFiles(files)
     },

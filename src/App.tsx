@@ -329,9 +329,8 @@ export function App() {
         {cat.parseFailedFiles.length > 0 && (
           <div className="warn-banner">
             <strong>Format detection failed</strong> for: {cat.parseFailedFiles.map((f) => f.name).join(', ')}.
-            {apiKey
-              ? ' Categorize with Claude above to parse these files.'
-              : ' Add a Claude API key above to auto-detect the format.'}
+            {' '}No header row with a date, a description and an amount (or debit and credit) column was
+            found. Check that it is a transaction export from your bank.
           </div>
         )}
 
@@ -339,7 +338,7 @@ export function App() {
           const totalSkipped = cat.files.reduce((sum, f) => sum + (f.skippedRows ?? 0), 0)
           return totalSkipped > 0 ? (
             <div className="warn-banner">
-              <strong>{totalSkipped} row{totalSkipped !== 1 ? 's' : ''} skipped</strong> due to unrecognized date format.
+              <strong>{totalSkipped} row{totalSkipped !== 1 ? 's' : ''} skipped</strong>: their date or amount couldn't be read.
               {' '}These transactions were excluded from the analysis.
             </div>
           ) : null

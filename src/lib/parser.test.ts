@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { detectFormat, detectDateOrder, parseDate, parseTransactions } from './parser'
+import { detectFormat, detectDateOrder, findHeaderRow, headerlessColumns, parseAmountCell, parseDate, parseTransactions } from './parser'
 
 // ─── detectFormat ────────────────────────────────────────────────────────────
 
@@ -34,6 +34,52 @@ describe('detectFormat', () => {
     const mapping = detectFormat(headers, [])
     expect(mapping.date).toBe('Date')
     expect(mapping.amount).toBe('Amount')
+    expect(mapping.description).toBe('Appears On Your Statement As')
+  })
+
+  it('picks the best-ranked column wherever it sits in the header row', () => {
+    expect(detectFormat(['Details', 'Posting Date', 'Description', 'Amount'], []).description).toBe('Description')
+    expect(detectFormat(['Date', 'Memo', 'Description', 'Amount'], []).description).toBe('Description')
+    expect(detectFormat(['Post Date', 'Transaction Date', 'Description', 'Amount'], []).date).toBe('Transaction Date')
+    expect(detectFormat(['Settle Date', 'Activity Date', 'Description', 'Amount'], []).date).toBe('Activity Date')
+    expect(detectFormat(['Date', 'Description', 'Local amount', 'Amount (GBP)'], []).amount).toBe('Amount (GBP)')
+  })
+
+  it('reads each row\'s direction from a Debit/Credit column when the amount has no sign', () => {
+    const rows = [
+      { Date: '01/02/2024', Description: 'GROCER', Amount: '82.15', Type: 'Debit' },
+      { Date: '01/05/2024', Description: 'PAYROLL', Amount: '2500.00', Type: 'Credit' },
+      { Date: '01/09/2024', Description: 'FUEL', Amount: '41.20', Type: 'Debit' },
+    ]
+    const mapping = detectFormat(['Date', 'Description', 'Amount', 'Type'], rows)
+    expect(mapping.type).toBe('Type')
+    const { transactions } = parseTransactions('cu.csv', rows, mapping)
+    expect(transactions.map((t) => t.type)).toEqual(['debit', 'credit', 'debit'])
+  })
+
+  it('leaves out declined and reverted rows', () => {
+    const rows = [
+      { Date: '2024-01-03', Description: 'GROCER', Amount: '-23.40', State: 'COMPLETED' },
+      { Date: '2024-01-04', Description: 'CAFE', Amount: '-9.99', State: 'DECLINED' },
+      { Date: '2024-01-05', Description: 'FUEL', Amount: '-41.20', State: 'REVERTED' },
+      { Date: '2024-01-06', Description: 'BOOKS', Amount: '-12.00', State: 'PENDING' },
+    ]
+    const mapping = detectFormat(['Date', 'Description', 'Amount', 'State'], rows)
+    expect(parseTransactions('x.csv', rows, mapping).transactions.map((t) => t.description)).toEqual(['GROCER', 'BOOKS'])
+  })
+
+  it('guesses a lightly used card\'s sign from its payment rows, and a file\'s from its row kinds', () => {
+    const card = [
+      { Date: '01/04/2024', Description: 'STREAMING', Amount: '-15.49' },
+      { Date: '01/20/2024', Description: 'PAYMENT - THANK YOU', Amount: '15.49' },
+    ]
+    expect(detectFormat(['Date', 'Description', 'Amount'], card).positiveIsCredit).toBe(true)
+    const kinds = [
+      { Date: '01/04/2024', Description: 'STREAMING', Amount: '15.49', Type: 'Sale' },
+      { Date: '01/09/2024', Description: 'BOOKS', Amount: '12.00', Type: 'Sale' },
+      { Date: '01/20/2024', Description: 'AUTOPAY', Amount: '-27.49', Type: 'Payment' },
+    ]
+    expect(detectFormat(['Date', 'Description', 'Amount', 'Type'], kinds).positiveIsCredit).toBe(false)
   })
 
   it('detects a bank-provided Category column when present', () => {
@@ -243,5 +289,86 @@ describe('parseTransactions', () => {
     const mapping = detectFormat(['Date', 'Description', 'Category', 'Amount'], rows)
     const { transactions: txns } = parseTransactions('test.csv', rows, mapping)
     expect(txns[0].bankCategory).toBeUndefined()
+  })
+})
+
+// ─── parseAmountCell ─────────────────────────────────────────────────────────
+
+describe('parseAmountCell', () => {
+  it('reads a sign however a bank writes it', () => {
+    for (const raw of ['-12.34', '$-12.34', '-$12.34', '(12.34)', '$(12.34)', '($12.34)', '12.34-', '\u221212.34', 'USD -12.34']) {
+      expect(parseAmountCell(raw)?.value, raw).toBe(-12.34)
+    }
+    for (const raw of ['12.34', '$12.34', '+12.34', ' 12.34 ', '£12.34']) {
+      expect(parseAmountCell(raw)?.value, raw).toBe(12.34)
+    }
+    expect(parseAmountCell('1,234.50')?.value).toBe(1234.5)
+  })
+
+  it('reads a trailing CR or DR as the direction, and a decimal comma', () => {
+    expect(parseAmountCell('23.40 DR')).toEqual({ value: 23.4, marker: 'debit' })
+    expect(parseAmountCell('2,100.00 CR')).toEqual({ value: 2100, marker: 'credit' })
+    expect(parseAmountCell('12,34')?.value).toBe(12.34)
+    expect(parseAmountCell('1.234,56')?.value).toBe(1234.56)
+    expect(parseAmountCell('1,234')?.value).toBe(1234)
+  })
+
+  it('tells a blank cell from one with no number', () => {
+    expect(parseAmountCell('  ')).toBeNull()
+    expect(parseAmountCell('Pending')?.value).toBeNaN()
+    expect(parseAmountCell('01/05/2024')?.value).toBeNaN()
+    expect(parseAmountCell('-')?.value).toBeNaN()
+  })
+
+  it('skips a row whose amount is not a number, and a summary row with none', () => {
+    const rows = [
+      { Date: '01/01/2024', Description: 'Beginning balance', Amount: '' },
+      { Date: '01/02/2024', Description: 'GROCER', Amount: 'n/a' },
+      { Date: '01/03/2024', Description: 'FUEL', Amount: '41.20' },
+    ]
+    const { transactions, skippedRows } = parseTransactions('x.csv', rows, detectFormat(['Date', 'Description', 'Amount'], rows))
+    expect(transactions.map((t) => t.description)).toEqual(['FUEL'])
+    expect(skippedRows).toBe(1)
+  })
+})
+
+// ─── dates past the first rows ───────────────────────────────────────────────
+
+describe('parseDate: impossible days and more layouts', () => {
+  it('rejects a day that does not exist instead of rolling it over', () => {
+    expect(() => parseDate('13/01/2024', 'mdy')).toThrow()
+    expect(() => parseDate('02/30/2024')).toThrow()
+    expect(() => parseDate('2024-02-30')).toThrow()
+    expect(parseDate('02/29/2024')).toEqual(new Date(2024, 1, 29))
+  })
+
+  it('reads year-first, dotted, compact and month-name layouts', () => {
+    const jan15 = new Date(2024, 0, 15)
+    for (const raw of ['2024/01/15', '2024/1/15', '2024.01.15', '20240115', '2024-01-15 10:12:00', '15 Jan 2024', '15-Jan-2024', '15-Jan-24', 'Sept 15, 2024']) {
+      const expected = raw.startsWith('Sept') ? new Date(2024, 8, 15) : jan15
+      expect(parseDate(raw), raw).toEqual(expected)
+    }
+    expect(parseDate('15.01.2024', 'dmy')).toEqual(jan15)
+  })
+
+  it('takes the date order from every row, not the first few', () => {
+    const dates = [...Array(40).fill('05/01/2024'), '15/01/2024']
+    expect(detectDateOrder(dates)).toBe('dmy')
+  })
+})
+
+// ─── header row ──────────────────────────────────────────────────────────────
+
+describe('findHeaderRow and headerlessColumns', () => {
+  it('finds the header row below a summary block', () => {
+    const rows = [['Description', '', 'Summary Amt.'], ['Total credits', '', '10.00'], [], ['Date', 'Description', 'Amount']]
+    expect(findHeaderRow(rows)).toBe(3)
+    expect(findHeaderRow([['Foo', 'Bar'], ['1', '2']])).toBe(-1)
+  })
+
+  it('names the columns of an export with no header row by what they hold', () => {
+    const rows = [['01/02/2024', '-82.15', '*', '', 'CORNER GROCER'], ['01/05/2024', '2500.00', '*', '', 'ACME PAYROLL']]
+    expect(headerlessColumns(rows)).toEqual(['Date', 'Amount', 'Column 3', 'Column 4', 'Description'])
+    expect(headerlessColumns([['Foo', 'Bar'], ['x', 'y']])).toBeNull()
   })
 })

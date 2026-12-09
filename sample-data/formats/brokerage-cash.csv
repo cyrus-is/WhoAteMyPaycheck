@@ -1,0 +1,8 @@
+"Activity Date","Process Date","Settle Date","Instrument","Description","Trans Code","Quantity","Price","Amount"
+"1/3/2024","1/3/2024","1/3/2024","","ACH Deposit","ACH","","","$500.00"
+"1/5/2024","1/5/2024","1/8/2024","SMPL","Sample Index Fund","Buy","2","$100.00","($200.00)"
+"1/12/2024","1/12/2024","1/12/2024","","Debit Card Purchase CORNER GROCER","DCP","","","($45.10)"
+"1/16/2024","1/16/2024","1/16/2024","SMPL","Cash Div: Sample Index Fund","CDIV","","","$1.12"
+"1/22/2024","1/22/2024","1/24/2024","SMPL","Sample Index Fund","Buy","1","$101.00","($101.00)"
+"","","","","","","","",""
+"The data provided is for informational purposes only. Please consult your statements for official records."

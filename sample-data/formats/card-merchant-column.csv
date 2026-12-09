@@ -1,0 +1,6 @@
+Transaction Date,Clearing Date,Description,Merchant,Category,Type,Amount (USD),Purchased By
+01/03/2024,01/04/2024,"CORNER GROCER 123 MAIN ST ANYTOWN",Corner Grocer,Grocery,Purchase,82.15,Sample User
+01/08/2024,01/09/2024,"STREAMFLIX.COM",Streamflix,Other,Purchase,15.49,Second User
+01/10/2024,01/10/2024,"ACH DEPOSIT INTERNET TRANSFER FROM ACCOUNT ENDING IN 0000",Ach Deposit Internet Transfer,Payment,Payment,-500.00,Sample User
+01/15/2024,01/16/2024,"CORNER GROCER 123 MAIN ST ANYTOWN",Corner Grocer,Grocery,Credit,-12.00,Sample User
+01/18/2024,01/19/2024,"FUEL STOP 4411",Fuel Stop,Gas,Purchase,41.20,Second User

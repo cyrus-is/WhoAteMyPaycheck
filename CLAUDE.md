@@ -6,7 +6,7 @@ This file provides guidance to Claude Code when working with code in this reposi
 
 **WhoAteMyPaycheck** — drag-drop your bank CSVs, see where your money goes.
 
-A client-side web app. Users drag-and-drop CSV exports from any bank or credit card. Claude auto-detects the format (column mapping, date parsing, amount sign conventions) and categorizes each transaction. Renders an interactive Sankey diagram: income sources on the left, spending categories on the right, flow width proportional to dollar amount. Users can generate a budget from actual spending, compare it month-to-month, and export for a CPA.
+A client-side web app. Users drag-and-drop CSV exports from any bank or credit card. The app detects the format from the header row and the values (column mapping, date parsing, amount sign conventions; `lib/parser.ts`, `lib/readCsv.ts`), and Claude categorizes each transaction. Renders an interactive Sankey diagram: income sources on the left, spending categories on the right, flow width proportional to dollar amount. Users can generate a budget from actual spending, compare it month-to-month, and export for a CPA.
 
 No backend. No account creation. No bank login. Bank data never leaves the browser (except merchant names + amounts sent to the Claude API for categorization).
 
