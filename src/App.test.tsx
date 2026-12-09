@@ -4,7 +4,7 @@
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { act, render, screen, fireEvent, waitFor, configure } from '@testing-library/react'
-import '@testing-library/jest-dom'
+import '@testing-library/jest-dom/vitest'
 import { readFileSync } from 'fs'
 import { resolve } from 'path'
 import { decodeCsv, parseCsvText } from './lib/readCsv'

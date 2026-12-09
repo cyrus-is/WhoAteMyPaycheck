@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from 'vitest'
 import { render, screen, fireEvent } from '@testing-library/react'
-import '@testing-library/jest-dom'
+import '@testing-library/jest-dom/vitest'
 import { TaxFlagPanel } from './TaxFlagPanel'
 import type { Transaction } from '../lib/types'
 import type { TaxResult } from '../lib/lenses/types'
