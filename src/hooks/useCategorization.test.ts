@@ -29,6 +29,49 @@ function debitCreditFile(name: string, rows: string[]): File {
   return new File([['Date,Description,Debit,Credit', ...rows].join('\n')], name, { type: 'text/csv' })
 }
 
+describe('useCategorization — overlapping exports and same-named files', () => {
+  it('counts the overlap of two exports of one account once, and again when one is removed', async () => {
+    const { result } = renderHook(() => useCategorization(''))
+    await act(async () => {
+      await result.current.handleFiles([
+        debitCreditFile('checking-jan-feb.csv', ['01/05/2024,GROCER,80.00,', '02/01/2024,RENT,1500.00,', '02/14/2024,GROCER,95.00,']),
+        debitCreditFile('checking-feb-mar.csv', ['02/01/2024,RENT,1500.00,', '02/14/2024,GROCER,95.00,', '03/01/2024,RENT,1500.00,']),
+      ])
+    })
+    expect(result.current.allTransactions).toHaveLength(4)
+    expect(result.current.duplicateCount).toBe(2)
+
+    const first = result.current.files[0].id
+    act(() => result.current.handleRemove(first))
+    expect(result.current.allTransactions).toHaveLength(3)
+    expect(result.current.duplicateCount).toBe(0)
+  })
+
+  it('loads a second file with a name already loaded, under a unique name', async () => {
+    const { result } = renderHook(() => useCategorization(''))
+    await act(async () => {
+      await result.current.handleFiles([debitCreditFile('Activity.csv', ['01/05/2024,GROCER,80.00,'])])
+    })
+    await act(async () => {
+      await result.current.handleFiles([new File([['Posted Date,Payee,Amount', '01/09/2024,HARDWARE,-61.00'].join('\n')], 'Activity.csv', { type: 'text/csv' })])
+    })
+    expect(result.current.files.map((f) => f.name)).toEqual(['Activity.csv', 'Activity (2).csv'])
+    expect(result.current.allTransactions.map((tx) => tx.sourceFile)).toEqual(['Activity.csv', 'Activity (2).csv'])
+  })
+
+  it('does not pair a debit and a credit from two exports of the same account as a transfer', async () => {
+    const { result } = renderHook(() => useCategorization(''))
+    await act(async () => {
+      await result.current.handleFiles([
+        debitCreditFile('checking-1.csv', ['01/02/2024,GROCER,80.00,', '01/10/2024,EXT TRNSFR,500.00,', '01/20/2024,RENT,1500.00,']),
+        debitCreditFile('checking-2.csv', ['01/10/2024,EXT TRNSFR,500.00,', '01/20/2024,RENT,1500.00,', '01/12/2024,DEPOSIT,,500.00']),
+      ])
+    })
+    const deposit = result.current.allTransactions.find((tx) => tx.description === 'DEPOSIT')
+    expect(deposit?.category).not.toBe('Transfer')
+  })
+})
+
 describe('useCategorization — transfer re-detection', () => {
   it('releases a row whose transfer partner moves to a closer match in a later file', async () => {
     const { result } = renderHook(() => useCategorization(''))

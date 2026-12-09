@@ -5,6 +5,7 @@ import { readCsvFile } from '../lib/readCsv'
 import { detectFormat, parseTransactions } from '../lib/parser'
 import { loadMerchantDict } from '../lib/merchantDict'
 import { classifyOffline } from '../lib/classifyOffline'
+import { uniqueName } from '../lib/dedupe'
 import { mergeCategorization } from '../lib/mergeCategorization'
 
 let fileCounter = 0
@@ -14,6 +15,8 @@ type AppState = 'idle' | 'loading' | 'categorizing' | 'done'
 export interface CategorizationState {
   files: LoadedFile[]
   allTransactions: LoadedFile['transactions']
+  /** Rows left out because an earlier export of the same account already holds them */
+  duplicateCount: number
   hasCategorized: boolean
   parseFailedFiles: LoadedFile[]
   error: string | null
@@ -48,8 +51,13 @@ export function useCategorization(apiKey: string): CategorizationState {
   const [lastCategorizedMode, setLastCategorizedMode] = useState<CategorizationMode | null>(null)
   const abortRef = useRef<AbortController | null>(null)
 
+  // Rows an earlier export of the same account already holds (lib/dedupe.ts) are left out
   const allTransactions = useMemo(
-    () => files.flatMap((f) => f.transactions),
+    () => files.flatMap((f) => f.transactions).filter((tx) => !tx.duplicate),
+    [files],
+  )
+  const duplicateCount = useMemo(
+    () => files.reduce((n, f) => n + f.transactions.filter((tx) => tx.duplicate).length, 0),
     [files],
   )
 
@@ -130,11 +138,17 @@ export function useCategorization(apiKey: string): CategorizationState {
       }
 
       setFiles((prev) => {
-        const existingNames = new Set(prev.map((f) => f.name))
-        const fresh = loaded.filter((f) => !existingNames.has(f.name))
-        const next = [...prev, ...fresh]
-
-        return classifyOffline(next)
+        // A file named like one already loaded ("Activity.csv" from another bank) loads under a
+        // unique name, which its rows carry as sourceFile; rows another export of the same account
+        // already holds are found in classifyOffline (lib/dedupe.ts).
+        const taken = new Set(prev.map((f) => f.name))
+        const fresh = loaded.map((f) => {
+          const name = uniqueName(f.name, taken)
+          taken.add(name)
+          if (name === f.name) return f
+          return { ...f, name, transactions: f.transactions.map((tx) => ({ ...tx, sourceFile: name })) }
+        })
+        return classifyOffline([...prev, ...fresh])
       })
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Failed to read file')
@@ -206,6 +220,7 @@ export function useCategorization(apiKey: string): CategorizationState {
   return {
     files,
     allTransactions,
+    duplicateCount,
     hasCategorized,
     parseFailedFiles,
     error,

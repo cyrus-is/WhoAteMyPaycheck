@@ -346,6 +346,13 @@ export function App() {
           ) : null
         })()}
 
+        {cat.duplicateCount > 0 && (
+          <div className="warn-banner">
+            <strong>{cat.duplicateCount} row{cat.duplicateCount !== 1 ? 's' : ''} counted once</strong>: another
+            {' '}loaded export of the same account already has {cat.duplicateCount !== 1 ? 'them' : 'it'}.
+          </div>
+        )}
+
         {cat.allTransactions.length > 0 && (
           <div className="file-summary">
             <span>{cat.files.length} file{cat.files.length !== 1 ? 's' : ''} loaded</span>

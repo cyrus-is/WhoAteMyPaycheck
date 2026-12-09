@@ -1,5 +1,6 @@
 import type { LoadedFile, Transaction } from './types'
 import { detectTransfers } from './transfers'
+import { findDuplicates } from './dedupe'
 import { classifyByMerchant } from './merchantLookup'
 import { classifyByBankCategory } from './bankCategory'
 import { classifyByDictionary } from './merchantDict'
@@ -20,9 +21,14 @@ import { isUnclassifiedDefault } from './classification'
  * included) instead of the row staying a Transfer by inertia.
  */
 export function classifyOffline(files: LoadedFile[]): LoadedFile[] {
-  const transferIds = detectTransfers(files.flatMap((f) => f.transactions))
+  const { accountOf, duplicates } = findDuplicates(files)
+  const identified = files.map((file) => ({
+    ...file,
+    transactions: file.transactions.map((tx) => withIdentity(tx, accountOf.get(file.id) ?? file.name, duplicates.has(tx.id))),
+  }))
+  const transferIds = detectTransfers(identified.flatMap((f) => f.transactions).filter((tx) => !tx.duplicate))
 
-  return files.map((file) => ({
+  return identified.map((file) => ({
     ...file,
     transactions: file.transactions.map((current) => {
       if (transferIds.has(current.id)) {
@@ -52,6 +58,15 @@ export function withOfflineAnswer(tx: Transaction): Transaction {
     return { ...tx, category: bankMatch.category, subcategory: bankMatch.subcategory, source: bankMatch.source }
   }
   return tx
+}
+
+/** The row with its account and duplicate flag as findDuplicates found them; unchanged if they are. */
+function withIdentity(tx: Transaction, account: string, duplicate: boolean): Transaction {
+  if (tx.account === account && (tx.duplicate === true) === duplicate) return tx
+  const next: Transaction = { ...tx, account }
+  if (duplicate) next.duplicate = true
+  else delete next.duplicate
+  return next
 }
 
 /** The row as it was before the detector held it as a Transfer; unchanged if it wasn't held. */

@@ -425,6 +425,9 @@ const DAY_MS = 86_400_000
 /** Calendar-day number of a date's local year/month/day: ignores time of day and DST. */
 const dayNumber = (d: Date): number => Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / DAY_MS
 
+/** The account a row belongs to: its file's account (lib/dedupe.ts), or its file before that's known. */
+const accountOf = (tx: Transaction): string => tx.account ?? tx.sourceFile
+
 const toCents = (amount: number): number => Math.round(amount * 100)
 
 /**
@@ -800,7 +803,7 @@ function nettedPeerPairs(transactions: Transaction[]): { netted: Set<string>; to
     const peer = isPeerPayment(tx.description)
     if (!peer && !REVERSIBLE_PAYMENT.test(tx.description) && !CARD_PAYMENT_SENT.test(tx.description)) continue
     const kind = peer ? `p${p2pService(tx.description)}` : 'bill'
-    const key = `${tx.sourceFile}|${kind}|${toCents(tx.amount)}`
+    const key = `${accountOf(tx)}|${kind}|${toCents(tx.amount)}`
     const row: NetRow = {
       tx,
       day: dayNumber(tx.date),
@@ -943,7 +946,7 @@ function pairAcrossFiles(transactions: Transaction[]): Array<[string, string]> {
     const bucket = creditsByCents.get(toCents(debit.amount))
     if (!bucket) continue
     for (const credit of bucket) {
-      if (credit.sourceFile === debit.sourceFile) continue
+      if (accountOf(credit) === accountOf(debit)) continue
       const days = Math.abs(dayNumber(debit.date) - dayNumber(credit.date))
       if (days > PAIR_WINDOW_DAYS) continue
       const strength = pairStrength(debit, credit)

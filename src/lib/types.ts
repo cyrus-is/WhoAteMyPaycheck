@@ -19,6 +19,12 @@ export interface Transaction {
   /** Set while lib/classifyOffline.ts holds this row as a detected Transfer: the
    *  classification it had before, restored if a later file change breaks its pair. */
   beforeTransfer?: Pick<Transaction, 'category' | 'subcategory' | 'source'>
+  /** The account this row's file is an export of (lib/dedupe.ts): the name of the earliest-loaded
+   *  file from the same account. Set by lib/classifyOffline.ts; until then, sourceFile stands in. */
+  account?: string
+  /** Set by lib/classifyOffline.ts when an earlier-loaded export of the same account already holds
+   *  this row: it is left out of every total, and counts again if that export is removed. */
+  duplicate?: true
 }
 
 /** A CSV file that has been loaded and parsed into raw rows */
