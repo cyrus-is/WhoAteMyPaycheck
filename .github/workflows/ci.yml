@@ -39,7 +39,7 @@ jobs:
           retention-days: 7
 
   # Every push to main that passes the checks above goes to staging, the same
-  # build the checks ran on. infra/staging.yaml says how staging is set up.
+  # build the checks ran on. infra/site.yaml says how staging is set up.
   deploy-staging:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     needs: build

@@ -1,22 +1,34 @@
 AWSTemplateFormatVersion: '2010-09-09'
 Description: >-
-  WhoAteMyPaycheck staging: the built app in a private S3 bucket, served by
-  CloudFront at the staging domain, and a role that only this repository's
-  staging environment in GitHub Actions can take on, to deploy main there.
+  WhoAteMyPaycheck: the built app in a private S3 bucket, served by CloudFront
+  at its domain, and for staging a role that only this repository's staging
+  environment in GitHub Actions can take on, to deploy main there.
 
-# Create it in us-east-1, the only region whose certificates CloudFront can use,
-# under the stack name the deploy job in .github/workflows/ci.yml looks up:
+# Two stacks use this template, both in us-east-1 (the only region whose
+# certificates CloudFront can use):
+#
+# Staging, under the stack name the deploy job in .github/workflows/ci.yml
+# looks up:
 #
 #   aws cloudformation deploy --region us-east-1 --stack-name wamp-staging \
-#     --template-file infra/staging.yaml --capabilities CAPABILITY_IAM
+#     --template-file infra/site.yaml --capabilities CAPABILITY_IAM \
+#     --profile <profile>
 #
-# While the stack is being created, the certificate waits for a DNS record that
-# proves the domain is yours: `aws acm describe-certificate` shows it. Then
-# point the domain at the distribution with a CNAME. Both records are DNS-only.
+# Production, deployed by hand with scripts/deploy-production.sh:
 #
-# In GitHub, make an environment named staging that only protected branches can
-# deploy from, and give it the stack's DeployRoleArn output as the secret
-# AWS_DEPLOY_ROLE_ARN. The deploy job reads the rest from the stack's outputs.
+#   aws cloudformation deploy --region us-east-1 --stack-name wamp-production \
+#     --template-file infra/site.yaml --capabilities CAPABILITY_IAM \
+#     --profile <profile> --parameter-overrides \
+#     DomainName=whoatemypaycheck.com AlternateDomainName=www.whoatemypaycheck.com \
+#     NoIndex=false PriceClass=PriceClass_All CreateDeployRole=false
+#
+# While a stack is being created, the certificate waits for DNS records that
+# prove the domain is yours: `aws acm describe-certificate` shows them. Then
+# point the domain at the distribution with a CNAME. All records are DNS-only.
+#
+# For staging, make an environment named staging in GitHub that only protected
+# branches can deploy from, and give it the stack's DeployRoleArn output as the
+# secret AWS_DEPLOY_ROLE_ARN. The deploy job reads the rest from the outputs.
 
 Parameters:
   DomainName:
@@ -39,15 +51,54 @@ Parameters:
     Description: >-
       An account holds one GitHub Actions identity provider. Set false if this
       account already has one.
+  AlternateDomainName:
+    Type: String
+    Default: ''
+    Description: A second name the same site answers to, such as www, or empty for none.
+  NoIndex:
+    Type: String
+    AllowedValues: ['true', 'false']
+    Default: 'true'
+    Description: Keep the site out of search results, as staging is.
+  PriceClass:
+    Type: String
+    AllowedValues: [PriceClass_100, PriceClass_200, PriceClass_All]
+    Default: PriceClass_100
+    Description: Which CloudFront edge locations serve the site.
+  CreateDeployRole:
+    Type: String
+    AllowedValues: ['true', 'false']
+    Default: 'true'
+    Description: >-
+      A role GitHub Actions takes on to deploy, as staging's deploy job does.
+      Production is deployed by hand: false.
+  AttachDomain:
+    Type: String
+    AllowedValues: ['true', 'false']
+    Default: 'true'
+    Description: >-
+      Whether the distribution answers for the domain names. False while they
+      are still on another distribution: move them over with
+      `aws cloudfront associate-alias`, then set this back to true.
 
 Conditions:
-  CreateOidcProvider: !Equals [!Ref CreateGitHubOidcProvider, 'true']
+  CreateOidcProvider: !And
+    - !Equals [!Ref CreateGitHubOidcProvider, 'true']
+    - !Equals [!Ref CreateDeployRole, 'true']
+  HasDeployRole: !Equals [!Ref CreateDeployRole, 'true']
+  HasAlternateName: !Not [!Equals [!Ref AlternateDomainName, '']]
+  KeepOutOfSearch: !Equals [!Ref NoIndex, 'true']
+  AnswerForDomain: !Equals [!Ref AttachDomain, 'true']
 
 Resources:
   Certificate:
     Type: AWS::CertificateManager::Certificate
     Properties:
       DomainName: !Ref DomainName
+      SubjectAlternativeNames: !If
+        - HasAlternateName
+        - [!Ref AlternateDomainName]
+        - !Ref AWS::NoValue
       ValidationMethod: DNS
 
   SiteBucket:
@@ -77,14 +128,17 @@ Resources:
         SigningBehavior: always
         SigningProtocol: sigv4
 
-  # The same security headers as production, plus a header that keeps
-  # staging out of search results. The page sets its own CSP in index.html.
+  # The security headers production has always sent, and for staging a header
+  # that keeps it out of search results. The page sets its own CSP in index.html.
   ResponseHeadersPolicy:
     Type: AWS::CloudFront::ResponseHeadersPolicy
     Properties:
       ResponseHeadersPolicyConfig:
         Name: !Sub '${AWS::StackName}-headers'
-        Comment: HSTS (no subdomains), nosniff, frame DENY, referrer policy, noindex
+        Comment: !If
+          - KeepOutOfSearch
+          - HSTS (no subdomains), nosniff, frame DENY, referrer policy, noindex
+          - HSTS (no subdomains), nosniff, frame DENY, referrer policy
         SecurityHeadersConfig:
           StrictTransportSecurity:
             AccessControlMaxAgeSec: 31536000
@@ -99,11 +153,13 @@ Resources:
           ReferrerPolicy:
             ReferrerPolicy: strict-origin-when-cross-origin
             Override: false
-        CustomHeadersConfig:
-          Items:
-            - Header: X-Robots-Tag
-              Value: noindex, nofollow
-              Override: true
+        CustomHeadersConfig: !If
+          - KeepOutOfSearch
+          - Items:
+              - Header: X-Robots-Tag
+                Value: noindex, nofollow
+                Override: true
+          - !Ref AWS::NoValue
 
   Distribution:
     Type: AWS::CloudFront::Distribution
@@ -111,12 +167,17 @@ Resources:
       DistributionConfig:
         Enabled: true
         Comment: !Ref DomainName
-        Aliases:
-          - !Ref DomainName
+        Aliases: !If
+          - AnswerForDomain
+          - !If
+            - HasAlternateName
+            - [!Ref DomainName, !Ref AlternateDomainName]
+            - [!Ref DomainName]
+          - !Ref AWS::NoValue
         DefaultRootObject: index.html
         HttpVersion: http2and3
         IPV6Enabled: true
-        PriceClass: PriceClass_100
+        PriceClass: !Ref PriceClass
         ViewerCertificate:
           AcmCertificateArn: !Ref Certificate
           SslSupportMethod: sni-only
@@ -134,7 +195,7 @@ Resources:
           # Managed-CachingOptimized: follows the Cache-Control each file is uploaded with.
           CachePolicyId: 658327ea-f89d-4fab-a63d-7e88639e58f6
           ResponseHeadersPolicyId: !Ref ResponseHeadersPolicy
-        # As in production: a path with no file gets the app.
+        # A path with no file gets the app.
         CustomErrorResponses:
           - ErrorCode: 403
             ResponseCode: 200
@@ -175,6 +236,7 @@ Resources:
 
   DeployRole:
     Type: AWS::IAM::Role
+    Condition: HasDeployRole
     Properties:
       Description: !Sub 'GitHub Actions deploys ${GitHubRepository} to ${DomainName}.'
       MaxSessionDuration: 3600
@@ -222,4 +284,5 @@ Outputs:
     Description: Point the domain's CNAME here.
     Value: !GetAtt Distribution.DomainName
   DeployRoleArn:
+    Condition: HasDeployRole
     Value: !GetAtt DeployRole.Arn
