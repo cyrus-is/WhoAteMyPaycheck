@@ -3,7 +3,7 @@
  * (docs/classification-improvement-fable.md §2.C, docs/product-review-fable.md §5 PR-2).
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { render, screen, fireEvent, waitFor, configure } from '@testing-library/react'
+import { act, render, screen, fireEvent, waitFor, configure } from '@testing-library/react'
 import '@testing-library/jest-dom'
 import { readFileSync } from 'fs'
 import { resolve } from 'path'
@@ -15,6 +15,10 @@ import { classifyByMerchant } from './lib/merchantLookup'
 import { classifyByDictionary, loadMerchantDict } from './lib/merchantDict'
 import { storeApiKey } from './lib/apiKey'
 import { DEMO_SAMPLE_PATH } from './lib/demoData'
+import { StrictMode } from 'react'
+import type { VisitOnLoad } from './lib/savedVisit'
+import 'fake-indexeddb/auto'
+import { savedVisits } from './lib/savedVisit'
 
 // These tests render the whole app (the demo dataset, the Sankey), which can take seconds on a
 // busy machine: the 1 s default wait made them fail on timing alone.
@@ -388,5 +392,142 @@ describe('App — demo mode', () => {
     })
     expect(screen.queryByText(/Viewing sample data/)).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Try with sample data' })).toBeInTheDocument()
+  })
+})
+
+describe('App — saving between visits', () => {
+  let fetchSpy: ReturnType<typeof vi.fn>
+  const demoCsv = readFileSync(resolve(__dirname, '../public/samples/sfbay-mid-career-tech-couple/checking.csv'), 'utf8')
+  const summary = (container: HTMLElement) => container.querySelector('.file-summary')?.textContent ?? null
+  const kept = async () => (await savedVisits.load()).visit
+  const nameField = (file: string) => screen.getByText(new RegExp(`^${file.replace('.', '\\.')} · `)).closest('label')!.querySelector('input')!
+
+  /** A visit kept by a page that loaded these files, as the next page loads it */
+  async function keptVisitOf(files: string[]): Promise<VisitOnLoad> {
+    const page = render(<App saved={await savedVisits.load()} />)
+    for (const file of files) await dropFile(page.container, loadSampleFile(file))
+    await waitFor(async () => expect((await kept())?.files.map((f) => f.name)).toEqual(files))
+    page.unmount()
+    return savedVisits.load()
+  }
+
+  beforeEach(async () => {
+    vi.stubGlobal('localStorage', createMemoryStorage())
+    vi.stubGlobal('sessionStorage', createMemoryStorage())
+    localStorage.setItem('whoatemypaycheck:how-it-works-seen', '1')
+    fetchSpy = vi.fn((url: string) => {
+      if (url === DEMO_SAMPLE_PATH) return Promise.resolve(new Response(demoCsv))
+      return Promise.reject(new Error('unexpected network request in test'))
+    })
+    vi.stubGlobal('fetch', fetchSpy)
+    await savedVisits.forget()
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.unstubAllGlobals()
+    vi.restoreAllMocks()
+  })
+
+  it('opens the next visit on the files, names and tax answers kept, until the visit is forgotten', async () => {
+    const first = render(<App saved={await savedVisits.load()} />)
+    await dropFile(first.container, loadSampleFile('amex-gold.csv'))
+    await dropFile(first.container, loadSampleFile('chase-checking.csv'))
+    await waitFor(() => expect(screen.getByText('Whose accounts are these?')).toBeInTheDocument())
+    const checking = nameField('chase-checking.csv')
+    fireEvent.change(checking, { target: { value: 'John Doe' } })
+    fireEvent.blur(checking)
+    expect(screen.getByText('Saved in this browser for your next visit')).toBeInTheDocument()
+    await waitFor(async () => expect(Object.values((await kept())?.names ?? {})).toContain('John Doe'))
+    const before = summary(first.container)
+    first.unmount()
+    // As a visit that used the tax lens keeps them
+    const visit = (await kept())!
+    const id = visit.files[0].transactions[0].id
+    await savedVisits.save({ ...visit, taxResults: [{ id, taxArea: 'schedule-a', ambiguous: false }], taxOverrides: { [id]: 'schedule-c' } })
+
+    const next = render(<App saved={await savedVisits.load()} />)
+    expect(summary(next.container)).toBe(before)
+    // Two people named, the card member and John Doe: there is a choice between them again
+    expect(screen.getByRole('combobox', { name: 'Whose spending' })).toBeInTheDocument()
+    // The tax answers kept need no API key (none is kept from the last visit) to be seen
+    fireEvent.click(screen.getByRole('button', { name: 'Tax (US)' }))
+    expect(await screen.findByRole('button', { name: 'Export for CPA' })).toBeInTheDocument()
+    expect(fetchSpy).not.toHaveBeenCalled()
+
+    // Claude's answers for this tab, kept under the rows' descriptions and amounts
+    sessionStorage.setItem('whoatemypaycheck:cat-cache', '{}')
+    sessionStorage.setItem('whoatemypaycheck:tax-cache', '{}')
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true)
+    fireEvent.click(screen.getByRole('button', { name: 'Forget this visit' }))
+    expect(summary(next.container)).toBe(before)
+    fireEvent.click(screen.getByRole('button', { name: 'Forget this visit' }))
+    expect(confirm).toHaveBeenLastCalledWith(expect.stringContaining('Forget this visit?'))
+    expect(summary(next.container)).toBeNull()
+    expect(screen.queryByRole('combobox', { name: 'Whose spending' })).not.toBeInTheDocument()
+    expect(sessionStorage.getItem('whoatemypaycheck:cat-cache')).toBeNull()
+    expect(sessionStorage.getItem('whoatemypaycheck:tax-cache')).toBeNull()
+    expect(await kept()).toBeNull()
+
+    // Nothing of the forgotten visit is kept with the next file dropped
+    await dropFile(next.container, loadSampleFile('bofa-credit-card.csv'))
+    await waitFor(async () => expect((await kept())?.files.map((f) => f.name)).toEqual(['bofa-credit-card.csv']))
+    expect(await kept()).toMatchObject({ names: {}, taxResults: null, taxOverrides: {} })
+    next.unmount()
+  })
+
+  it("doesn't write back the visit it opened on, under StrictMode too", async () => {
+    const saved = await keptVisitOf(['amex-gold.csv'])
+    const save = vi.spyOn(savedVisits, 'save')
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    render(
+      <StrictMode>
+        <App saved={saved} />
+      </StrictMode>,
+    )
+    await act(() => vi.advanceTimersByTimeAsync(1000))
+    expect(save).not.toHaveBeenCalled()
+  })
+
+  it("says when this browser can't keep the visit, and keeps nothing", async () => {
+    const saved = await keptVisitOf(['amex-gold.csv', 'chase-checking.csv'])
+    const save = vi.spyOn(savedVisits, 'save')
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    render(<App saved={{ ...saved, canSave: false }} />)
+    expect(screen.getByText("Not saved: this browser can't keep it")).toBeInTheDocument()
+    const checking = nameField('chase-checking.csv')
+    fireEvent.change(checking, { target: { value: 'John Doe' } })
+    fireEvent.blur(checking)
+    await act(() => vi.advanceTimersByTimeAsync(1000))
+    expect(save).not.toHaveBeenCalled()
+  })
+
+  it('never keeps the sample data, while it loads or once it shows', async () => {
+    let respond: (response: Response) => void = () => {}
+    fetchSpy.mockImplementation((url: string) =>
+      url === DEMO_SAMPLE_PATH
+        ? new Promise<Response>((resolve) => (respond = resolve))
+        : Promise.reject(new Error('unexpected network request in test')),
+    )
+    const save = vi.spyOn(savedVisits, 'save')
+    // Leaving the page makes a save waiting out its delay at once: there must be none
+    const leave = () => act(() => window.dispatchEvent(new Event('pagehide')))
+    const { container } = render(<App saved={await savedVisits.load()} />)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Try with sample data' }))
+    await waitFor(() => expect(fetchSpy).toHaveBeenCalledWith(DEMO_SAMPLE_PATH))
+    leave()
+    expect(save).not.toHaveBeenCalled()
+
+    respond(new Response(demoCsv))
+    await waitFor(() => expect(screen.getByText(/Viewing sample data/)).toBeInTheDocument())
+    expect(screen.queryByText('Saved in this browser for your next visit')).not.toBeInTheDocument()
+    leave()
+    expect(save).not.toHaveBeenCalled()
+
+    // A file of the user's own dropped over it is kept, without any of the sample data
+    await dropFile(container, loadSampleFile('bofa-credit-card.csv'))
+    await waitFor(async () => expect((await kept())?.files.map((f) => f.name)).toEqual(['bofa-credit-card.csv']))
+    expect(save.mock.calls.flatMap(([visit]) => visit.files.map((f) => f.name)).every((name) => name === 'bofa-credit-card.csv')).toBe(true)
   })
 })

@@ -1,5 +1,6 @@
 import type { Transaction } from './types'
 import { defaultCategory } from './classification'
+import { newTransactionId } from './ids'
 
 /** Detected column mapping for a CSV file */
 export interface ColumnMapping {
@@ -491,8 +492,6 @@ function identityValue(col: string, raw: string, dateOrder: 'mdy' | 'dmy'): stri
   return s.replace(/\s+/g, ' ').toUpperCase()
 }
 
-let txCounter = 0
-
 /** Normalize raw CSV rows into Transactions using the detected format */
 export function parseTransactions(
   sourceFile: string,
@@ -579,7 +578,7 @@ export function parseTransactions(
     const holder = mapping.holder ? holderLabel(mapping.holder, row[mapping.holder] ?? '') : ''
 
     transactions.push({
-      id: `tx-${++txCounter}`,
+      id: newTransactionId(),
       date,
       description,
       amount,

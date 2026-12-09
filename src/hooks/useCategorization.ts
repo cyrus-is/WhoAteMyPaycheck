@@ -3,18 +3,18 @@ import type { LoadedFile } from '../lib/types'
 import type { CategorizationMode } from '../components/CategorizationModeSelector'
 import { readCsvFile } from '../lib/readCsv'
 import { detectFormat, parseTransactions } from '../lib/parser'
+import { continueIdsPast, newFileId } from '../lib/ids'
 import { loadMerchantDict } from '../lib/merchantDict'
 import { classifyOffline } from '../lib/classifyOffline'
 import { sameExport, uniqueName } from '../lib/dedupe'
 import { mergeCategorization } from '../lib/mergeCategorization'
+import type { SavedVisit } from '../lib/savedVisit'
 import { declinedNotice } from '../lib/claudeRequest'
 import type { CorrectionInfo, Corrections } from '../lib/corrections'
 import {
   NO_CORRECTIONS, correctedCategories, correctionCount, correctionInfo, loadCorrections, merchantHash, rowHash, saveCorrections,
   uncorrectedCategory, watchCorrections,
 } from '../lib/corrections'
-
-let fileCounter = 0
 
 type AppState = 'idle' | 'loading' | 'categorizing' | 'done'
 
@@ -65,10 +65,15 @@ export interface CategorizationState {
 
 /**
  * `keepCorrections` false (sample data) applies corrections without keeping them; turning it back
- * on drops those and takes up the kept ones again.
+ * on drops those and takes up the kept ones again. `saved` is the visit the page loaded with, whose
+ * files and categorization modes it starts from.
  */
-export function useCategorization(apiKey: string, keepCorrections = true): CategorizationState {
-  const [files, setFiles] = useState<LoadedFile[]>([])
+export function useCategorization(apiKey: string, keepCorrections = true, saved: SavedVisit | null = null): CategorizationState {
+  const [files, setFiles] = useState<LoadedFile[]>(() => {
+    // Files dropped later get ids the restored ones don't have
+    if (saved) continueIdsPast(saved.files)
+    return saved?.files ?? []
+  })
   const [error, setError] = useState<string | null>(null)
   const [appState, setAppState] = useState<AppState>('idle')
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null)
@@ -76,9 +81,11 @@ export function useCategorization(apiKey: string, keepCorrections = true): Categ
   const [storageWorks, setStorageWorks] = useState(true)
   // The corrections as of the latest change, for a change made before the state catches up
   const latest = useRef(corrections)
-  const [categorizationMode, setCategorizationMode] = useState<CategorizationMode>('simple')
-  const [lastCategorizedMode, setLastCategorizedMode] = useState<CategorizationMode | null>(null)
+  const [categorizationMode, setCategorizationMode] = useState<CategorizationMode>(saved?.categorizationMode ?? 'simple')
+  const [lastCategorizedMode, setLastCategorizedMode] = useState<CategorizationMode | null>(saved?.lastCategorizedMode ?? null)
   const abortRef = useRef<AbortController | null>(null)
+  // Counts Clear alls, so files still being read when one comes aren't added after it
+  const clears = useRef(0)
 
   // Rows an earlier export of the same account already holds (lib/dedupe.ts) are left out
   const allTransactions = useMemo(
@@ -165,12 +172,13 @@ export function useCategorization(apiKey: string, keepCorrections = true): Categ
   const handleFiles = useCallback(async (newFiles: File[]) => {
     setError(null)
     setAppState('loading')
+    const clearsAtStart = clears.current
     try {
       const loaded = await Promise.all(
         newFiles.map(async (f): Promise<LoadedFile> => {
           const { headers, rows, noHeaderRow } = await readCsvFile(f)
           const failed = (parseError: string): LoadedFile => ({
-            id: `file-${++fileCounter}`,
+            id: newFileId(),
             name: f.name,
             rawHeaders: headers,
             rawRows: rows,
@@ -188,7 +196,7 @@ export function useCategorization(apiKey: string, keepCorrections = true): Categ
               )
             }
             return {
-              id: `file-${++fileCounter}`,
+              id: newFileId(),
               name: f.name,
               rawHeaders: headers,
               transactions,
@@ -212,6 +220,8 @@ export function useCategorization(apiKey: string, keepCorrections = true): Categ
         // promise on rejection so the next file drop retries the fetch.
       }
 
+      // Cleared while these were read (a visit forgotten): they go with the rest
+      if (clears.current !== clearsAtStart) return
       setFiles((prev) => {
         // The same export dropped again is skipped, whatever name it loaded under. Another file
         // named like one already loaded ("Activity.csv" from another bank) loads under a unique
@@ -240,6 +250,7 @@ export function useCategorization(apiKey: string, keepCorrections = true): Categ
 
   // Corrections outlive the files: they are kept for the rows and merchants of later visits
   const handleClearAll = useCallback(() => {
+    clears.current++
     setFiles([])
     setError(null)
     setLastCategorizedMode(null)
@@ -311,6 +322,9 @@ export function useCategorization(apiKey: string, keepCorrections = true): Categ
 
     try {
       const { categorizeTransactions } = await import('../lib/categorize')
+      // A row Claude leaves out takes the offline layers' answer (lib/mergeCategorization.ts), the
+      // dictionary's among them: a page opened on a saved visit hasn't loaded it with a file drop
+      await loadMerchantDict().catch(() => {})
       const results = await categorizeTransactions(
         uncategorized,
         apiKey,

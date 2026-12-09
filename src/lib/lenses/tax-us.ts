@@ -198,6 +198,8 @@ export async function taxCategorize(
       system: SYSTEM_PROMPT,
       messages: [{ role: 'user', content: JSON.stringify(items) }],
     })
+    // A reply that lands after a cancel isn't cached: a visit forgotten meanwhile cleared the cache
+    if (signal?.aborted) throw new Error('Tax categorization cancelled.')
     let text: string
     try {
       text = replyText(response)

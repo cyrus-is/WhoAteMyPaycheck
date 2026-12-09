@@ -88,3 +88,46 @@ describe('useTaxLens.fetchTaxResults', () => {
     }
   })
 })
+
+describe('useTaxLens — a saved visit', () => {
+  beforeEach(async () => {
+    clearTaxCache()
+    ;(await getMockCreate()).mockReset()
+  })
+
+  it('starts from the answers and picks kept, and drops them on reset', () => {
+    const saved = { taxResults: [{ id: 'tx-1', taxArea: 'schedule-a' as const, ambiguous: false }], taxOverrides: { 'tx-1': 'schedule-c' as const } }
+    const { result } = renderHook(() => useTaxLens(saved))
+    expect(result.current.taxResults).toEqual(saved.taxResults)
+    expect(result.current.taxOverrides).toEqual(saved.taxOverrides)
+
+    act(() => result.current.reset())
+    expect(result.current.taxResults).toBeNull()
+    expect(result.current.taxOverrides).toEqual({})
+  })
+
+  it('drops the answers of a run a reset overtook', async () => {
+    let answer: (reply: unknown) => void = () => {}
+    ;(await getMockCreate()).mockReturnValue(new Promise((resolve) => (answer = resolve)))
+    const { result } = renderHook(() => useTaxLens())
+
+    let ok: boolean | undefined
+    let running: Promise<void> = Promise.resolve()
+    act(() => {
+      running = result.current.fetchTaxResults([tx], 'test-key', { current: null }, vi.fn(), vi.fn()).then((r) => {
+        ok = r
+      })
+    })
+    await vi.waitFor(async () => expect(await getMockCreate()).toHaveBeenCalled())
+    act(() => result.current.reset())
+    await act(async () => {
+      answer({
+        stop_reason: 'end_turn',
+        content: [{ type: 'text', text: JSON.stringify([{ id: 'tx-1', taxArea: 'schedule-a', ambiguous: false }]) }],
+      })
+      await running
+    })
+    expect(ok).toBe(false)
+    expect(result.current.taxResults).toBeNull()
+  })
+})

@@ -7,6 +7,9 @@ import { act, renderHook } from '@testing-library/react'
 import { readFileSync } from 'fs'
 import { resolve } from 'path'
 import { useCategorization } from './useCategorization'
+import { newFileId, newTransactionId } from '../lib/ids'
+import type { SavedVisit } from '../lib/savedVisit'
+import type { Transaction } from '../lib/types'
 
 function loadSampleFile(filename: string): File {
   const content = readFileSync(resolve(__dirname, '../../sample-data', filename), 'utf8')
@@ -780,6 +783,89 @@ describe('useCategorization — corrections kept between visits', () => {
         await result.current.handleCategorize()
       })
       expect(asked).toEqual(['ZORVANTA QUILLWORKS'])
+    } finally {
+      vi.doUnmock('../lib/categorize')
+    }
+  })
+})
+
+describe('useCategorization — a saved visit', () => {
+  it('starts from the files and modes kept, and gives files dropped later ids of their own', async () => {
+    // Kept with the ids this page would give next, as a fresh page's would be: a file dropped now
+    // would share them unless the ids continue past the kept ones
+    const file = Number(newFileId().split('-')[1]) + 1
+    const first = Number(newTransactionId().split('-')[1]) + 1
+    const row = (n: number): Transaction => ({
+      id: `tx-${n}`, date: new Date(2024, 0, n), description: 'CORNER GROCER', amount: 80, type: 'debit',
+      category: 'Groceries', subcategory: 'Supermarket', sourceFile: 'checking.csv',
+    })
+    const saved: SavedVisit = {
+      files: [{ id: `file-${file}`, name: 'checking.csv', rawHeaders: ['Date', 'Description', 'Debit', 'Credit'], transactions: [row(first), row(first + 1)] }],
+      categorizationMode: 'detailed',
+      lastCategorizedMode: 'detailed',
+      names: {},
+      taxResults: null,
+      taxOverrides: {},
+    }
+
+    const { result } = renderHook(() => useCategorization('', true, saved))
+    expect(result.current.files).toEqual(saved.files)
+    expect(result.current.categorizationMode).toBe('detailed')
+    expect(result.current.lastCategorizedMode).toBe('detailed')
+    expect(result.current.hasCategorized).toBe(true)
+
+    await act(async () => {
+      await result.current.handleFiles([debitCreditFile('savings.csv', ['03/01/2024,ZQXV KIOSK,4.00,', '03/02/2024,ZQXV KIOSK,5.00,'])])
+    })
+    expect(result.current.files).toHaveLength(2)
+    const ids = result.current.files.flatMap((f) => [f.id, ...f.transactions.map((t) => t.id)])
+    expect(new Set(ids).size).toBe(ids.length)
+  })
+})
+
+describe('useCategorization — a saved visit, forgotten or categorized again', () => {
+  it("doesn't add files still being read when everything is cleared", async () => {
+    const { result } = renderHook(() => useCategorization(''))
+    let reading: Promise<void> = Promise.resolve()
+    act(() => {
+      reading = result.current.handleFiles([debitCreditFile('savings.csv', ['03/01/2024,ZQXV KIOSK,4.00,'])])
+    })
+    act(() => result.current.handleClearAll())
+    await act(() => reading)
+    expect(result.current.files).toEqual([])
+    expect(result.current.appState).toBe('idle')
+  })
+
+  it("gives a row Claude leaves out the dictionary's answer on a page opened on a saved visit", async () => {
+    // A fresh page: the shipped dictionary isn't loaded until something asks for it
+    vi.resetModules()
+    vi.doMock('../lib/categorize', () => ({
+      // Claude's reply leaves the row out: categorize answers it with the placeholder
+      categorizeTransactions: vi.fn(async (transactions: { id: string }[]) =>
+        transactions.map((tx) => ({ id: tx.id, category: 'Other', subcategory: '' })),
+      ),
+    }))
+    try {
+      const { useCategorization: fresh } = await import('./useCategorization')
+      const { classifyByMerchant } = await import('../lib/merchantLookup')
+      // Known to the dictionary only, not the merchant table
+      expect(classifyByMerchant('RESY', 'debit')).toBeNull()
+      const row: Transaction = {
+        id: 'tx-1', date: new Date(2024, 0, 5), description: 'RESY', amount: 60, type: 'debit',
+        category: 'Dining', subcategory: 'Restaurant', sourceFile: 'card.csv',
+      }
+      const saved: SavedVisit = {
+        files: [{ id: 'file-1', name: 'card.csv', rawHeaders: [], transactions: [row] }],
+        categorizationMode: 'simple', lastCategorizedMode: 'simple', names: {}, taxResults: null, taxOverrides: {},
+      }
+      const { result } = renderHook(() => fresh('sk-ant-test-key', true, saved))
+      act(() => result.current.setCategorizationMode('detailed'))
+      await act(async () => {
+        await result.current.handleCategorize()
+      })
+      expect(result.current.allTransactions.map(({ category, subcategory }) => ({ category, subcategory }))).toEqual([
+        { category: 'Dining', subcategory: 'Restaurant' },
+      ])
     } finally {
       vi.doUnmock('../lib/categorize')
     }

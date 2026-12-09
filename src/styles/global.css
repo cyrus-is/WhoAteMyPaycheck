@@ -153,7 +153,8 @@ body {
   margin-left: 8px;
 }
 
-.raw-table-card__count--warn {
+.raw-table-card__count--warn,
+.file-summary__warn {
   color: #f6ad55;
 }
 
@@ -488,11 +489,29 @@ body {
   color: #a0aec0;
   display: flex;
   gap: 8px;
+  flex-wrap: wrap;
   align-items: center;
 }
 
 .file-summary__sep {
   color: #4a5568;
+}
+
+/* Forget this visit: a link-like button, in the summary's own color */
+.file-summary__forget {
+  background: none;
+  border: none;
+  padding: 0;
+  color: inherit;
+  font: inherit;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+  opacity: 0.8;
+}
+
+.file-summary__forget:hover {
+  opacity: 1;
 }
 
 /* Categorize button */

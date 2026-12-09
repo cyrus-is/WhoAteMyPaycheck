@@ -21,6 +21,11 @@ import { useCategorization } from './hooks/useCategorization'
 import { useTaxLens } from './hooks/useTaxLens'
 import { useBudget } from './hooks/useBudget'
 import { usePeople } from './hooks/usePeople'
+import { useSaveVisit } from './hooks/useSaveVisit'
+import { SavedVisitNote } from './components/SavedVisitNote'
+import type { SavedVisit, VisitOnLoad } from './lib/savedVisit'
+import { clearCache } from './lib/categorizationCache'
+import { clearTaxCache } from './lib/lenses/taxCache'
 import { PeoplePanel } from './components/PeoplePanel'
 import type { Transaction } from './lib/types'
 import { HowItWorksModal } from './components/HowItWorksModal'
@@ -34,7 +39,14 @@ import { ErrorBoundary } from './components/ErrorBoundary'
 import { EXPENSE_CATEGORIES } from './lib/types'
 import { displayCategory, isUnclassifiedDefault } from './lib/classification'
 
-export function App() {
+interface AppProps {
+  /** The visit kept from last time (main.tsx loads it). Without one, nothing is kept */
+  saved?: VisitOnLoad
+}
+
+const NOTHING_KEPT: VisitOnLoad = { visit: null, canSave: false }
+
+export function App({ saved = NOTHING_KEPT }: AppProps) {
   const [apiKey, setApiKey] = useState<string>(() => getStoredApiKey())
   const [dateRange, setDateRange] = useState<DateRange>({ start: '', end: '' })
   const [mergeThreshold, setMergeThreshold] = useState(0.02)
@@ -57,9 +69,23 @@ export function App() {
   }, [])
 
   // Corrections to the sample data aren't kept: they'd apply to the user's own rows later
-  const cat = useCategorization(apiKey, !isDemoMode)
-  const tax = useTaxLens()
-  const people = usePeople(cat.allTransactions, cat.files)
+  const cat = useCategorization(apiKey, !isDemoMode, saved.visit)
+  const tax = useTaxLens(saved.visit)
+  const people = usePeople(cat.allTransactions, cat.files, saved.visit?.names)
+
+  // What's kept for the next visit: never the sample data, nor what's on the page while it loads
+  const visit = useMemo<SavedVisit | null>(
+    () => (isDemoMode || demoLoading ? null : {
+      files: cat.files,
+      categorizationMode: cat.categorizationMode,
+      lastCategorizedMode: cat.lastCategorizedMode,
+      names: people.typed,
+      taxResults: tax.taxResults,
+      taxOverrides: tax.taxOverrides,
+    }),
+    [isDemoMode, demoLoading, cat.files, cat.categorizationMode, cat.lastCategorizedMode, people.typed, tax.taxResults, tax.taxOverrides],
+  )
+  const keeping = useSaveVisit(visit, saved.canSave)
 
   // Date bounds across all transactions
   const { minDate, maxDate } = useMemo(() => {
@@ -137,9 +163,11 @@ export function App() {
   // the explicit "Dismiss" button.
   const resetDemoState = useCallback(() => {
     cat.handleClearAll()
+    // The sample rows' tax answers would stand in for the user's own, and be kept with them
+    tax.reset()
     setIsDemoMode(false)
     setDateRange({ start: '', end: '' })
-  }, [cat])
+  }, [cat, tax])
 
   // Routes real drops/browses through the same handleFiles pipeline as the demo button. If a
   // demo was active, the sample file is cleared first — otherwise it would merge unlabeled
@@ -168,6 +196,20 @@ export function App() {
     resetDemoState()
     setActiveLens('spending')
   }, [cat, resetDemoState])
+
+  // Names are dropped with the files they were given for (usePeople); corrections and the budget
+  // are kept apart from the visit, and stay. Claude's answers for this tab go too: their keys hold
+  // the rows' descriptions and amounts
+  const handleForgetVisit = useCallback(() => {
+    cat.handleCancel()
+    cat.handleClearAll()
+    tax.reset()
+    clearCache()
+    clearTaxCache()
+    setDateRange({ start: '', end: '' })
+    setActiveLens('spending')
+    keeping.forget().catch(() => cat.setError("This browser couldn't forget the saved visit. Try again, or clear this site's data."))
+  }, [cat, tax, keeping])
 
   const handleLensChange = useCallback(async (lens: LensId) => {
     setActiveLens(lens)
@@ -366,6 +408,7 @@ export function App() {
                 </span>
               </>
             )}
+            {!isDemoMode && <SavedVisitNote status={keeping.status} onForget={handleForgetVisit} />}
           </div>
         )}
 
@@ -440,7 +483,7 @@ export function App() {
           <LensSwitcher
             active={activeLens}
             onChange={handleLensChange}
-            taxReady={cat.hasCategorized && !!apiKey}
+            taxReady={cat.hasCategorized && (!!apiKey || tax.taxResults !== null)}
             taxDisabledReason={
               !apiKey
                 ? 'Add a Claude API key to unlock the Tax lens'

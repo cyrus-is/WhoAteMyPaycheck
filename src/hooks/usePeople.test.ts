@@ -158,3 +158,13 @@ describe('usePeople as exports join and leave', () => {
     expect(result.current.person).toBeNull() // not resurrected
   })
 })
+
+describe('usePeople — a saved visit', () => {
+  it("starts from the names kept, dropping those of files that aren't loaded", () => {
+    const rows = [tx('tx-1', 'card.csv', 'JANE DOE'), tx('tx-2', 'checking.csv')]
+    const saved = { 'card.csv\u0000JANE DOE': 'Jane', 'checking.csv\u0000': 'Joint ZQX', 'gone.csv\u0000': 'ZQX Former' }
+    const { result } = renderHook(() => usePeople(rows, asFiles(rows), saved))
+    expect(result.current.people).toEqual(['Jane', 'Joint ZQX'])
+    expect(result.current.typed).toEqual({ 'card.csv\u0000JANE DOE': 'Jane', 'checking.csv\u0000': 'Joint ZQX' })
+  })
+})

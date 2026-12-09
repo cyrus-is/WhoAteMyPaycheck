@@ -84,6 +84,7 @@ CSV File
   → useCategorization hook (App state: LoadedFile[])
   → categorize.ts (Claude API, lazy-loaded, cached in sessionStorage)
   → App state: categorized transactions
+  → savedVisit.ts (IndexedDB, kept for the next visit; main.tsx reads it before the first render)
   → sankey.ts (buildSankeyData) → SankeyChart.tsx (D3)
   → budget.ts (generateBudget) → BudgetPanel / BudgetTable
   → lenses/tax-us.ts (taxCategorize, cached) → TaxFlagPanel
@@ -91,11 +92,12 @@ CSV File
 
 ### State management
 
-State is lifted into `App.tsx` and four custom hooks:
+State is lifted into `App.tsx` and five custom hooks:
 - **`useCategorization`** — file loading, CSV parsing, Claude categorization, progress, corrections (kept in `localStorage` via `lib/corrections.ts`; `overrides` is derived from them)
 - **`useTaxLens`** — tax lens API calls, tax overrides, progress
 - **`useBudget`** — budget generate/import/export, comparison, localStorage persistence
 - **`usePeople`** — the names given to accounts and cards, and whose rows are shown (`lib/people.ts`); every view but the budget takes the chosen person's rows
+- **`useSaveVisit`** — keeps the visit for the next one after each change (`lib/savedVisit.ts`); the other hooks start from the visit `main.tsx` loaded
 
 What lives where:
 - Budget → `localStorage` (survives page refresh)
@@ -103,9 +105,10 @@ What lives where:
 - Tax cache → `sessionStorage` (keyed by description+amount)
 - API key → `sessionStorage` by default; `localStorage` when "Remember my key" is checked
 - Hidden categories → `localStorage`
-- Category corrections → `localStorage` (`lib/corrections.ts`): by row and by merchant, under hashed keys so no bank data is stored readable; transactions themselves are never persisted
+- Category corrections → `localStorage` (`lib/corrections.ts`): by row and by merchant, under hashed keys so no bank data is stored readable; transactions themselves are kept only with the visit (below)
 - How-it-works seen flag → `localStorage`
-- Names of accounts and cards (whose spending) → memory only, gone when the page closes
+- Names of accounts and cards (whose spending) → kept with the visit
+- The visit → IndexedDB database `whoatemypaycheck`, one record (`lib/savedVisit.ts`): the files read, with their parsed rows and classifications; the categorization modes; the names; the tax lens's answers and picks. Dates kept as calendar days. Each record names the write that made it, and a tab saves only over the write it last read or made, so it never overwrites another tab's save or brings back a forgotten visit. Never raw CSV rows, files that couldn't be read, or the sample data. **Forget this visit** clears it, and this tab's categorization and tax caches
 
 ### Lenses
 
@@ -168,7 +171,8 @@ Lenses live in `src/lib/lenses/`. Each lens remaps category strings for the Sank
 - No mocking the parser or categorization cache in unit tests — they're fast enough to run real
 
 ### Security
-- Never log or persist raw bank data (raw CSV rows, account numbers, balances)
+- Never log raw bank data. Never persist raw CSV rows
+- Parsed transactions, with the balances, account and card numbers and card member names dedupe needs, are kept only in this browser's IndexedDB on the user's device, for their next visit (`lib/savedVisit.ts`): never sent anywhere, and cleared by **Forget this visit**
 - `console.debug` calls in `categorize.ts` are DEV-only (`import.meta.env.DEV` guard)
 - Claude API key: sessionStorage by default; localStorage only via the explicit "Remember my key" opt-in (`src/lib/apiKey.ts`)
 - CSP is set in `index.html` — don't weaken it

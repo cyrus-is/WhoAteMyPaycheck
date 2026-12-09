@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { categorizeTransactions, normalizeSubcategory, SUBCATEGORY_TAXONOMY } from './categorize'
-import { clearCache, setCached } from './categorizationCache'
+import { clearCache, getCached, setCached } from './categorizationCache'
 import type { Transaction } from './types'
 
 // Mock the Anthropic SDK
@@ -214,6 +214,19 @@ describe('categorizeTransactions', () => {
     // Final progress call should reach total
     const last = progressCalls[progressCalls.length - 1]
     expect(last[0]).toBe(last[1])
+  })
+
+  it("doesn't cache a reply that lands after a cancel", async () => {
+    const controller = new AbortController()
+    const mockCreate = await getMockCreate()
+    mockCreate.mockImplementation(async () => {
+      controller.abort()
+      return mockResponse([{ id: 'tx-1', category: 'Shopping', subcategory: 'Online Retail' }])
+    })
+    const txns = [makeTx({ id: 'tx-1', description: 'ZQXV KIOSK', amount: 99 })]
+
+    await expect(categorizeTransactions(txns, 'test-key', undefined, controller.signal)).rejects.toThrow(/cancelled/)
+    expect(getCached('ZQXV KIOSK', 'debit', 'simple')).toBeNull()
   })
 
   it('aborts when signal is triggered', async () => {
