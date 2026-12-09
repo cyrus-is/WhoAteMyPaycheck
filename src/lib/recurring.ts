@@ -39,11 +39,11 @@ function daysBetween(a: Date, b: Date): number {
 }
 
 /** Amount a merchant would cost per month if its cadence were normalized to monthly */
-export function monthlyEquivalent(merchant: RecurringMerchant): number {
+export function monthlyEquivalent(merchant: RecurringMerchant, amount = merchant.averageAmount): number {
   return (
-    merchant.cadence === 'weekly'    ? merchant.averageAmount * 4.33 :
-    merchant.cadence === 'quarterly' ? merchant.averageAmount / 3    :
-    merchant.averageAmount  // monthly
+    merchant.cadence === 'weekly'    ? amount * 4.33 :
+    merchant.cadence === 'quarterly' ? amount / 3    :
+    amount  // monthly
   )
 }
 

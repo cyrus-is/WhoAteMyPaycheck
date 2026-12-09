@@ -1,6 +1,8 @@
 import type { Transaction } from './types'
 import { EXPENSE_CATEGORIES } from './types'
 import type { DateRange } from '../components/DateFilter'
+import { displayCategory } from './classification'
+import { monthKey, spendingAmount } from './spending'
 
 export interface AnomalyResult {
   category: string
@@ -11,20 +13,15 @@ export interface AnomalyResult {
   historicalAvg: number
 }
 
-/** Returns YYYY-MM string for a given Date */
-function monthKey(d: Date): string {
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`
-}
-
 /**
- * Number of calendar months (fractional) spanned by a date range.
- * Used to normalize a period total to a per-month rate.
+ * Number of calendar months (fractional) spanned by a date range, both ends included: January
+ * 1–31 is 31 days. Used to normalize a period total to a per-month rate.
  */
-function monthsInRange(start: string, end: string): number {
-  const s = new Date(start + 'T00:00:00')
-  const e = new Date(end + 'T23:59:59')
-  const days = (e.getTime() - s.getTime()) / (1000 * 60 * 60 * 24) + 1
-  return Math.max(days / 30.44, 1 / 30.44)
+export function monthsInRange(start: string, end: string): number {
+  const [sy, sm, sd] = start.split('-').map(Number)
+  const [ey, em, ed] = end.split('-').map(Number)
+  const days = (Date.UTC(ey, em - 1, ed) - Date.UTC(sy, sm - 1, sd)) / 86_400_000 + 1
+  return Math.max(days, 1) / 30.44
 }
 
 /**
@@ -32,9 +29,13 @@ function monthsInRange(start: string, end: string): number {
  * (per-month normalized) against the historical monthly average across all
  * loaded transactions.
  *
+ * Spending is counted as the Sankey counts it: categories as the user sees them (overrides first,
+ * still-unclassified rows apart), debits added and refunds taken away. A category's historical
+ * average is over every month of loaded history, so its quiet months count as zero.
+ *
  * Requirements before a category is flagged:
- * - At least MIN_HISTORY_MONTHS distinct months of historical data
- * - Change of at least THRESHOLD_PCT vs average
+ * - Spending in at least minHistoryMonths distinct months of history
+ * - Change of at least threshold vs average
  * - Expense category only (no income, transfers)
  */
 export function detectAnomalies(
@@ -47,37 +48,36 @@ export function detectAnomalies(
 ): AnomalyResult[] {
   if (!dateRange.start || !dateRange.end) return []
 
-  const resolveCategory = (tx: Transaction) => overrides[tx.id] ?? tx.category
-
   // --- Historical averages from ALL transactions ---
-  // monthlyTotals[category][YYYY-MM] = sum of expenses in that month
+  // monthlyTotals[category][YYYY-MM] = net spending in that month
   const monthlyTotals: Record<string, Record<string, number>> = {}
+  const historyMonths = new Set<string>()
 
   for (const tx of allTransactions) {
-    const cat = resolveCategory(tx)
+    historyMonths.add(monthKey(tx.date))
+    const cat = displayCategory(tx, overrides)
     if (!EXPENSE_CATEGORIES.has(cat)) continue
-    if (tx.amount <= 0) continue
+    const amount = spendingAmount(tx, cat)
     const mk = monthKey(tx.date)
     if (!monthlyTotals[cat]) monthlyTotals[cat] = {}
-    monthlyTotals[cat][mk] = (monthlyTotals[cat][mk] ?? 0) + tx.amount
+    monthlyTotals[cat][mk] = (monthlyTotals[cat][mk] ?? 0) + amount
   }
 
-  // Compute mean monthly spend per category across all months that had any data
+  // Mean monthly spend per category over every month of history, months without any counting as 0
   const historicalAvg: Record<string, number> = {}
   const historicalMonthCount: Record<string, number> = {}
   for (const [cat, byMonth] of Object.entries(monthlyTotals)) {
     const months = Object.values(byMonth)
-    historicalMonthCount[cat] = months.length
-    historicalAvg[cat] = months.reduce((a, b) => a + b, 0) / months.length
+    historicalMonthCount[cat] = months.filter((v) => v > 0).length
+    historicalAvg[cat] = months.reduce((a, b) => a + b, 0) / historyMonths.size
   }
 
   // --- Current period totals from FILTERED transactions ---
   const currentTotal: Record<string, number> = {}
   for (const tx of filteredTransactions) {
-    const cat = resolveCategory(tx)
+    const cat = displayCategory(tx, overrides)
     if (!EXPENSE_CATEGORIES.has(cat)) continue
-    if (tx.amount <= 0) continue
-    currentTotal[cat] = (currentTotal[cat] ?? 0) + tx.amount
+    currentTotal[cat] = (currentTotal[cat] ?? 0) + spendingAmount(tx, cat)
   }
 
   const months = monthsInRange(dateRange.start, dateRange.end)
@@ -90,9 +90,10 @@ export function detectAnomalies(
     const avg = historicalAvg[cat] ?? 0
     const histMonths = historicalMonthCount[cat] ?? 0
     if (histMonths < minHistoryMonths) continue
-    if (avg === 0) continue
+    if (avg <= 0) continue
 
-    const current = (currentTotal[cat] ?? 0) / months
+    // Refunds larger than the period's spending leave nothing spent, not a negative amount
+    const current = Math.max(0, currentTotal[cat] ?? 0) / months
     const ratio = (current - avg) / avg
 
     if (Math.abs(ratio) < threshold) continue
