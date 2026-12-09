@@ -17,5 +17,10 @@ describe('ApiKeyGuide', () => {
     const href = (name: string | RegExp) => screen.getAllByRole('link', { name })[0].getAttribute('href')
     expect(href('Spend limits')).toBe('https://platform.claude.com/spending/spend-limits')
     expect(href('API keys')).toBe('https://platform.claude.com/keys/api-keys')
+    // The answer on training, near the top, jumps to the section that explains it
+    expect(href("Here's how to make sure.")).toBe('#training')
+    expect(document.getElementById('training')?.querySelector('h2')?.textContent).toBe(
+      "Make sure your data isn't used for training",
+    )
   })
 })

@@ -1139,13 +1139,6 @@ a.app-header__hiw-btn {
   text-decoration: none;
 }
 
-@media (max-width: 600px) {
-  /* Under the title once the header wraps, not alone at the far left */
-  .guide-header .app-header__hiw-btn {
-    margin-left: 72px;
-  }
-}
-
 .guide {
   max-width: 46rem;
 }
@@ -1183,6 +1176,21 @@ a.app-header__hiw-btn {
 .guide__key-point {
   border-left: 3px solid currentColor;
   padding-left: 20px;
+  scroll-margin-top: 16px;
+}
+
+@media (max-width: 600px) {
+  /* Under the title once the header wraps, not alone at the far left; big enough to tap */
+  .guide-header .app-header__hiw-btn {
+    margin-left: 72px;
+    min-height: 44px;
+    display: inline-flex;
+    align-items: center;
+  }
+
+  .guide__key-point {
+    padding-left: 14px;
+  }
 }
 
 .api-key-form__guide {

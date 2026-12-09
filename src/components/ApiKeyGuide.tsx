@@ -29,6 +29,11 @@ export function ApiKeyGuide() {
             A request holds each transaction&apos;s description, its amount, and whether money came in
             or went out. Never account numbers, balances or your files.
           </p>
+          <p>
+            <strong>Anthropic doesn&apos;t train its models on what you send with an API key</strong>,
+            unless you choose to share it. <a className="hiw-link" href="#training">Here&apos;s how
+            to make sure.</a>
+          </p>
         </section>
 
         <section className="hiw-section">

@@ -4,7 +4,7 @@ const PRIVACY = 'https://privacy.claude.com/en/articles'
 export function ApiKeyPrivacy() {
   return (
     <>
-      <section className="hiw-section guide__key-point">
+      <section className="hiw-section guide__key-point" id="training">
         <h2 className="hiw-title">Make sure your data isn&apos;t used for training</h2>
         <p>
           <strong>With an API key, training is off already.</strong> Anthropic&apos;s policy for its
