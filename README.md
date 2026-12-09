@@ -35,6 +35,10 @@ Corrections are kept in this browser: the same row gets your category again when
 
 ![Transaction table with categories and subcategories](public/images/imported-transactions.png)
 
+### Whose spending
+
+With more than one account or card loaded, **Whose accounts are these?** lets you name the person each one is for, or Shared for a joint account. An export that names its card member, such as an authorized user's charges on the primary's card statement, starts with that name on each card. Once two people are named, **Whose spending** shows one person's rows in every view: the Sankey, the transaction table, insights, recurring subscriptions and the tax lens. The budget covers everyone, so it's hidden while one person is shown. Names last until you close the page.
+
 ### Budget vs actual
 
 Generate a budget from your actual spending history — the app detects fixed recurring items (rent, Netflix), variable predictable bills (utilities), and discretionary categories (dining, shopping). Compare against actuals with per-month averages and ↑↓ sentiment indicators.
@@ -67,7 +71,7 @@ The tax lens flags transactions that could fit multiple IRS categories for your 
 
 - All CSV parsing and processing runs locally in the page
 - The only outbound network call is to the Claude API for transaction categorization
-- That call sends merchant names and amounts only — **account numbers are never sent**
+- That call sends merchant names and amounts only — **account numbers and cardholder names are never sent**
 - Your Claude API key is stored only in your browser — in `sessionStorage` by default (cleared when you close the tab), or in `localStorage` if you check "Remember my key" (kept on this device until you clear it). It is never sent anywhere except Anthropic's API
 - Your category corrections are kept in this browser's `localStorage` under hashed keys, so no description, amount or date is stored readable. **Forget all** in the transaction table clears them. Your transactions themselves aren't kept: reload the CSVs on your next visit
 - No analytics, no telemetry, no server of any kind

@@ -794,6 +794,33 @@ body {
   white-space: nowrap;
 }
 
+.people-panel {
+  align-items: flex-start;
+}
+
+.people-panel__names {
+  flex: 1;
+  min-width: 240px;
+}
+
+.people-panel__names summary {
+  cursor: pointer;
+  font-size: 0.875rem;
+}
+
+.people-panel__list {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+
+.people-panel__note {
+  font-size: 0.875rem;
+  opacity: 0.75;
+}
+
 .date-filter__how-btn:hover {
   color: #90cdf4;
 }

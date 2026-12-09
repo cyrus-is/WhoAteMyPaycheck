@@ -116,6 +116,50 @@ describe('App — offline-first categorization', () => {
     expect(fetchSpy).not.toHaveBeenCalled()
   })
 
+  it("shows one person's spending once two are named, keeping the budget for everyone", async () => {
+    const { container } = render(<App />)
+    await dropFile(container, loadSampleFile('amex-gold.csv'))
+    await dropFile(container, loadSampleFile('chase-checking.csv'))
+    await waitFor(() => expect(screen.getByText('Whose accounts are these?')).toBeInTheDocument())
+    // One person named so far, the card member: nothing to choose between
+    expect(screen.queryByRole('combobox', { name: 'Whose spending' })).not.toBeInTheDocument()
+
+    const checking = screen.getByText(/^chase-checking\.csv · /).closest('label')!.querySelector('input')!
+    fireEvent.change(checking, { target: { value: 'John Doe' } })
+    fireEvent.blur(checking)
+    const whose = screen.getByRole('combobox', { name: 'Whose spending' })
+    expect(screen.getByRole('button', { name: /generate budget/i })).toBeInTheDocument()
+    const recurring = () => container.querySelector('.recurring-panel')?.textContent ?? ''
+    expect(recurring()).toMatch(/notion/i)
+    fireEvent.click(screen.getByRole('button', { name: 'Generate Budget' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'vs Actual' }))
+    const overlay = () => screen.queryByRole('checkbox', { name: 'Show budget limits on chart' })
+    expect(overlay()).toBeInTheDocument()
+
+    fireEvent.change(whose, { target: { value: 'person:John Doe' } })
+    const shown = screen.getByText(/ for John Doe$/).textContent!
+    expect(Number(shown.split(' ')[0])).toBeGreaterThan(0)
+    expect(screen.getByText(/The budget covers everyone's spending/)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /generate budget/i })).not.toBeInTheDocument()
+    expect(overlay()).not.toBeInTheDocument()
+    // The card's subscriptions are Jane's; the checking account's rent is John's
+    expect(recurring()).not.toMatch(/notion/i)
+    expect(recurring()).toMatch(/rent payment/i)
+
+    // Insights measure John's months against John's own average, not the household's
+    fireEvent.click(screen.getByRole('button', { name: 'Last 3 months' }))
+    const insights = container.querySelector('.anomaly-insights')!.textContent
+    expect(insights).toMatch(/Groceries/)
+    expect(insights).not.toMatch(/Travel/)
+    expect(screen.getByText(/ for John Doe in range$/)).toBeInTheDocument()
+
+    fireEvent.change(whose, { target: { value: 'everyone' } })
+    expect(screen.queryByText(/ for John Doe/)).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /generate budget/i })).toBeInTheDocument()
+    // The budget is as the user left it
+    expect(screen.getByRole('button', { name: 'vs Actual' }).className).toContain('budget-view-tab--active')
+  })
+
   it('keeps an All time date range following the data as a second file is added', async () => {
     const { container } = render(<App />)
     const range = () => [...container.querySelectorAll<HTMLInputElement>('input[type="date"]')].map((i) => i.value)

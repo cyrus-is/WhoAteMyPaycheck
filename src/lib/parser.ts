@@ -28,6 +28,8 @@ export interface ColumnMapping {
   descriptionFallbacks?: string[]
   /** A brokerage export's quantity column: a row with a quantity is a trade */
   quantity?: string
+  /** A column saying whose card each row is on (HOLDER_NAME, else HOLDER_CARD) */
+  holder?: string
 }
 
 /**
@@ -92,6 +94,24 @@ const IDENTITY_PATTERNS = [
   /^confirmation\s*(no\.?|number|#)?$/i, /^check\s*(no\.?|number|#)$/i,
   /^card\s*(no\.?|number|member)$/i, /^account\s*(#|no\.?|number)?$/i, /^purchased\s*by$/i,
 ]
+
+/** A column naming whose card a row is on: an authorized user's charges on the primary's statement */
+const HOLDER_NAME = /^(card\s*member|(card\s*)?member\s*name|card\s*holder(\s*name)?|name\s*on\s*card|purchased\s*by)$/i
+/** A column with the card a row is on: one card per cardholder on a shared account */
+const HOLDER_CARD = /^card\s*(no\.?|number|#|ending|last\s*(4|four))?$/i
+/** The holder columns in the order taken: a name, then a card's number, then a bare Card column, which
+ *  may hold only the card's type */
+const HOLDER_COLUMNS = [HOLDER_NAME, /^card\s*(no\.?|number|#|ending|last\s*(4|four))$/i, /^card$/i]
+
+/** Whose card a row is on, as shown: a name in capitals, or the card's last four digits; '' for none */
+function holderLabel(col: string, raw: string): string {
+  const value = raw.trim().replace(/\s+/g, ' ')
+  if (!HOLDER_CARD.test(col.trim())) return value.toUpperCase()
+  // The last run of four or more digits: "VISA 1234 EXP 08/27" is card 1234, and "1234.00" too. A
+  // card column with no card number in it (a card type such as Visa) says nothing about whose
+  const run = (value.match(/\d{4,}/g) ?? []).pop()
+  return run ? `Card ending ${run.slice(-4)}` : ''
+}
 
 function matchesAny(col: string, patterns: RegExp[]): boolean {
   return patterns.some((p) => p.test(col))
@@ -325,6 +345,10 @@ export function detectFormat(
   mapping.dateOrder = detectDateOrder(live.map((r) => r[dateCol] ?? '').filter(Boolean))
   const quantity = unmapped.find((h) => QUANTITY_HEADER.test(h.trim()))
   if (quantity) mapping.quantity = quantity
+  const holder = HOLDER_COLUMNS.map((p) => unmapped.find((h) => p.test(h.trim()))).find((h) => h !== undefined)
+  if (holder) mapping.holder = holder
+  // The holder column orders dedupe's pairing (lib/dedupe.ts) without being an identity column: a
+  // card that reads differently in another download mustn't stop two exports joining
   const identity = unmapped.filter((h) => h !== status && matchesAny(h.trim(), IDENTITY_PATTERNS))
   if (identity.length > 0) mapping.identity = identity
 
@@ -552,6 +576,7 @@ export function parseTransactions(
     const identity = (mapping.identity ?? []).map((col) => identityValue(col, row[col] ?? '', dateOrder))
     const balance = balanceAt >= 0 && /^-?\d+$/.test(identity[balanceAt]) ? Number(identity[balanceAt]) : undefined
     const quantity = mapping.quantity ? parseAmountCell(row[mapping.quantity] ?? '')?.value : undefined
+    const holder = mapping.holder ? holderLabel(mapping.holder, row[mapping.holder] ?? '') : ''
 
     transactions.push({
       id: `tx-${++txCounter}`,
@@ -566,6 +591,7 @@ export function parseTransactions(
       ...(identity.some(Boolean) ? { identity } : {}),
       ...(balance !== undefined ? { balanceCents: balance } : {}),
       ...(quantity ? { trade: true as const } : {}),
+      ...(holder ? { holder } : {}),
     })
   }
 

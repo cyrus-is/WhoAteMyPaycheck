@@ -90,10 +90,11 @@ CSV File
 
 ### State management
 
-State is lifted into `App.tsx` and three custom hooks:
+State is lifted into `App.tsx` and four custom hooks:
 - **`useCategorization`** — file loading, CSV parsing, Claude categorization, progress, corrections (kept in `localStorage` via `lib/corrections.ts`; `overrides` is derived from them)
 - **`useTaxLens`** — tax lens API calls, tax overrides, progress
 - **`useBudget`** — budget generate/import/export, comparison, localStorage persistence
+- **`usePeople`** — the names given to accounts and cards, and whose rows are shown (`lib/people.ts`); every view but the budget takes the chosen person's rows
 
 What lives where:
 - Budget → `localStorage` (survives page refresh)
@@ -103,6 +104,7 @@ What lives where:
 - Hidden categories → `localStorage`
 - Category corrections → `localStorage` (`lib/corrections.ts`): by row and by merchant, under hashed keys so no bank data is stored readable; transactions themselves are never persisted
 - How-it-works seen flag → `localStorage`
+- Names of accounts and cards (whose spending) → memory only, gone when the page closes
 
 ### Lenses
 

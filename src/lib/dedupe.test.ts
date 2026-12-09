@@ -201,3 +201,28 @@ describe('uniqueName', () => {
     expect(uniqueName('export', new Set(['export']))).toBe('export (2)')
   })
 })
+
+describe('findDuplicates — two cardholders on one account', () => {
+  const CITI = ['Date', 'Description', 'Debit', 'Credit', 'Member Name']
+  const loaded = (id: string, name: string, rows: string[][]): LoadedFile => {
+    const records = rows.map((r) => Object.fromEntries(CITI.map((h, i) => [h, r[i] ?? ''])))
+    return { id, name, rawHeaders: CITI, transactions: parseTransactions(name, records, detectFormat(CITI, records)).transactions }
+  }
+  const shared = [['01/10/2024', 'FUEL STOP', '20.00', '', 'JANE DOE'], ['01/12/2024', 'BOOK NOOK', '12.00', '', 'JANE DOE'], ['01/20/2024', 'CAFE LUNA', '5.00', '', 'JOHN DOE']]
+
+  it("pairs each cardholder's row with their own identical row", () => {
+    const a = loaded('a', 'citi-jan.csv', shared)
+    const b = loaded('b', 'citi-jan-feb.csv', [...shared.slice(0, 2), ['01/20/2024', 'CAFE LUNA', '5.00', '', 'JANE DOE'], ['01/20/2024', 'CAFE LUNA', '5.00', '', 'JOHN DOE']])
+    const { duplicates } = findDuplicates([a, b])
+    const kept = [...a.transactions, ...b.transactions].filter((tx) => !duplicates.has(tx.id) && tx.description === 'CAFE LUNA')
+    expect(kept.map((tx) => tx.holder).sort()).toEqual(['JANE DOE', 'JOHN DOE'])
+  })
+
+  it('still joins exports whose cards read differently, as blank while pending', () => {
+    const a = loaded('a', 'citi-1.csv', shared.map((r) => [...r.slice(0, 4), '']))
+    const b = loaded('b', 'citi-2.csv', [...shared, ['01/25/2024', 'DELI', '9.00', '', 'JANE DOE']])
+    const { accountOf, duplicates } = findDuplicates([a, b])
+    expect(accountOf.get('b')).toBe('citi-1.csv')
+    expect(duplicates.size).toBe(3)
+  })
+})
