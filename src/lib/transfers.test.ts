@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { detectTransfers } from './transfers'
+import { detectTransfers, isPeerReturned } from './transfers'
 import type { Transaction } from './types'
 
 function makeTx(overrides: Partial<Transaction>): Transaction {
@@ -1112,6 +1112,16 @@ describe('detectTransfers — peer payments', () => {
     it.each(['CANCEL', 'RVSL', 'ADJUSTMENT', 'STOP PAYMENT', 'UNCLAIMED'])('nets a payment with its reversal worded %j', (word) => {
       const d = 'Zelle payment to JANE DOE JPM99B1C2D3E4'
       expect(detectTransfers([row('o', 'debit', 1, d), row('r', 'credit', 5, `${d} ${word}`)])).toEqual(new Set(['o', 'r']))
+    })
+    it.each(['REFUND VENMO PAYMENT 1023456789 WEB ID: 3264681992', 'VENMO REFUNDED CASHOUT', 'VENMO STOP PAYMENT DES:PAYMENT ID:1023456789 CO ID:3264681992 WEB', 'VENMO DES:STOP PAYMENT ID:1023456789 CO ID:3264681992 WEB', 'CASH APP* STOP PAYMENT CASH OUT'])(
+      'reads %j, which names nobody, as a return',
+      (description) => {
+        expect(isPeerReturned(description)).toBe(true)
+      },
+    )
+    it('still reads REFUND from someone as them paying the user back', () => {
+      expect(isPeerReturned('ZELLE REFUND FROM JOHN DOE', 'credit')).toBe(false)
+      expect(isPeerReturned('ZELLE FROM JOHN DOE REFUND', 'credit')).toBe(false)
     })
     it('reads a cancelled nameless cash-out sent back', () => {
       expect(detectTransfers([makeTx({ id: 'x', type: 'debit', amount: 5, description: 'CANCEL CASH APP*CASH OUT' })]).has('x')).toBe(true)

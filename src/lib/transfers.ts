@@ -458,8 +458,8 @@ const isReference = (token: string, previous: string | undefined): boolean =>
  * JANE DOE concert cancelled"), and where the side agrees a bare RETURN counts too ("ZELLE PAYMENT
  * TO JANE DOE RETURN", a credit). Not elsewhere after a name, where it is a memo
  * ("ZELLE TO JANE DOE RETURN TRIP", "CASH APP*JANE DOE RETURN TRIP"), nor in a quote ("VENMO TO
- * JANE \"concert cancelled\""), nor elsewhere after FOR; not "REFUND" ("ZELLE REFUND FROM JOHN DOE" and "ZELLE FROM JOHN DOE
- * REFUND" are both someone paying the user back). Not a fee for a return ("ZELLE RETURNED
+ * JANE \"concert cancelled\""), nor elsewhere after FOR; not "REFUND" on a line that names someone ("ZELLE REFUND FROM JOHN DOE"
+ * and "ZELLE FROM JOHN DOE REFUND" are both someone paying the user back). Not a fee for a return ("ZELLE RETURNED
  * PAYMENT FEE"), which is spending; a fee in the memo doesn't count. Code, not a regex: a pattern
  * for "the last word, a reference aside" backtracked exponentially on a long run of references.
  */
@@ -477,6 +477,9 @@ export function isPeerReturned(description: string, type?: 'debit' | 'credit'): 
   let nameless: boolean | undefined
   const namesNobody = (): boolean => (nameless ??= !namesSomeone(counterparty(text)))
   const shortForm = (words: string): boolean => FAILED_ABBREVIATION.test(words) && namesNobody()
+  // REFUND is someone paying the user back only when the line names them; on one that names
+  // nobody, the payment came back ("REFUND VENMO PAYMENT 1023456789 WEB", "CASH APP*REFUNDED").
+  if (/\brefund(?:ed)?\b/i.test(text) && namesNobody()) return true
   if (app) {
     const before = text.slice(0, app.index)
     const head = before.split(/\b(?:to|from|via)\b/i)[0]
@@ -489,10 +492,14 @@ export function isPeerReturned(description: string, type?: 'debit' | 'credit'): 
     if (RETURN_WORD.test(head)) return true
     if (/^\s*(?:to|from)\b/i.test(rest.slice(payee.index)) && (FAILED_WORD.test(head) || FAILED_ABBREVIATION.test(head))) return true
   } else {
+    // The words up to the payee, read together for a phrase ("VENMO DES:STOP PAYMENT ...").
+    const lead: string[] = []
     for (const word of rest.split(/[^a-z]+/i).filter(Boolean)) {
       if (!NOT_A_NAME.has(word.toUpperCase())) break
-      if (RETURN_WORD.test(word) || FAILED_WORD.test(word) || shortForm(word)) return true
+      lead.push(word)
     }
+    const leading = lead.join(' ')
+    if (RETURN_WORD.test(leading) || FAILED_WORD.test(leading) || shortForm(leading)) return true
   }
   // At the end: a payee's side that contradicts the row's direction rules a return word out (a
   // credit FROM someone, a debit TO someone). Otherwise only a bank's word, since a memo can end in
