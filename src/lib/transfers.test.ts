@@ -1113,8 +1113,11 @@ describe('detectTransfers — peer payments', () => {
       const d = 'Zelle payment to JANE DOE JPM99B1C2D3E4'
       expect(detectTransfers([row('o', 'debit', 1, d), row('r', 'credit', 5, `${d} ${word}`)])).toEqual(new Set(['o', 'r']))
     })
+    it('reads a cancelled nameless cash-out sent back', () => {
+      expect(detectTransfers([makeTx({ id: 'x', type: 'debit', amount: 5, description: 'CANCEL CASH APP*CASH OUT' })]).has('x')).toBe(true)
+    })
     it('reads a failed nameless payment, and a punctuated RETURN', () => {
-      for (const d of ['VENMO DES:PAYMENT ID:1023456789 INDN:ALEX DOE CO ID:3264681992 WEB RETURNED ITEM', 'VENMO PAYMENT 1023456789 WEB ID: 3264681992 RETURN OF FUNDS', 'VENMO CASHOUT STOP PAYMENT', 'FAILED VENMO CASHOUT', 'VENMO CASHOUT RVSL', 'VENMO DES:PAYMENT ID:1023456789 INDN:ALEX DOE CO ID:3264681992 WEB - RETURN', 'VENMO DES:PAYMENT ID:1023456789 INDN:ALEX DOE CO ID:3264681992 WEB (RETURN)']) {
+      for (const d of ['RVSL OF VENMO PAYMENT 1023456789 WEB ID: 3264681992', 'VENMO REV DES:PAYMENT ID:1023456789 INDN:ALEX DOE CO ID:3264681992 WEB', 'VENMO DES:PAYMENT ID:1023456789 INDN:ALEX DOE CO ID:3264681992 WEB RETURNED ITEM', 'VENMO PAYMENT 1023456789 WEB ID: 3264681992 RETURN OF FUNDS', 'VENMO CASHOUT STOP PAYMENT', 'FAILED VENMO CASHOUT', 'VENMO CASHOUT RVSL', 'VENMO DES:PAYMENT ID:1023456789 INDN:ALEX DOE CO ID:3264681992 WEB - RETURN', 'VENMO DES:PAYMENT ID:1023456789 INDN:ALEX DOE CO ID:3264681992 WEB (RETURN)']) {
         expect(detectTransfers([makeTx({ id: 'x', type: 'credit', amount: 5, description: d })]).has('x'), d).toBe(false)
       }
     })

@@ -471,8 +471,17 @@ export function isPeerReturned(description: string, type?: 'debit' | 'credit'): 
   // ("SP *ZELLE RETURNED TO JANE DOE"). A "*" or ";" right after the name only separates it
   // ("CASH APP*RETURN JANE DOE").
   const app = P2P_WORD.exec(text)
-  // Not a failure word in a payee written before the app ("Online Transfer from ADJ PLUMBING via Zelle").
-  if (app && (RETURN_WORD.test(text.slice(0, app.index)) || FAILED_WORD.test(text.slice(0, app.index).split(/\b(?:to|from|via)\b/i)[0]))) return true
+  // Not a failure word in a payee written before the app ("Online Transfer from ADJ PLUMBING via
+  // Zelle"). A short form ("RVSL", "ADJ") also starts names, so it counts only on a line that names
+  // nobody ("RVSL OF VENMO PAYMENT ...", "CANCEL CASH APP*CASH OUT").
+  let nameless: boolean | undefined
+  const namesNobody = (): boolean => (nameless ??= !namesSomeone(counterparty(text)))
+  const shortForm = (words: string): boolean => FAILED_ABBREVIATION.test(words) && namesNobody()
+  if (app) {
+    const before = text.slice(0, app.index)
+    const head = before.split(/\b(?:to|from|via)\b/i)[0]
+    if (RETURN_WORD.test(before) || FAILED_WORD.test(head) || shortForm(head)) return true
+  }
   const rest = text.slice(app ? app.index + app[0].length : 0).replace(/^\s*[*;]/, '')
   const payee = /\b(?:to|from)\b|[*;]/i.exec(rest)
   if (payee) {
@@ -482,7 +491,7 @@ export function isPeerReturned(description: string, type?: 'debit' | 'credit'): 
   } else {
     for (const word of rest.split(/[^a-z]+/i).filter(Boolean)) {
       if (!NOT_A_NAME.has(word.toUpperCase())) break
-      if (RETURN_WORD.test(word) || FAILED_WORD.test(word)) return true
+      if (RETURN_WORD.test(word) || FAILED_WORD.test(word) || shortForm(word)) return true
     }
   }
   // At the end: a payee's side that contradicts the row's direction rules a return word out (a
