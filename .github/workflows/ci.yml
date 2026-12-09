@@ -25,6 +25,9 @@ jobs:
       - run: npm run lint
       - run: npm test -- --run
       - run: npm run build
+        env:
+          # The address the link previews name: CI's builds deploy to staging (vite.config.ts)
+          SITE_URL: https://staging.whoatemypaycheck.com
       - run: npm run check:bundle-size
 
       - if: github.event_name == 'push' && github.ref == 'refs/heads/main'
