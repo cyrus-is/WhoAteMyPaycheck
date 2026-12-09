@@ -4,6 +4,8 @@ import { RawTable } from './components/RawTable'
 import { ApiKeyEntry } from './components/ApiKeyEntry'
 import { SankeyChart } from './components/SankeyChart'
 import { TransactionTable } from './components/TransactionTable'
+import { TransactionFilters } from './components/TransactionFilters'
+import { useTableFilters } from './hooks/useTableFilters'
 import { DateFilter } from './components/DateFilter'
 import type { DateRange } from './components/DateFilter'
 import { LensSwitcher } from './components/LensSwitcher'
@@ -17,6 +19,7 @@ import { exportTaxCSV } from './lib/lenses/export'
 import { getStoredApiKey } from './lib/apiKey'
 import { fetchDemoFile } from './lib/demoData'
 import { buildSankeyData } from './lib/sankey'
+import type { FlowSelection } from './lib/sankey'
 import { useCategorization } from './hooks/useCategorization'
 import { useTaxLens } from './hooks/useTaxLens'
 import { useBudget } from './hooks/useBudget'
@@ -115,6 +118,20 @@ export function App({ saved = NOTHING_KEPT }: AppProps) {
   // The chosen person's rows in the date range, or everyone's. The budget is the household's: it's
   // hidden while one person's rows are shown
   const filteredTransactions = useMemo(() => inRange(people.shown, dateRange), [people.shown, dateRange])
+
+  // The table's own filters, and a chart flow clicked to list its rows
+  const tableFilters = useTableFilters(
+    filteredTransactions,
+    cat.overrides,
+    JSON.stringify([dateRange.start, dateRange.end, people.person, activeLens]),
+  )
+  const tableRef = useRef<HTMLDivElement>(null)
+  const pickFlow = tableFilters.pick
+  const handleSelectFlow = useCallback((flow: FlowSelection) => {
+    pickFlow(flow)
+    const still = window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches ?? false
+    tableRef.current?.scrollIntoView?.({ behavior: still ? 'auto' : 'smooth', block: 'start' })
+  }, [pickFlow])
 
   // Categories present in the current filtered view (for the visibility toggle) — uses the
   // same displayCategory relabel as the Sankey and TransactionTable so "Uncategorized" spend
@@ -567,6 +584,7 @@ export function App({ saved = NOTHING_KEPT }: AppProps) {
                 data={sankeyData}
                 mergeThreshold={mergeThreshold}
                 onMergeThresholdChange={setMergeThreshold}
+                onSelect={handleSelectFlow}
                 width={cat.categorizationMode === 'detailed' && activeLens === 'spending' ? 1200 : undefined}
                 height={cat.categorizationMode === 'detailed' && activeLens === 'spending' ? 560 : undefined}
                 budgetOverlay={people.person === null ? budget.budgetOverlayMap : undefined}
@@ -626,7 +644,21 @@ export function App({ saved = NOTHING_KEPT }: AppProps) {
 
         {cat.allTransactions.length > 0 ? (
           <TransactionTable
-            transactions={filteredTransactions}
+            ref={tableRef}
+            transactions={tableFilters.shown}
+            total={filteredTransactions.length}
+            filters={
+              <TransactionFilters
+                search={tableFilters.search}
+                onSearch={tableFilters.setSearch}
+                category={tableFilters.category}
+                categories={tableFilters.categories}
+                onCategory={tableFilters.setCategory}
+                flow={tableFilters.flow}
+                onClearFlow={tableFilters.clearFlow}
+                onClear={tableFilters.clear}
+              />
+            }
             overrides={cat.overrides}
             correctionInfo={cat.correctionInfo}
             correctionCount={cat.correctionCount}

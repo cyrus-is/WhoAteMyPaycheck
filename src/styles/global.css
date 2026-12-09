@@ -610,6 +610,33 @@ body {
   font-size: 0.8rem;
 }
 
+.tx-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px 16px;
+  padding: 12px 16px;
+}
+
+.tx-filters__search {
+  min-width: 16rem;
+  cursor: text;
+}
+
+.tx-filters__clear {
+  margin-bottom: 4px;
+}
+
+.tx-filters__empty {
+  margin: 0;
+  padding: 16px;
+}
+
+.sankey-hint {
+  margin: 8px 0 0;
+  text-align: center;
+}
+
 .tx-table-scroll {
   overflow-x: auto;
   max-height: 500px;

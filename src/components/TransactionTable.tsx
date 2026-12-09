@@ -1,9 +1,16 @@
+import type { ReactNode, Ref } from 'react'
 import type { Transaction } from '../lib/types'
 import type { CorrectionInfo } from '../lib/corrections'
 import { CategoryCell } from './CategoryCell'
 
 interface TransactionTableProps {
+  ref?: Ref<HTMLDivElement>
+  /** The rows to list: those the filters leave */
   transactions: Transaction[]
+  /** How many rows there are before the filters */
+  total: number
+  /** Controls that narrow the rows, shown above them */
+  filters?: ReactNode
   overrides: Record<string, string>
   correctionInfo: Record<string, CorrectionInfo>
   /** How many corrections there are */
@@ -18,21 +25,23 @@ interface TransactionTableProps {
 }
 
 export function TransactionTable({
-  transactions, overrides, correctionInfo, correctionCount, correctionsKept, onOverride, onRemember, onUndo, onForget, onForgetAll,
+  ref, transactions, total, filters, overrides, correctionInfo, correctionCount, correctionsKept, onOverride, onRemember, onUndo, onForget, onForgetAll,
 }: TransactionTableProps) {
   const corrections = `${correctionCount} ${correctionCount === 1 ? 'correction' : 'corrections'}`
   const forgetAll = () => {
     if (window.confirm(`Forget all ${corrections}? Every corrected transaction goes back to the app's category.`)) onForgetAll()
   }
-  if (transactions.length === 0) return null
+  if (total === 0) return null
 
   const sorted = [...transactions].sort((a, b) => b.date.getTime() - a.date.getTime())
 
   return (
-    <div className="tx-table-wrap">
+    <div className="tx-table-wrap" ref={ref}>
       <div className="tx-table-header">
         <h2>Transactions</h2>
-        <span className="tx-table-count">{transactions.length} transactions</span>
+        <span className="tx-table-count" aria-live="polite">
+          {transactions.length === total ? total : `${transactions.length} of ${total}`} transactions
+        </span>
         {correctionCount > 0 && (
           <span className="tx-table-count">
             {corrections} {correctionsKept ? 'kept in this browser' : 'for this visit only'}
@@ -40,6 +49,10 @@ export function TransactionTable({
           </span>
         )}
       </div>
+      {filters}
+      {transactions.length === 0 ? (
+        <p className="tx-table-count tx-filters__empty">No transactions match.</p>
+      ) : (
       <div className="tx-table-scroll">
         <table className="tx-table">
           <thead>
@@ -76,6 +89,7 @@ export function TransactionTable({
           </tbody>
         </table>
       </div>
+      )}
     </div>
   )
 }

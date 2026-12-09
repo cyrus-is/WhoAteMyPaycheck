@@ -16,7 +16,7 @@ describe('TransactionTable corrections', () => {
 
   function renderTable(overrides: Record<string, string>, info: Parameters<typeof TransactionTable>[0]['correctionInfo'], count: number, kept = true) {
     const handlers = { onOverride: vi.fn(), onRemember: vi.fn(), onUndo: vi.fn(), onForget: vi.fn(), onForgetAll: vi.fn() }
-    render(<TransactionTable transactions={rows} overrides={overrides} correctionInfo={info} correctionCount={count} correctionsKept={kept} {...handlers} />)
+    render(<TransactionTable transactions={rows} total={rows.length} overrides={overrides} correctionInfo={info} correctionCount={count} correctionsKept={kept} {...handlers} />)
     return handlers
   }
 
@@ -62,5 +62,23 @@ describe('TransactionTable corrections', () => {
     cleanup()
     renderTable({ 'tx-1': 'Dining' }, { 'tx-1': { merchant: 'CORNER GROCER', others: 0, source: 'row' } }, 1, false)
     expect(screen.getByText(/1 correction for this visit only/)).toBeTruthy()
+  })
+})
+
+describe('TransactionTable filters', () => {
+  afterEach(cleanup)
+
+  it('says how many rows the filters leave, and keeps the filters in view when none match', () => {
+    const noop = () => {}
+    render(
+      <TransactionTable
+        transactions={[]} total={3} filters={<input aria-label="Search" />}
+        overrides={{}} correctionInfo={{}} correctionCount={0} correctionsKept
+        onOverride={noop} onRemember={noop} onUndo={noop} onForget={noop} onForgetAll={noop}
+      />,
+    )
+    expect(screen.getByText('0 of 3 transactions')).toBeTruthy()
+    expect(screen.getByText('No transactions match.')).toBeTruthy()
+    expect(screen.getByLabelText('Search')).toBeTruthy()
   })
 })

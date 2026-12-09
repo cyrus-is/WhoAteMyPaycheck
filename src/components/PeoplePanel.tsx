@@ -43,8 +43,9 @@ export function PeoplePanel({ holders, names, people, unnamed, person, onChoose,
         <summary>Whose accounts are these?</summary>
         <p className="date-filter__label">
           Name the person each account or card is for, or Shared for a joint account. A card
-          member the export names counts as its person until you change it. Names last until you
-          close the page, and aren't sent anywhere.
+          member the export names counts as its person until you change it. Once two people have
+          names, choose whose spending to show. Names are kept in this browser with your visit, and
+          aren't sent anywhere.
         </p>
         <ul className="people-panel__list">
           {holders.map((holder) => (

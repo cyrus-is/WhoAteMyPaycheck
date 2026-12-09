@@ -1,0 +1,56 @@
+import { describe, it, expect } from 'vitest'
+import { categoriesIn, filterTransactions } from './transactionFilter'
+import type { TransactionQuery } from './transactionFilter'
+import type { Transaction } from './types'
+
+function tx(id: string, fields: Partial<Transaction>): Transaction {
+  return {
+    id, date: new Date(2024, 0, 1), description: 'MERCHANT', amount: 10, type: 'debit',
+    category: 'Dining', subcategory: 'Restaurant', sourceFile: 'card.csv', ...fields,
+  }
+}
+
+const rows = [
+  tx('a', { description: 'CORNER BAKERY', amount: 35.59, subcategory: 'Coffee Shop' }),
+  tx('b', { description: 'FUEL STOP 12', category: 'Transport', subcategory: 'Gas', amount: 41.2, sourceFile: 'checking.csv' }),
+  tx('c', { description: 'MYSTERY CHARGE', category: 'Other', subcategory: '', amount: 321.68 }),
+]
+const none: TransactionQuery = { search: '', category: '', ids: null }
+const ids = (found: Transaction[]) => found.map((t) => t.id)
+
+describe('filterTransactions', () => {
+  it('returns the rows as they are when nothing is set', () => {
+    expect(filterTransactions(rows, none, {})).toBe(rows)
+    expect(filterTransactions(rows, { ...none, search: '   ' }, {})).toBe(rows)
+  })
+
+  it('finds every word, in any case or order, in the description, category, subcategory, file or amount', () => {
+    expect(ids(filterTransactions(rows, { ...none, search: 'coffee bakery' }, {}))).toEqual(['a'])
+    expect(ids(filterTransactions(rows, { ...none, search: 'checking TRANSPORT' }, {}))).toEqual(['b'])
+    expect(ids(filterTransactions(rows, { ...none, search: '$321.68' }, {}))).toEqual(['c'])
+    expect(ids(filterTransactions(rows, { ...none, search: 'corner fuel' }, {}))).toEqual([])
+  })
+
+  it('matches the category the table shows: a correction, or Uncategorized for a row no one classified', () => {
+    expect(ids(filterTransactions(rows, { ...none, category: 'Uncategorized' }, {}))).toEqual(['c'])
+    expect(ids(filterTransactions(rows, { ...none, category: 'Other' }, {}))).toEqual([])
+    const corrected = { a: 'Shopping' }
+    expect(ids(filterTransactions(rows, { ...none, category: 'Shopping' }, corrected))).toEqual(['a'])
+    expect(ids(filterTransactions(rows, { ...none, category: 'Dining' }, corrected))).toEqual([])
+    // The app's subcategory went with the app's category
+    expect(ids(filterTransactions(rows, { ...none, search: 'coffee' }, corrected))).toEqual([])
+  })
+
+  it("keeps a clicked flow's rows, and the other filters still apply", () => {
+    const flow = new Set(['a', 'b'])
+    expect(ids(filterTransactions(rows, { ...none, ids: flow }, {}))).toEqual(['a', 'b'])
+    expect(ids(filterTransactions(rows, { ...none, ids: flow, category: 'Transport' }, {}))).toEqual(['b'])
+    expect(ids(filterTransactions(rows, { ...none, ids: flow, search: 'mystery' }, {}))).toEqual([])
+  })
+})
+
+describe('categoriesIn', () => {
+  it('lists the categories the rows show under, once each, in order', () => {
+    expect(categoriesIn([...rows, rows[0]], { b: 'Travel' })).toEqual(['Dining', 'Travel', 'Uncategorized'])
+  })
+})

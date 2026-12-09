@@ -97,11 +97,12 @@ CSV File
 
 ### State management
 
-State is lifted into `App.tsx` and five custom hooks:
+State is lifted into `App.tsx` and six custom hooks:
 - **`useCategorization`** — file loading, CSV parsing, Claude categorization, progress, corrections (kept in `localStorage` via `lib/corrections.ts`; `overrides` is derived from them)
 - **`useTaxLens`** — tax lens API calls, tax overrides, progress
 - **`useBudget`** — budget generate/import/export, comparison, localStorage persistence
 - **`usePeople`** — the names given to accounts and cards, and whose rows are shown (`lib/people.ts`); every view but the budget takes the chosen person's rows
+- **`useTableFilters`** — what narrows the transaction table: a search, a category, and the chart flow or node last clicked (`lib/transactionFilter.ts`; `buildSankeyData` gives each node and flow its transaction ids). A clicked flow is dropped when the dates, person or lens change
 - **`useSaveVisit`** — keeps the visit for the next one after each change (`lib/savedVisit.ts`); the other hooks start from the visit `main.tsx` loaded
 
 What lives where:
