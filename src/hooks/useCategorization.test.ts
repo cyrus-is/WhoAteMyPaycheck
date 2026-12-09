@@ -524,6 +524,43 @@ describe('useCategorization — offline-first classification', () => {
       vi.doUnmock('../lib/categorize')
     }
   })
+
+  it("says how many rows Claude didn't categorize, and sends them again on the next run", async () => {
+    // First run: Claude leaves the first row unanswered (a declined batch comes back the same
+    // way, lib/categorize.ts); later runs answer everything
+    let runs = 0
+    vi.doMock('../lib/categorize', () => ({
+      categorizeTransactions: vi.fn(async (transactions: { id: string }[]) => {
+        runs++
+        return transactions.map((tx, i) =>
+          runs === 1 && i === 0 ? { id: tx.id, category: 'Other', subcategory: '' } : { id: tx.id, category: 'Shopping', subcategory: 'Online shopping' },
+        )
+      }),
+    }))
+    try {
+      const { result } = renderHook(() => useCategorization('sk-ant-test-key'))
+      await act(async () => {
+        await result.current.handleFiles([
+          debitCreditFile('checking.csv', ['01/10/2024,SOUTHWIND GADGETS,30.00,', '01/12/2024,EASTWIND CRAFTS,12.00,']),
+        ])
+      })
+      await act(async () => {
+        await result.current.handleCategorize()
+      })
+      expect(result.current.error).toBe("Claude didn't categorize 1 transaction. Set it by hand, or categorize again to retry.")
+      expect(result.current.hasCategorized).toBe(true)
+      const unanswered = result.current.allTransactions.filter((tx) => tx.subcategory === '')
+      expect(unanswered).toHaveLength(1)
+
+      await act(async () => {
+        await result.current.handleCategorize()
+      })
+      expect(result.current.error).toBeNull()
+      expect(result.current.allTransactions.find((tx) => tx.id === unanswered[0].id)).toMatchObject({ category: 'Shopping', subcategory: 'Online shopping' })
+    } finally {
+      vi.doUnmock('../lib/categorize')
+    }
+  })
 })
 
 describe('useCategorization — corrections kept between visits', () => {

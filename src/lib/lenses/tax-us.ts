@@ -1,5 +1,5 @@
 import Anthropic from '@anthropic-ai/sdk'
-import { CLAUDE_REQUEST, replyText } from '../claudeRequest'
+import { CLAUDE_REQUEST, ClaudeDeclinedError, replyText } from '../claudeRequest'
 import type { Transaction } from '../types'
 import type { TaxArea, TaxResult } from './types'
 import { getTaxCached, setTaxCached } from './taxCache'
@@ -198,7 +198,15 @@ export async function taxCategorize(
       system: SYSTEM_PROMPT,
       messages: [{ role: 'user', content: JSON.stringify(items) }],
     })
-    const text = replyText(response)
+    let text: string
+    try {
+      text = replyText(response)
+    } catch (err) {
+      // A declined batch doesn't fail the lens: its rows are flagged for review, and aren't
+      // cached, so they're asked about again the next time the lens runs
+      if (err instanceof ClaudeDeclinedError) return requestedIds.map((id) => ({ id, taxArea: 'non-deductible', ambiguous: true }))
+      throw err
+    }
     const results = parseBatchResponse(text, requestedIds)
     // Write results to cache
     const txMap = new Map(batch.map((tx) => [tx.id, tx]))

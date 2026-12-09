@@ -7,6 +7,7 @@ import { loadMerchantDict } from '../lib/merchantDict'
 import { classifyOffline } from '../lib/classifyOffline'
 import { sameExport, uniqueName } from '../lib/dedupe'
 import { mergeCategorization } from '../lib/mergeCategorization'
+import { isSkippedPlaceholder } from '../lib/classification'
 import type { CorrectionInfo, Corrections } from '../lib/corrections'
 import {
   NO_CORRECTIONS, correctedCategories, correctionCount, correctionInfo, loadCorrections, merchantHash, rowHash, saveCorrections,
@@ -321,6 +322,11 @@ export function useCategorization(apiKey: string, keepCorrections = true): Categ
       setFiles((prev) => mergeCategorization(prev, results, { modeChangedRun, heldAtStart }))
       setLastCategorizedMode(categorizationMode)
       setAppState('done')
+      // Rows Claude left out of its reply, or declined, stay unanswered and are sent again
+      const unanswered = results.filter(isSkippedPlaceholder).length
+      if (unanswered > 0) {
+        setError(`Claude didn't categorize ${unanswered} transaction${unanswered === 1 ? '' : 's'}. Set ${unanswered === 1 ? 'it' : 'them'} by hand, or categorize again to retry.`)
+      }
     } catch (e) {
       const msg = e instanceof Error ? e.message : 'Categorization failed'
       if (!controller.signal.aborted) setError(msg)

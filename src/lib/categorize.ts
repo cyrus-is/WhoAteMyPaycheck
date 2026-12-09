@@ -1,5 +1,5 @@
 import Anthropic from '@anthropic-ai/sdk'
-import { CLAUDE_REQUEST, replyText } from './claudeRequest'
+import { CLAUDE_REQUEST, ClaudeDeclinedError, replyText } from './claudeRequest'
 import type { Transaction } from './types'
 import { getCached, setCached } from './categorizationCache'
 import { isSkippedPlaceholder } from './classification'
@@ -317,6 +317,10 @@ export async function categorizeTransactions(
         }
         return results
       } catch (err) {
+        // A declined batch isn't retried. Its rows come back as skipped placeholders, like a row
+        // Claude leaves out, so the rest of the run still lands; they stay unanswered and uncached
+        // (lib/classification.ts), and the hook says how many.
+        if (err instanceof ClaudeDeclinedError) return requestedIds.map((id) => ({ id, category: 'Other', subcategory: '' }))
         lastError = err
         if (signal?.aborted) throw new Error('Categorization cancelled.')
         if (attempt < MAX_ATTEMPTS) {

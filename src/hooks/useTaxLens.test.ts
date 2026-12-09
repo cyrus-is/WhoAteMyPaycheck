@@ -1,4 +1,4 @@
-import { beforeEach, describe, it, expect, vi } from 'vitest'
+import { beforeEach, describe, it, expect, vi, type Mock } from 'vitest'
 import { act, renderHook } from '@testing-library/react'
 import { useTaxLens } from './useTaxLens'
 import { clearTaxCache } from '../lib/lenses/taxCache'
@@ -17,8 +17,7 @@ vi.mock('@anthropic-ai/sdk', () => {
 
 async function getMockCreate() {
   const mod = await import('@anthropic-ai/sdk')
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  return (mod as any).__mockCreate as ReturnType<typeof vi.fn>
+  return (mod as unknown as { __mockCreate: Mock }).__mockCreate
 }
 
 const tx: Transaction = {
@@ -62,13 +61,30 @@ describe('useTaxLens.fetchTaxResults', () => {
     expect(result.current.taxResults).toEqual([{ id: 'tx-1', taxArea: 'schedule-a', ambiguous: false }])
   })
 
-  it("shows Claude's decline as the error", async () => {
+  it('flags the rows of a declined batch for review', async () => {
     ;(await getMockCreate()).mockResolvedValue({ stop_reason: 'refusal', stop_details: null, content: [] })
     const { result } = renderHook(() => useTaxLens())
 
     const { ok, setError } = await fetchFor(result.current)
-    expect(ok).toBe(false)
-    expect(setError).toHaveBeenLastCalledWith('Claude declined this batch of transactions.')
-    expect(result.current.taxResults).toBeNull()
+    expect(ok).toBe(true)
+    expect(setError.mock.calls).toEqual([[null]])
+    expect(result.current.taxResults).toEqual([{ id: 'tx-1', taxArea: 'non-deductible', ambiguous: true }])
+  })
+
+  it('asks for a reload when the tax lens fails to load', async () => {
+    vi.resetModules()
+    vi.doMock('../lib/lenses/tax-us', () => {
+      throw new Error('Failed to fetch dynamically imported module')
+    })
+    try {
+      const { useTaxLens: freshHook } = await import('./useTaxLens')
+      const { result } = renderHook(() => freshHook())
+
+      const { ok, setError } = await fetchFor(result.current)
+      expect(ok).toBe(false)
+      expect(setError).toHaveBeenLastCalledWith("The tax lens couldn't load. Reload the page and try again.")
+    } finally {
+      vi.doUnmock('../lib/lenses/tax-us')
+    }
   })
 })

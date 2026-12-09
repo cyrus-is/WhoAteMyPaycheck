@@ -81,12 +81,15 @@ describe('taxCategorize', () => {
     }))
   })
 
-  it('fails with a clear error when Claude declines a batch', async () => {
+  it('flags a declined batch for review rather than failing, and asks again next time', async () => {
     const mockCreate = await getMockCreate()
     mockCreate.mockResolvedValue({ stop_reason: 'refusal', stop_details: { category: 'general_harms' }, content: [] })
+    const txns = [makeTx({ id: 'tx-1', description: 'RED CROSS DONATION' })]
 
-    await expect(taxCategorize([makeTx({ id: 'tx-1', description: 'RED CROSS DONATION' })], 'test-key'))
-      .rejects.toThrow('Claude declined this batch of transactions (general_harms).')
+    expect(await taxCategorize(txns, 'test-key')).toEqual([{ id: 'tx-1', taxArea: 'non-deductible', ambiguous: true }])
+    expect(mockCreate).toHaveBeenCalledTimes(1)
+    await taxCategorize(txns, 'test-key')
+    expect(mockCreate).toHaveBeenCalledTimes(2)
   })
 
   it('parses ambiguous flag correctly', async () => {

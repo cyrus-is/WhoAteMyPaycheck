@@ -89,6 +89,30 @@ describe('categorizeTransactions', () => {
     }))
   })
 
+  it('returns a declined batch as unanswered rows after one call, and lets the other batches land', async () => {
+    const mockCreate = await getMockCreate()
+    mockCreate
+      .mockResolvedValueOnce({ stop_reason: 'refusal', stop_details: { category: 'general_harms' }, content: [] })
+      .mockImplementation(async (params: { messages: Array<{ content: string }> }) => {
+        const items = JSON.parse(params.messages[0].content) as Array<{ id: string }>
+        return mockResponse(items.map(({ id }) => ({ id, category: 'Shopping', subcategory: 'General' })))
+      })
+
+    // 51 rows: two batches of 50 and 1
+    const txns = Array.from({ length: 51 }, (_, i) => makeTx({ id: `tx-${i}`, description: `ZQXV KIOSK ${i}` }))
+    const results = await categorizeTransactions(txns, 'test-key')
+    expect(mockCreate).toHaveBeenCalledTimes(2)
+    expect(results.filter((r) => r.category === 'Other' && r.subcategory === '')).toHaveLength(50)
+    expect(results.find((r) => r.id === 'tx-50')).toEqual({ id: 'tx-50', category: 'Shopping', subcategory: 'General' })
+
+    // Not cached: the declined rows are sent again, the answered one isn't
+    await categorizeTransactions(txns, 'test-key')
+    expect(mockCreate).toHaveBeenCalledTimes(3)
+    const resent = JSON.parse(mockCreate.mock.calls[2][0].messages[0].content) as Array<{ id: string }>
+    expect(resent).toHaveLength(50)
+    expect(resent.some(({ id }) => id === 'tx-50')).toBe(false)
+  })
+
   it('falls back to Claude API for unknown merchants', async () => {
     const mockCreate = await getMockCreate()
     mockCreate.mockResolvedValue(mockResponse([

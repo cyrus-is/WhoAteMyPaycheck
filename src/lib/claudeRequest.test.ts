@@ -1,6 +1,8 @@
 import { describe, it, expect } from 'vitest'
+import { readdirSync, readFileSync } from 'fs'
+import { resolve } from 'path'
 import type { Message } from '@anthropic-ai/sdk/resources/messages'
-import { CLAUDE_REQUEST, replyText } from './claudeRequest'
+import { CLAUDE_REQUEST, ClaudeDeclinedError, replyText } from './claudeRequest'
 
 function reply(overrides: Partial<Message>): Message {
   return {
@@ -61,17 +63,40 @@ describe('replyText', () => {
     expect(replyText(reply({ content: [] }))).toBe('')
   })
 
-  it('throws, naming the category, when Claude declines', () => {
+  it('throws ClaudeDeclinedError, naming the category, when Claude declines', () => {
     const declined = reply({ stop_reason: 'refusal', stop_details: { category: 'general_harms' } as Message['stop_details'] })
+    expect(() => replyText(declined)).toThrow(ClaudeDeclinedError)
     expect(() => replyText(declined)).toThrow('Claude declined this batch of transactions (general_harms).')
   })
 
-  it('throws without a category when the decline gives none', () => {
-    expect(() => replyText(reply({ stop_reason: 'refusal' }))).toThrow('Claude declined this batch of transactions.')
+  it('throws ClaudeDeclinedError without a category when the decline gives none', () => {
+    const declined = reply({ stop_reason: 'refusal' })
+    expect(() => replyText(declined)).toThrow(ClaudeDeclinedError)
+    expect(() => replyText(declined)).toThrow('Claude declined this batch of transactions.')
   })
 
   it('throws rather than passing on a reply cut off at max_tokens', () => {
     const cut = reply({ stop_reason: 'max_tokens', content: [{ type: 'text', text: '[{"id":"tx-1"', citations: null }] as Message['content'] })
     expect(() => replyText(cut)).toThrow('cut off')
+  })
+})
+
+describe('the Anthropic SDK', () => {
+  // The SDK stays out of the first-load bundle only while every module that imports it is
+  // itself reached through import(): a static import anywhere pulls it into the entry chunk
+  const src = resolve(process.cwd(), 'src')
+  const sources = readdirSync(src, { recursive: true, encoding: 'utf8' })
+    .map((f) => f.replace(/\\/g, '/'))
+    .filter((f) => /\.tsx?$/.test(f) && !/\.test\.tsx?$/.test(f))
+    .map((f) => ({ file: f, text: readFileSync(resolve(src, f), 'utf8') }))
+
+  it('is imported only by categorization and the tax lens', () => {
+    const importers = sources.filter(({ text }) => /^import (?!type )[^\n]*from '@anthropic-ai\/sdk'/m.test(text))
+    expect(importers.map(({ file }) => file).sort()).toEqual(['lib/categorize.ts', 'lib/lenses/tax-us.ts'])
+  })
+
+  it('reaches the page only through import(), not a static import of either module', () => {
+    const staticImport = /^(?:import|export) (?!type )[^;]*?from '[^']*\/(?:categorize|lenses\/tax-us)'/m
+    expect(sources.filter(({ text }) => staticImport.test(text)).map(({ file }) => file)).toEqual([])
   })
 })

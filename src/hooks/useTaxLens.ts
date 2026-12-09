@@ -83,7 +83,10 @@ export function useTaxLens(): TaxLensState {
     try {
       // Lazy, as in useCategorization: the tax lens and the Anthropic SDK it imports load on
       // first use, not with the page
-      const { taxCategorize } = await import('../lib/lenses/tax-us')
+      const { taxCategorize } = await import('../lib/lenses/tax-us').catch(() => {
+        // A tab opened before a redeploy asks for a chunk the host no longer serves
+        throw new Error("The tax lens couldn't load. Reload the page and try again.")
+      })
       const results = await taxCategorize(
         allTransactions,
         apiKey,

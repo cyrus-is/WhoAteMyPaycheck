@@ -20,16 +20,27 @@ export const CLAUDE_REQUEST = {
 } as const satisfies Pick<MessageCreateParamsNonStreaming, 'model' | 'max_tokens' | 'thinking' | 'output_config'>
 
 /**
+ * Claude declined a batch (`stop_reason: "refusal"`). `category` is the reason the API gives,
+ * when it gives one. Callers don't retry it: the same request would be declined again.
+ */
+export class ClaudeDeclinedError extends Error {
+  readonly category: string | null
+
+  constructor(category: string | null) {
+    super(`Claude declined this batch of transactions${category ? ` (${category})` : ''}.`)
+    this.name = 'ClaudeDeclinedError'
+    this.category = category
+  }
+}
+
+/**
  * The text of a reply to a batch call. Blocks are read by type, not by position: on this model
- * a reply can begin with a thinking block. A declined request, or a reply cut off at
- * max_tokens, throws an error that says so, rather than handing an empty or half-written
- * array to the parser.
+ * a reply can begin with a thinking block. A declined request throws ClaudeDeclinedError,
+ * and a reply cut off at max_tokens throws an error that says so, rather than handing an empty
+ * or half-written array to the parser.
  */
 export function replyText(response: Message): string {
-  if (response.stop_reason === 'refusal') {
-    const category = response.stop_details?.category
-    throw new Error(`Claude declined this batch of transactions${category ? ` (${category})` : ''}.`)
-  }
+  if (response.stop_reason === 'refusal') throw new ClaudeDeclinedError(response.stop_details?.category ?? null)
   if (response.stop_reason === 'max_tokens') {
     throw new Error("Claude's reply for this batch of transactions was cut off before it finished.")
   }
