@@ -7,6 +7,14 @@ describe('decodeCsv', () => {
     expect(decodeCsv(new Uint8Array([0xff, 0xfe, 0x43, 0x00, 0xc9, 0x00]))).toBe('CÉ')
     expect(decodeCsv(new Uint8Array([0x43, 0x41, 0x46, 0xc9]))).toBe('CAFÉ')
   })
+
+  it('keeps a mostly UTF-8 file UTF-8 despite a stray byte', () => {
+    const utf8 = new TextEncoder().encode('\ufeffDate,Description,Amount\n01/02/2024,CORNER CAFÉ,£4.50\n01/03/2024,BOOK NOOK,£12.00\n')
+    const bytes = new Uint8Array([...utf8, 0x41, 0x92, 0x0a])
+    const text = decodeCsv(bytes)
+    expect(text.startsWith('Date,')).toBe(true)
+    expect(text).toContain('CORNER CAFÉ,£4.50')
+  })
 })
 
 describe('parseCsvText', () => {

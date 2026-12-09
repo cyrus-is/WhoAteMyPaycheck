@@ -32,26 +32,30 @@ function readBytes(file: File): Promise<Uint8Array> {
 }
 
 /**
- * A CSV file's text from its bytes: UTF-16 when it starts with a UTF-16 byte-order mark, UTF-8
- * (with or without one) when the bytes are valid UTF-8, and otherwise Windows-1252, which most
- * exports that aren't UTF-8 use (a café's é would otherwise be garbled).
+ * A CSV file's text from its bytes: UTF-16 when it starts with a UTF-16 byte-order mark; UTF-8
+ * (with or without one) when the bytes are mostly valid UTF-8, a stray invalid byte or two
+ * replaced; otherwise Windows-1252, which most exports that aren't UTF-8 use (a café's é would
+ * otherwise be garbled). UTF-16 without a byte-order mark isn't recognized.
  */
 export function decodeCsv(bytes: Uint8Array): string {
   if (bytes[0] === 0xff && bytes[1] === 0xfe) return new TextDecoder('utf-16le').decode(bytes)
   if (bytes[0] === 0xfe && bytes[1] === 0xff) return new TextDecoder('utf-16be').decode(bytes)
-  try {
-    return new TextDecoder('utf-8', { fatal: true }).decode(bytes)
-  } catch {
-    return new TextDecoder('windows-1252').decode(bytes)
+  const text = new TextDecoder('utf-8').decode(bytes)
+  let invalid = 0
+  let valid = 0
+  for (const ch of text) {
+    if (ch === '\ufffd') invalid++
+    else if (ch > '\u007f' && ch !== '\ufeff') valid++
   }
+  return invalid === 0 || valid > invalid ? text : new TextDecoder('windows-1252').decode(bytes)
 }
 
 /**
  * The rows of a CSV's text under its header row, found past any account summary or title an
- * export puts above it (parser.ts findHeaderRow); header names trimmed, and made unique. A file
- * with no header row whose columns can be told apart by what they hold gets names for them
- * (headerlessColumns); otherwise its first row is the header, and format detection says what's
- * missing.
+ * export puts above it (parser.ts findHeaderRow); header names trimmed, blank ones named by their
+ * position, repeated ones numbered. A file with no header row whose columns can be told apart by
+ * what they hold gets names for them (headerlessColumns); otherwise its first row is the header,
+ * and format detection says what's missing.
  */
 export function parseCsvText(text: string): CsvReadResult {
   const { data } = Papa.parse<string[]>(text, { skipEmptyLines: 'greedy' })

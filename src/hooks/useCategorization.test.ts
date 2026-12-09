@@ -47,6 +47,14 @@ describe('useCategorization — overlapping exports and same-named files', () =>
     expect(result.current.duplicateCount).toBe(0)
   })
 
+  it("reports a file none of whose rows could be read, with the reason", async () => {
+    const { result } = renderHook(() => useCategorization(''))
+    await act(async () => {
+      await result.current.handleFiles([debitCreditFile('odd.csv', ['13/45/2024,GROCER,80.00,', '99/99/2024,FUEL,5.00,'])])
+    })
+    expect(result.current.parseFailedFiles.map((f) => [f.name, f.parseError])).toEqual([['odd.csv', "no row's date or amount could be read (2 rows)"]])
+  })
+
   it('skips the same export dropped again', async () => {
     const { result } = renderHook(() => useCategorization(''))
     const rows = ['01/05/2024,GROCER,80.00,', '01/09/2024,FUEL,5.00,']

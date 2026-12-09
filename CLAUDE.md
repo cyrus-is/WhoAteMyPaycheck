@@ -157,7 +157,7 @@ Lenses live in `src/lib/lenses/`. Each lens remaps category strings for the Sank
 
 ### Testing
 - Unit tests required for all `lib/` modules
-- `sample-data.test.ts` runs the full parser against every CSV in `sample-data/` — keep it passing
+- `sample-data.test.ts` runs the app's reader and parser against the five top-level CSVs in `sample-data/`, and `formats.test.ts` against the layouts in `sample-data/formats/` — keep them passing
 - Test files live alongside source: `foo.ts` → `foo.test.ts`
 - No mocking the parser or categorization cache in unit tests — they're fast enough to run real
 

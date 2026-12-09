@@ -328,9 +328,9 @@ export function App() {
 
         {cat.parseFailedFiles.length > 0 && (
           <div className="warn-banner">
-            <strong>Format detection failed</strong> for: {cat.parseFailedFiles.map((f) => f.name).join(', ')}.
-            {' '}No header row with a date, a description and an amount (or debit and credit) column was
-            found. Check that it is a transaction export from your bank.
+            <strong>Format detection failed</strong> for:{' '}
+            {cat.parseFailedFiles.map((f) => (f.parseError ? `${f.name} (${f.parseError})` : f.name)).join('; ')}.
+            {' '}Check that it is a transaction export from your bank.
           </div>
         )}
 

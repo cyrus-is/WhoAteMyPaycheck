@@ -82,6 +82,14 @@ describe('detectFormat', () => {
     expect(detectFormat(['Date', 'Description', 'Amount', 'Type'], kinds).positiveIsCredit).toBe(false)
   })
 
+  it('reads a short file of only negative amounts as spending', () => {
+    const rows = [
+      { Date: '01/04/2024', Description: 'STREAMING', Amount: '-15.49' },
+      { Date: '01/09/2024', Description: 'BOOKS', Amount: '-12.00' },
+    ]
+    expect(detectFormat(['Date', 'Description', 'Amount'], rows).positiveIsCredit).toBe(true)
+  })
+
   it("doesn't flip a card whose charge reads like money in", () => {
     const card = [
       { Date: '01/04/2024', Description: 'HOTEL DEPOSIT', Amount: '200.00' },
@@ -326,7 +334,7 @@ describe('parseAmountCell', () => {
     expect(parseAmountCell('  ')).toBeNull()
     expect(parseAmountCell('Pending')?.value).toBeNaN()
     expect(parseAmountCell('01/05/2024')?.value).toBeNaN()
-    expect(parseAmountCell('-')?.value).toBeNaN()
+    expect(parseAmountCell('-')).toBeNull()
   })
 
   it('skips a row whose amount is not a number, and a summary row with none', () => {

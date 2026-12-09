@@ -19,8 +19,50 @@ const MIN_MATCHED = 2
  * The raw description, not the canonical merchant, so CHECK #1234 and CHECK #1235 stay apart.
  */
 export function rowKey(tx: Transaction): string {
+  return `${baseKey(tx)}|${(tx.identity ?? []).join('|')}`
+}
+
+/** A row's key without its identity columns. */
+function baseKey(tx: Transaction): string {
   const text = tx.description.trim().replace(/\s+/g, ' ').toUpperCase()
-  return `${localIso(tx.date)}|${tx.type}|${Math.round(tx.amount * 100)}|${text}|${tx.identity ?? ''}`
+  return `${localIso(tx.date)}|${tx.type}|${Math.round(tx.amount * 100)}|${text}`
+}
+
+interface Row {
+  id: string
+  /** "YYYY-MM-DD" */
+  day: string
+  base: string
+  identity: string[]
+}
+
+const positions = (a: string[], b: string[]) => [...Array(Math.max(a.length, b.length)).keys()]
+
+const sameValues = (a: string[], b: string[]) => positions(a, b).every((i) => (a[i] ?? '') === (b[i] ?? ''))
+
+/** Identity values that agree wherever both rows have one: a blank is a value not known yet (a pending row's balance). */
+const agreeingValues = (a: string[], b: string[]) => positions(a, b).every((i) => !a[i] || !b[i] || a[i] === b[i])
+
+/**
+ * Pair rows of `later` one-to-one with rows of `earlier` that share their base key: those with
+ * equal identity values first, then those whose values agree wherever both have one. Later row id
+ * to earlier row id.
+ */
+function pairRows(later: Row[], earlier: Row[]): Map<string, string> {
+  const byBase = new Map<string, Row[]>()
+  for (const row of earlier) byBase.set(row.base, [...(byBase.get(row.base) ?? []), row])
+  const pairs = new Map<string, string>()
+  const used = new Set<string>()
+  for (const fits of [sameValues, agreeingValues]) {
+    for (const row of later) {
+      if (pairs.has(row.id)) continue
+      const twin = byBase.get(row.base)?.find((e) => !used.has(e.id) && fits(row.identity, e.identity))
+      if (!twin) continue
+      pairs.set(row.id, twin.id)
+      used.add(twin.id)
+    }
+  }
+  return pairs
 }
 
 export interface Dedupe {
@@ -33,14 +75,14 @@ export interface Dedupe {
 interface FileRows {
   file: LoadedFile
   headers: string
-  /** Each row's day ("YYYY-MM-DD") and rowKey, in file order */
-  rows: { id: string; day: string; key: string }[]
+  /** In file order */
+  rows: Row[]
   first: string
   last: string
 }
 
 function fileRows(file: LoadedFile): FileRows {
-  const rows = file.transactions.map((tx) => ({ id: tx.id, day: localIso(tx.date), key: rowKey(tx) }))
+  const rows = file.transactions.map((tx) => ({ id: tx.id, day: localIso(tx.date), base: baseKey(tx), identity: tx.identity ?? [] }))
   let first = '￿'
   let last = ''
   for (const { day } of rows) {
@@ -50,26 +92,15 @@ function fileRows(file: LoadedFile): FileRows {
   return { file, headers: file.rawHeaders.join('\u0000'), rows, first, last }
 }
 
-/** How many rows of each key are dated from `from` to `to`. */
-function keyCounts(rows: FileRows['rows'], from: string, to: string): Map<string, number> {
-  const counts = new Map<string, number>()
-  for (const { day, key } of rows) {
-    if (day >= from && day <= to) counts.set(key, (counts.get(key) ?? 0) + 1)
-  }
-  return counts
-}
-
 function sameAccount(a: FileRows, b: FileRows): boolean {
   if (a.headers !== b.headers) return false
   const from = a.first > b.first ? a.first : b.first
   const to = a.last < b.last ? a.last : b.last
   if (from > to) return false
-  const ca = keyCounts(a.rows, from, to)
-  const cb = keyCounts(b.rows, from, to)
-  const total = (counts: Map<string, number>) => [...counts.values()].reduce((s, n) => s + n, 0)
-  let matched = 0
-  for (const [key, n] of ca) matched += Math.min(n, cb.get(key) ?? 0)
-  const [na, nb] = [total(ca), total(cb)]
+  const within = (rows: Row[]) => rows.filter(({ day }) => day >= from && day <= to)
+  const [wa, wb] = [within(a.rows), within(b.rows)]
+  const matched = pairRows(wb, wa).size
+  const [na, nb] = [wa.length, wb.length]
   return matched >= MIN_MATCHED &&
     matched >= SMALLER_SHARE * Math.min(na, nb) &&
     matched >= LARGER_SHARE * Math.max(na, nb)
@@ -104,25 +135,15 @@ export function findDuplicates(files: LoadedFile[]): Dedupe {
 
   const accountOf = new Map<string, string>()
   const duplicates = new Map<string, string>()
-  // Per account, the ids of the rows it already holds, by key
-  const held = new Map<number, Map<string, string[]>>()
+  // Per account, the rows it already holds: one per real transaction seen so far
+  const held = new Map<number, Row[]>()
   all.forEach(({ file, rows }, i) => {
     const account = find(i)
     accountOf.set(file.id, files[account].name)
-    const earlier = held.get(account) ?? new Map<string, string[]>()
-    const mine = new Map<string, string[]>()
-    for (const { id, key } of rows) {
-      const ids = mine.get(key) ?? []
-      ids.push(id)
-      mine.set(key, ids)
-      const twin = earlier.get(key)?.[ids.length - 1]
-      if (twin) duplicates.set(id, twin)
-    }
-    for (const [key, ids] of mine) {
-      const kept = earlier.get(key) ?? []
-      earlier.set(key, kept.length >= ids.length ? kept : [...kept, ...ids.slice(kept.length)])
-    }
-    held.set(account, earlier)
+    const earlier = held.get(account) ?? []
+    const pairs = pairRows(rows, earlier)
+    for (const [id, twin] of pairs) duplicates.set(id, twin)
+    held.set(account, [...earlier, ...rows.filter((r) => !pairs.has(r.id))])
   })
   return { accountOf, duplicates }
 }

@@ -160,6 +160,13 @@ describe('App — offline-first categorization', () => {
     expect(fetchSpy).not.toHaveBeenCalled()
   })
 
+  it("says why a file couldn't be read", async () => {
+    const file = new File(['Date,Description,Notes\n01/02/2024,CORNER GROCER,weekly\n'], 'notes.csv', { type: 'text/csv' })
+    const { container } = render(<App />)
+    await dropFile(container, file)
+    expect(await screen.findByText(/notes\.csv \(no amount column/)).toBeInTheDocument()
+  })
+
   it('shows "Categorize remaining N with Claude" only when a key is present and a remainder exists', async () => {
     storeApiKey('sk-ant-test-key', false)
     const { container } = render(<App />)

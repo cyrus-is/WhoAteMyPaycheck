@@ -24,6 +24,10 @@ export interface ColumnMapping {
   dateOrder?: 'mdy' | 'dmy'
   /** Columns that tell two otherwise identical rows apart (IDENTITY_PATTERNS), if any */
   identity?: string[]
+  /** Other description columns, in rank order, for a row whose description column is blank */
+  descriptionFallbacks?: string[]
+  /** A brokerage export's quantity column: a row with a quantity is a trade */
+  quantity?: string
 }
 
 /**
@@ -38,16 +42,23 @@ const DATE_PATTERNS = [
   /^(completed|process|processed|clearing|settlement|settle)[\s._-]*date$/i,
   /^date[\s._-]*\(.*\)$/i,
 ]
-/** A merchant's name first, when an export has one beside its raw description */
+/**
+ * A description or a merchant's name, whichever comes first (Monzo's Name, a card's Description
+ * beside its cleaned Merchant: the raw text keeps transfer wording), then a counterparty (an
+ * account number in some exports).
+ */
 const DESC_PATTERNS = [
-  /^(name|merchant([\s._-]*name)?|payee([\s._-]*name)?|counter[\s._-]*party)$/i,
-  /^(transaction[\s._-]*)?description$/i,
+  /^(name|merchant([\s._-]*name)?|payee([\s._-]*name)?|(transaction[\s._-]*)?description)$/i,
+  /^counter[\s._-]*party([\s._-]*name)?$/i,
   /^(original[\s._-]*description|appears on your statement as)$/i,
   /^(details|transaction[\s._-]*details|narrative)$/i,
-  /^memo$/i, /^reference$/i,
+  /^memo$/i, /^reference$/i, /^action$/i,
 ]
+/** A description column's filler for "none", which a fallback description column replaces */
+const NO_DESCRIPTION = /^(no description|n\/a|none|-+)$/i
 const AMOUNT_PATTERNS = [
-  /^((transaction|trans)[\s._-]*)?amount([\s._-]*\(.*\))?$/i,
+  /^((transaction|trans)[\s._-]*)?amount([\s._-]*\(.*\))?$/i, /^net[\s._-]*amount([\s._-]*\(.*\))?$/i,
+  /^value([\s._-]*\(.*\))?$/i,
 ]
 const DEBIT_PATTERNS = [
   /^(debit|withdrawal)s?([\s._-]*amount)?([\s._-]*\(.*\))?$/i, /^money[\s._-]*out([\s._-]*\(.*\))?$/i,
@@ -64,7 +75,10 @@ const CATEGORY_PATTERNS = [
 const TYPE_HEADER = /^(((transaction|trans)[\s._-]*)?(type|code)|details|(debit|dr)[\s/]*(credit|cr)|(credit|cr)[\s/]*(debit|dr)|(debit|credit)[\s._-]*indicator)$/i
 /** A column with each row's state, whose declined or reverted rows never moved money */
 const STATUS_HEADER = /^((transaction|trans)[\s._-]*)?(status|state)$/i
+/** Not "Reversed": some banks keep the original row so marked and add the reversal as its own row */
 const VOID_STATUS = /^(declined|reverted|failed|cancell?ed|rejected|void(ed)?)$/i
+const QUANTITY_HEADER = /^(quantity|qty|shares|units)$/i
+const BALANCE_HEADER = /\b(balance|bal\.?)([\s._-]*\(.*\))?$/i
 /**
  * Columns, beside the ones mapped, that tell two otherwise identical rows apart: another date (the
  * posting date beside the transaction date), a running balance, a reference or transaction number,
@@ -73,7 +87,7 @@ const VOID_STATUS = /^(declined|reverted|failed|cancell?ed|rejected|void(ed)?)$/
  * count a row once without merging two real ones.
  */
 const IDENTITY_PATTERNS = [
-  /(^|[^p])date$/i, /\b(balance|bal\.?)([\s._-]*\(.*\))?$/i,
+  /(^|[^p])date$/i, BALANCE_HEADER,
   /^ref(erence)?\.?\s*(no\.?|number|#)?$/i, /^(transaction|trans|txn)\.?\s*(id|no\.?|number|#|ref(erence)?)$/i,
   /^confirmation\s*(no\.?|number|#)?$/i, /^check\s*(no\.?|number|#)$/i,
   /^card\s*(no\.?|number|member)$/i, /^account\s*(#|no\.?|number)?$/i, /^purchased\s*by$/i,
@@ -102,28 +116,32 @@ export function findHeaderRow(rows: string[][], limit = 30): number {
 
 /**
  * Column names for an export with no header row (some banks' checking exports), by what the
- * columns hold: "Date" for the first column of dates, "Amount" for the first column of amounts,
- * "Description" for the column with the longest text; null unless all three are found.
+ * columns hold: "Date" for the first column with a date on every row, "Amount" for the one column
+ * of amounts with cents or signs on every row, "Description" for the column with the longest
+ * text. Null unless the layout is unambiguous: a second column of amounts (a balance, or debits
+ * and credits apart) could be the amount, and the file is then reported, not guessed at.
  */
 export function headerlessColumns(rows: string[][]): string[] | null {
   const sample = rows.slice(0, 50)
   const width = Math.max(0, ...sample.map((r) => r.length))
   const filled = (i: number) => sample.map((r) => (r[i] ?? '').trim()).filter(Boolean)
-  const all = (i: number, test: (v: string) => boolean) => {
-    const values = filled(i)
-    return values.length >= sample.length * 0.8 && values.every(test)
-  }
-  const isDate = (v: string) => {
+  const isDate = (v: string) => (['mdy', 'dmy'] as const).some((order) => {
     try {
-      parseDate(v)
+      parseDate(v, order)
       return true
     } catch {
       return false
     }
-  }
+  })
+  const isAmount = (v: string) => !Number.isNaN(parseAmountCell(v)?.value ?? NaN)
   const columns = [...Array(width).keys()]
-  const date = columns.find((i) => all(i, isDate))
-  const amount = columns.find((i) => i !== date && all(i, (v) => !Number.isNaN(parseAmountCell(v)?.value ?? NaN)))
+  const date = columns.find((i) => filled(i).length === sample.length && filled(i).every(isDate))
+  // Columns of amounts with cents or a sign, filled or not: a reference number has neither
+  const amounts = columns.filter((i) => {
+    const values = filled(i)
+    return i !== date && values.length > 0 && values.every(isAmount) && values.some((v) => /[.,]\d{1,2}\b|^\s*[-(]/.test(v))
+  })
+  const amount = amounts.length === 1 && filled(amounts[0]).length === sample.length ? amounts[0] : undefined
   const textLength = (i: number) => filled(i).reduce((n, v) => n + v.length, 0)
   const description = columns
     .filter((i) => i !== date && i !== amount && filled(i).some((v) => /[A-Za-z]{2}/.test(v)))
@@ -154,57 +172,100 @@ export function detectDateOrder(dateStrings: string[]): 'mdy' | 'dmy' {
 
 type Direction = 'debit' | 'credit'
 
-/** A row's direction from a column of exact words (Debit/Credit, DR/CR, Withdrawal/Deposit). */
+/** A row's direction from a column of exact words (Debit/Credit, DR/CR, D/C, Withdrawal/Deposit, Out/In). */
 function directionOf(value: string): Direction | undefined {
   const v = value.trim()
-  if (/^(debit|dr|withdrawal)$/i.test(v)) return 'debit'
-  if (/^(credit|cr|deposit)$/i.test(v)) return 'credit'
+  if (/^(debit|dr|d|withdrawal|out)$/i.test(v)) return 'debit'
+  if (/^(credit|cr|c|deposit|in)$/i.test(v)) return 'credit'
   return undefined
 }
 
 /** A row's likely direction from its kind (ACH_DEBIT, Sale, Return, …), for guessing a file's sign convention. */
 function kindOf(value: string): Direction | undefined {
-  const words = value.trim().split(/[\s_/-]+/)
+  // "Credit Card Payment" pays a card from checking; "DEBIT_CARD" is a purchase either way
+  const words = value.trim().replace(/\b(credit|debit)[\s_-]*card\b/gi, ' ').split(/[\s_/-]+/)
   const debit = words.some((w) => /^(debit|dr|withdrawal|sale|purchase|charge|fee|buy)$/i.test(w))
-  const credit = words.some((w) => /^(credit|cr|deposit|refund|return|sell)$/i.test(w))
+  const credit = words.some((w) => /^(credit|cr|deposit|refund|return|reversal|reversed|rebate|cashback|sell)$/i.test(w))
   return debit === credit ? undefined : debit ? 'debit' : 'credit'
 }
 
 /**
- * Descriptions that are money in whatever a file's sign convention: a card payment received. Not
+ * Descriptions that are money in whatever a file's sign convention: a card payment received
+ * ("AUTOMATIC PAYMENT - THANK" when cut short). Not
  * pay or deposits: a card can be charged a "PAYROLL SERVICE FEE" or a "HOTEL DEPOSIT", and one
  * vote can decide a file.
  */
-const MONEY_IN = /PAYMENT\s*-?\s*THANK\s*YOU|PAYMENT\s+RECEIVED/i
+const MONEY_IN = /PAYMENT[\s,\-\u2013\u2014]*THANK|PAYMENT\s+RECEIVED/i
 
 /**
- * Whether a positive amount is money in, for a single signed amount column. Rows whose kind or
- * description shows their direction vote, and a clear majority decides: a lightly used card (one
- * charge and one payment a month) has no majority of either sign, but its payments say "PAYMENT
- * THANK YOU". Without a clear vote, a file of mostly negative amounts is the card convention where
- * a charge is negative.
+ * Whether a running balance says a positive amount is money in: each row's amount is the change in
+ * balance from the row before it (oldest first) or after it (newest first). Undefined when the
+ * balances don't settle it.
+ */
+function balanceSays(values: (number | undefined)[], balances: number[]): boolean | undefined {
+  const cents = (n: number) => Math.round(n * 100)
+  const votes = { oldestFirst: [0, 0], newestFirst: [0, 0] }
+  for (let i = 0; i + 1 < values.length; i++) {
+    const [before, after] = [balances[i], balances[i + 1]]
+    if (Number.isNaN(before) || Number.isNaN(after)) continue
+    const change = cents(after - before)
+    const [here, next] = [values[i], values[i + 1]]
+    if (next && Math.abs(change) === Math.abs(cents(next))) votes.oldestFirst[(change > 0) === (next > 0) ? 0 : 1]++
+    if (here && Math.abs(change) === Math.abs(cents(here))) votes.newestFirst[(-change > 0) === (here > 0) ? 0 : 1]++
+  }
+  const total = ([a, b]: number[]) => a + b
+  const [forCredit, forDebit] = total(votes.oldestFirst) >= total(votes.newestFirst) ? votes.oldestFirst : votes.newestFirst
+  if (forCredit >= 2 && forCredit >= 2 * forDebit) return true
+  if (forDebit >= 2 && forDebit >= 2 * forCredit) return false
+  return undefined
+}
+
+/**
+ * Whether a positive amount is money in, for a single signed amount column. In order:
+ * - A file that marks only one direction (CR on credits, or DR on debits): its unmarked rows are
+ *   the other direction.
+ * - A running balance, which shows each row's direction.
+ * - Rows whose kind or description shows their direction vote, and a clear majority decides: a
+ *   lightly used card (one charge and one payment a month) has no majority of either sign, but its
+ *   payments say "PAYMENT THANK YOU". One or two votes don't overturn a file whose amounts are
+ *   more than 2:1 one sign, since a kind can be misread.
+ * - Otherwise a file of mostly negative amounts (more than 2:1, at least two) is the convention
+ *   where a charge is negative.
  */
 function guessPositiveIsCredit(
-  rows: Record<string, string>[], amountCol: string, descCol: string, kindCols: string[],
+  rows: Record<string, string>[], amountCol: string, descCol: string, kindCols: string[], balanceCol: string | undefined,
 ): boolean {
-  let positiveIsCredit = 0
-  let positiveIsDebit = 0
+  const cells = rows.map((r) => parseAmountCell(r[amountCol] ?? ''))
+  const markers = new Set(cells.map((c) => c?.marker).filter(Boolean))
+  if (markers.size === 1) return markers.has('debit')
+  const values = cells.map((c) => (c && !c.marker && !Number.isNaN(c.value) && c.value !== 0 ? c.value : undefined))
+  if (balanceCol) {
+    const balances = rows.map((r) => parseAmountCell(r[balanceCol] ?? '')?.value ?? NaN)
+    const said = balanceSays(values, balances)
+    if (said !== undefined) return said
+  }
+  let forCredit = 0
+  let forDebit = 0
   let negatives = 0
   let positives = 0
-  for (const row of rows) {
-    const value = parseAmountCell(row[amountCol] ?? '')?.value ?? NaN
-    if (Number.isNaN(value) || value === 0) continue
+  rows.forEach((row, i) => {
+    const value = values[i]
+    if (value === undefined) return
     if (value < 0) negatives++
     else positives++
     const kinds = kindCols.map((col) => kindOf(row[col] ?? '')).filter(Boolean)
     const direction = kinds.length > 0 ? kinds[0] : MONEY_IN.test(row[descCol] ?? '') ? 'credit' : undefined
-    if (!direction) continue
-    if ((direction === 'credit') === (value > 0)) positiveIsCredit++
-    else positiveIsDebit++
-  }
-  if (positiveIsCredit >= 2 * positiveIsDebit && positiveIsCredit > 0) return true
-  if (positiveIsDebit >= 2 * positiveIsCredit && positiveIsDebit > 0) return false
-  return negatives + positives >= 5 && negatives > positives * 2
+    if (!direction) return
+    if ((direction === 'credit') === (value > 0)) forCredit++
+    else forDebit++
+  })
+  // Two negative rows are enough: a short file of mostly negative amounts is spending far more
+  // often than it is refunds and payments received
+  const mostlyNegative = negatives >= 2 && negatives > positives * 2
+  const mostlyPositive = positives >= 2 && positives > negatives * 2
+  if (forCredit > 0 && forCredit >= 2 * forDebit && (forCredit >= 3 || !mostlyPositive)) return true
+  if (forDebit > 0 && forDebit >= 2 * forCredit && (forDebit >= 3 || !mostlyNegative)) return false
+  return mostlyNegative
 }
 
 /** Detect the column mapping from CSV headers and rows */
@@ -219,18 +280,24 @@ export function detectFormat(
   const creditCol = pick(headers, CREDIT_PATTERNS)
   const categoryCol = pick(headers, CATEGORY_PATTERNS)
 
-  if (!dateCol) throw new Error(`Could not detect date column. Headers: ${headers.join(', ')}`)
-  if (!descCol) throw new Error(`Could not detect description column. Headers: ${headers.join(', ')}`)
+  if (!dateCol) throw new Error(`no date column (columns: ${headers.join(', ')})`)
+  if (!descCol) throw new Error(`no description column (columns: ${headers.join(', ')})`)
+  if (!amountCol && !debitCol && !creditCol) throw new Error(`no amount column (columns: ${headers.join(', ')})`)
 
-  // Detect slash-date order from every date in the file: a DD/MM file's first weeks may all be ≤ 12
-  const dateOrder = detectDateOrder(rows.map((r) => r[dateCol] ?? '').filter(Boolean))
-
-  const mapping: ColumnMapping = { date: dateCol, description: descCol, dateOrder }
+  const mapping: ColumnMapping = { date: dateCol, description: descCol }
   if (categoryCol) mapping.category = categoryCol
+  const fallbacks = DESC_PATTERNS.flatMap((p) => headers.filter((h) => h !== descCol && p.test(h.trim())))
+  if (fallbacks.length > 0) mapping.descriptionFallbacks = [...new Set(fallbacks)]
   const mapped = new Set([dateCol, descCol, amountCol, debitCol, creditCol, categoryCol])
   const unmapped = headers.filter((h) => !mapped.has(h))
   const status = unmapped.find((h) => STATUS_HEADER.test(h.trim()))
   if (status) mapping.status = status
+  // The rows that count: not declined or reverted ones, which parseTransactions leaves out
+  const live = status ? rows.filter((r) => !VOID_STATUS.test((r[status] ?? '').trim())) : rows
+  // Detect slash-date order from every date in the file: a DD/MM file's first weeks may all be ≤ 12
+  mapping.dateOrder = detectDateOrder(live.map((r) => r[dateCol] ?? '').filter(Boolean))
+  const quantity = unmapped.find((h) => QUANTITY_HEADER.test(h.trim()))
+  if (quantity) mapping.quantity = quantity
   const identity = unmapped.filter((h) => h !== status && matchesAny(h.trim(), IDENTITY_PATTERNS))
   if (identity.length > 0) mapping.identity = identity
 
@@ -241,17 +308,19 @@ export function detectFormat(
     if (creditCol) mapping.credit = creditCol
   } else if (amountCol) {
     mapping.amount = amountCol
-    // An amount column with no sign, beside a column of Debit/Credit words: each row's word decides
-    const unsigned = rows.every((r) => !((parseAmountCell(r[amountCol] ?? '')?.value ?? 0) < 0))
+    // An amount column with no sign, beside a type column of Debit/Credit words: each row's word
+    // decides. A column of one card's "Credit" (a card type) isn't one: it needs a debit word too
+    const kindCols = unmapped.filter((h) => TYPE_HEADER.test(h.trim()))
+    const unsigned = live.every((r) => !((parseAmountCell(r[amountCol] ?? '')?.value ?? 0) < 0))
     const direction = unsigned
-      ? unmapped.find((h) => {
-          const values = rows.map((r) => (r[h] ?? '').trim()).filter(Boolean)
-          return values.length > 0 && values.filter((v) => directionOf(v)).length >= values.length * 0.8
+      ? kindCols.find((h) => {
+          const words = live.map((r) => (r[h] ?? '').trim()).filter(Boolean).map(directionOf)
+          return words.length > 0 && words.filter(Boolean).length >= words.length * 0.8 && words.includes('debit')
         })
       : undefined
     if (direction) mapping.type = direction
-    const kindCols = unmapped.filter((h) => TYPE_HEADER.test(h.trim()))
-    mapping.positiveIsCredit = guessPositiveIsCredit(rows, amountCol, descCol, kindCols)
+    const balanceCol = unmapped.find((h) => BALANCE_HEADER.test(h.trim()))
+    mapping.positiveIsCredit = guessPositiveIsCredit(live, amountCol, descCol, kindCols, balanceCol)
   }
 
   return mapping
@@ -318,18 +387,24 @@ interface AmountCell {
  * end is a decimal comma (12,34 or 1.234,56).
  */
 export function parseAmountCell(raw: string): AmountCell | null {
-  let s = raw.trim().replace(/−/g, '-')
-  if (!s) return null
+  let s = raw.trim().replace(/[\u2212\u2012\u2013]/g, '-')
+  if (!s || /^[-\u2014]+$/.test(s)) return null
+  // No amount is this long: a cap keeps every pattern below linear
+  if (s.length > 40) return { value: NaN }
   let marker: Direction | undefined
-  const suffix = s.match(/\s*\b(CR|DR)\.?$/i)
-  if (suffix?.index !== undefined) {
-    marker = suffix[1].toUpperCase() === 'CR' ? 'credit' : 'debit'
-    s = s.slice(0, suffix.index)
+  const suffix = s.match(/^(.*[\d)])\s*(CR|DR)\.?$/i)
+  if (suffix) {
+    marker = suffix[2].toUpperCase() === 'CR' ? 'credit' : 'debit'
+    s = suffix[1]
   }
+  // A currency code before or after the number (CHF 23.40, 12.34 NZD); any other letters, or a
+  // date's slashes, aren't an amount
+  s = s.replace(/^[A-Za-z]{3}\s*|\s*[A-Za-z]{3}$/g, '')
+  if (!/^[\d.,\s()+\-$€£¥*']*$/.test(s)) return { value: NaN }
   const negative = /\(.*\)/.test(s) || /^[^\d]*-/.test(s) || /-\s*$/.test(s)
-  let digits = s.replace(/[$€£¥()+\-\s]|USD|GBP|EUR|CAD|AUD/gi, '')
+  let digits = s.replace(/[^\d.,]/g, '')
   if (!/^[\d.,]*\d[\d.,]*$/.test(digits)) return { value: NaN }
-  if (/^\d{1,3}(\.\d{3})*,\d{1,2}$/.test(digits) || /^\d+,\d{1,2}$/.test(digits)) {
+  if (/^\d{1,3}(\.\d{3})*,\d{1,2}$/.test(digits) || /^\d*,\d{1,2}$/.test(digits)) {
     digits = digits.replace(/\./g, '').replace(',', '.')
   } else {
     digits = digits.replace(/,/g, '')
@@ -354,7 +429,9 @@ function identityValue(col: string, raw: string, dateOrder: 'mdy' | 'dmy'): stri
       // Not a date this parser reads: kept as text
     }
   }
-  const balance = /\b(balance|bal\.?)([\s._-]*\(.*\))?$/i.test(col.trim()) ? parseAmountCell(s)?.value ?? NaN : NaN
+  const cell = BALANCE_HEADER.test(col.trim()) ? parseAmountCell(s) : null
+  // A balance marked DR is overdrawn: 976.60 CR and 976.60 DR are different balances
+  const balance = cell ? (cell.marker === 'debit' ? -Math.abs(cell.value) : cell.value) : NaN
   if (!Number.isNaN(balance)) return String(Math.round(balance * 100))
   return s.replace(/\s+/g, ' ').toUpperCase()
 }
@@ -372,11 +449,18 @@ export function parseTransactions(
   let skippedRows = 0
 
   for (const row of rows) {
-    const rawDate = row[mapping.date] ?? ''
-    const description = (row[mapping.description] ?? '').trim()
-
-    if (!rawDate || !description) continue
+    const rawDate = (row[mapping.date] ?? '').trim()
+    if (!rawDate) continue
     if (mapping.status && VOID_STATUS.test((row[mapping.status] ?? '').trim())) continue
+    const description = [mapping.description, ...(mapping.descriptionFallbacks ?? [])]
+      .map((col) => (row[col] ?? '').trim())
+      .find((text) => text && !NO_DESCRIPTION.test(text))
+    if (!description) {
+      // A row with money in it is reported; one without is a note or a blank line
+      const amountCols = [mapping.amount, mapping.debit, mapping.credit].filter((c): c is string => Boolean(c))
+      if (amountCols.some((c) => parseAmountCell(row[c] ?? ''))) skippedRows++
+      continue
+    }
 
     let date: Date
     try {
@@ -410,8 +494,14 @@ export function parseTransactions(
         type = raw < 0 ? 'credit' : 'debit'
       }
     } else if (mapping.debit !== undefined || mapping.credit !== undefined) {
-      const debitRaw = mapping.debit ? (parseAmountCell(row[mapping.debit] ?? '')?.value || 0) : 0
-      const creditRaw = mapping.credit ? (parseAmountCell(row[mapping.credit] ?? '')?.value || 0) : 0
+      const debitCell = mapping.debit ? parseAmountCell(row[mapping.debit] ?? '') : null
+      const creditCell = mapping.credit ? parseAmountCell(row[mapping.credit] ?? '') : null
+      if (Number.isNaN(debitCell?.value) || Number.isNaN(creditCell?.value)) {
+        skippedRows++
+        continue
+      }
+      const debitRaw = debitCell?.value || 0
+      const creditRaw = creditCell?.value || 0
 
       if (debitRaw !== 0) {
         amount = Math.abs(debitRaw)
@@ -427,8 +517,8 @@ export function parseTransactions(
     }
 
     const bankCategory = mapping.category ? (row[mapping.category] ?? '').trim() : ''
-    const identityValues = (mapping.identity ?? []).map((col) => identityValue(col, row[col] ?? '', dateOrder))
-    const identity = identityValues.some(Boolean) ? identityValues.join('|') : ''
+    const identity = (mapping.identity ?? []).map((col) => identityValue(col, row[col] ?? '', dateOrder))
+    const quantity = mapping.quantity ? parseAmountCell(row[mapping.quantity] ?? '')?.value : undefined
 
     transactions.push({
       id: `tx-${++txCounter}`,
@@ -440,7 +530,8 @@ export function parseTransactions(
       subcategory: '',
       sourceFile,
       ...(bankCategory ? { bankCategory } : {}),
-      ...(identity ? { identity } : {}),
+      ...(identity.some(Boolean) ? { identity } : {}),
+      ...(quantity ? { trade: true as const } : {}),
     })
   }
 

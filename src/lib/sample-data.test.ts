@@ -5,13 +5,12 @@
 import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'fs'
 import { resolve } from 'path'
-import Papa from 'papaparse'
 import { detectFormat, parseTransactions } from './parser'
+import { decodeCsv, parseCsvText } from './readCsv'
 
 function loadSample(filename: string) {
-  const csv = readFileSync(resolve(__dirname, '../../sample-data', filename), 'utf8')
-  const result = Papa.parse<Record<string, string>>(csv, { header: true, skipEmptyLines: true })
-  return { headers: result.meta.fields ?? [], rows: result.data }
+  // The app's own reader: bytes → text → header row
+  return parseCsvText(decodeCsv(new Uint8Array(readFileSync(resolve(__dirname, '../../sample-data', filename)))))
 }
 
 describe('sample-data parsing', () => {
