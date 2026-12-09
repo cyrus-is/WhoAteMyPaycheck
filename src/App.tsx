@@ -309,6 +309,7 @@ export function App({ saved = NOTHING_KEPT }: AppProps) {
   return (
     <div className="app">
       <header className="app-header">
+        <img className="app-header__logo" src="/favicon.svg" alt="" width={56} height={56} />
         <div className="app-header__text">
           <h1>WhoAteMyPaycheck</h1>
           <p className="tagline">Drag-drop your bank CSVs, see where your money goes.</p>

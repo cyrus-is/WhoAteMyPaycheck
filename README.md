@@ -1,3 +1,5 @@
+<img src="public/logo.svg" alt="" width="96" height="96" />
+
 # WhoAteMyPaycheck
 
 Drag-drop your bank CSVs, see where your money went.

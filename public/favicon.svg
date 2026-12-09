@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="66 13 1160 1160">
+  <title>WhoAteMyPaycheck</title>
+  <rect x="66" y="13" width="1160" height="1160" rx="153" fill="#02153d"/>
+  <g fill="#51da91">
+    <path d="M216 376H684V848H216A90 90 0 0 1 126 758V466A90 90 0 0 1 216 376Z"/>
+    <rect x="680" y="376" width="80" height="60"/>
+    <rect x="680" y="788" width="104" height="60"/>
+    <rect x="780" y="800" width="60" height="48"/>
+    <rect x="720" y="740" width="64" height="52"/>
+    <rect x="780" y="678" width="68" height="68"/>
+    <rect x="736" y="464" width="60" height="62"/>
+    <rect x="798" y="382" width="76" height="76"/>
+    <rect x="798" y="526" width="76" height="76"/>
+    <rect x="864" y="646" width="44" height="44"/>
+  </g>
+  <path fill="#fafcfc" d="M284 432H684V488H736V566H696V618H780V676H720V738H680V788H284A92 92 0 0 0 192 696V524A92 92 0 0 0 284 432Z"/>
+  <circle cx="492" cy="608" r="140" fill="#0d9659"/>
+  <g fill="#fafcfc">
+    <rect x="483" y="512" width="21" height="26"/>
+    <rect x="483" y="686" width="21" height="28"/>
+  </g>
+  <path fill="none" stroke="#fafcfc" stroke-width="36" d="M533 575C533 557 514 550 494 550C470 550 453 561 453 580C453 600 476 605 495 610C518 616 537 624 537 645C537 665 518 673 494 673C470 673 452 665 452 647"/>
+  <g fill="#7bebaf">
+    <rect x="914" y="342" width="56" height="56"/>
+    <rect x="980" y="690" width="56" height="56"/>
+    <rect x="990" y="826" width="56" height="54"/>
+    <rect x="1006" y="510" width="62" height="62"/>
+    <rect x="1080" y="306" width="44" height="44"/>
+    <rect x="1116" y="740" width="42" height="40"/>
+    <rect x="1124" y="462" width="42" height="42"/>
+  </g>
+  <g fill="#fafcfc">
+    <rect x="874" y="764" width="60" height="60"/>
+    <rect x="896" y="464" width="56" height="56"/>
+    <rect x="916" y="578" width="54" height="54"/>
+    <rect x="1006" y="392" width="50" height="48"/>
+    <rect x="1068" y="616" width="44" height="40"/>
+  </g>
+</svg>
