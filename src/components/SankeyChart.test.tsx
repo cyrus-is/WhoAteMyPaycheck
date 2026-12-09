@@ -1,5 +1,5 @@
-import { describe, it, expect } from 'vitest'
-import { render } from '@testing-library/react'
+import { describe, it, expect, vi } from 'vitest'
+import { fireEvent, render, within } from '@testing-library/react'
 import { SankeyChart } from './SankeyChart'
 import type { SankeyData } from '../lib/sankey'
 
@@ -39,5 +39,34 @@ describe('SankeyChart', () => {
 
     const viewBoxHeight = Number(container.querySelector('svg')?.getAttribute('viewBox')?.split(' ')[3])
     expect(viewBoxHeight).toBeGreaterThan(560)
+  })
+
+  it("lists a flow's or a node's rows when clicked, and a node's from the keyboard", () => {
+    const onSelect = vi.fn()
+    const data: SankeyData = {
+      nodes: [
+        { id: 'income:Pay', label: 'Pay', value: 100, color: '#000', transactionIds: ['p'] },
+        { id: 'spending', label: 'Spending', value: 100, color: '#000', transactionIds: ['a', 'b'] },
+        { id: 'cat:Dining', label: 'Dining', value: 100, color: '#000', transactionIds: ['a', 'b'] },
+      ],
+      links: [
+        { source: 'income:Pay', target: 'spending', value: 100, transactionIds: ['p'] },
+        { source: 'spending', target: 'cat:Dining', value: 100, transactionIds: ['a', 'b'] },
+      ],
+      totalIncome: 100,
+      totalExpenses: 100,
+    }
+    const { container } = render(
+      <SankeyChart data={data} mergeThreshold={0} onMergeThresholdChange={() => {}} onSelect={onSelect} />,
+    )
+    const flow = [...container.querySelectorAll('svg path')].find((p) => p.textContent?.startsWith('Spending → Dining'))
+    fireEvent.click(flow!)
+    expect(onSelect).toHaveBeenLastCalledWith({ source: 'spending', target: 'cat:Dining' })
+    // The keyboard reaches the nodes; each flow's rows are its node's
+    expect(flow!.getAttribute('tabindex')).toBeNull()
+
+    fireEvent.keyDown(within(container).getByRole('button', { name: 'List the 1 transaction in Pay' }), { key: 'Enter' })
+    expect(onSelect).toHaveBeenLastCalledWith({ source: 'income:Pay' })
+    expect(container.textContent).toContain('Click a flow or a category to list its transactions.')
   })
 })

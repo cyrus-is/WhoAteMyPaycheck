@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { buildSankeyData, largestColumn, sankeyLayoutHeight } from './sankey'
+import { buildSankeyData, flowLabel, largestColumn, rowsOf, sankeyLayoutHeight } from './sankey'
 import type { SankeyData } from './sankey'
 import type { Transaction } from './types'
 
@@ -311,5 +311,75 @@ describe('sankeyLayoutHeight', () => {
   it('grows so the gaps take half the fullest column and the flows the other half', () => {
     // 48 subcategories: 47 gaps of 12px = 564px, more than the 540 given.
     expect(sankeyLayoutHeight(detailedChart(4, 12), 540, 12)).toBe(2 * 47 * 12)
+  })
+})
+
+describe('buildSankeyData — the rows behind each node and flow', () => {
+  const rows = [
+    INCOME_TX,
+    makeTx({ id: 'd1', category: 'Dining', subcategory: 'Restaurant', amount: 50 }),
+    makeTx({ id: 'd2', category: 'Dining', subcategory: 'Coffee Shop', amount: 20 }),
+    makeTx({ id: 'r1', category: 'Dining', subcategory: 'Restaurant', amount: 5, type: 'credit' }),
+    makeTx({ id: 'g1', category: 'Groceries', subcategory: 'Supermarket', amount: 80 }),
+    makeTx({ id: 't1', category: 'Transfer', subcategory: '', amount: 500 }),
+    // Refunded in full: not drawn
+    makeTx({ id: 'h1', category: 'Health', subcategory: 'Pharmacy', amount: 30 }),
+    makeTx({ id: 'h2', category: 'Health', subcategory: 'Pharmacy', amount: 30, type: 'credit' }),
+  ]
+  const nodeIds = (data: ReturnType<typeof buildSankeyData>, id: string) =>
+    data.nodes.find((n) => n.id === id)?.transactionIds
+  const linkIds = (data: ReturnType<typeof buildSankeyData>, source: string, target: string) =>
+    data.links.find((l) => l.source === source && l.target === target)?.transactionIds
+
+  it('gives each income source and category drawn, and the flow into it, its rows: refunds with their category, no transfers', () => {
+    const data = buildSankeyData(rows, {})
+    expect(nodeIds(data, 'income:Salary')).toEqual(['income-1'])
+    expect(linkIds(data, 'income:Salary', 'spending')).toEqual(['income-1'])
+    expect(nodeIds(data, 'cat:Dining')).toEqual(['d1', 'd2', 'r1'])
+    expect(linkIds(data, 'spending', 'cat:Dining')).toEqual(['d1', 'd2', 'r1'])
+    expect([...(nodeIds(data, 'spending') ?? [])].sort()).toEqual(['d1', 'd2', 'g1', 'r1'])
+    expect(nodeIds(data, 'cat:Savings')).toBeUndefined()
+  })
+
+  it("gives a node's or a flow's rows and name, or null for one the chart doesn't draw", () => {
+    const data = buildSankeyData(rows, {})
+    const dining = { label: 'Dining', transactionIds: ['d1', 'd2', 'r1'] }
+    expect(rowsOf(data, { source: 'cat:Dining' })).toEqual(dining)
+    expect(rowsOf(data, { source: 'spending', target: 'cat:Dining' })).toEqual(dining)
+    expect(rowsOf(data, { source: 'cat:Health' })).toBeNull()
+    expect(rowsOf(data, { source: 'spending', target: 'cat:Travel' })).toBeNull()
+    expect(rowsOf(data, { source: 'cat:Savings' })).toBeNull()
+  })
+
+  it("lists a corrected row under its new category", () => {
+    const data = buildSankeyData(rows, { d2: 'Shopping' })
+    expect(nodeIds(data, 'cat:Shopping')).toEqual(['d2'])
+    expect(nodeIds(data, 'cat:Dining')).toEqual(['d1', 'r1'])
+  })
+
+  it('gives each subcategory, and the flow into it, its own rows', () => {
+    const data = buildSankeyData(rows, {}, 0.02, {}, 'detailed')
+    expect(nodeIds(data, 'cat:Dining')).toEqual(['d1', 'd2', 'r1'])
+    expect(nodeIds(data, 'sub:Dining/Restaurant')).toEqual(['d1', 'r1'])
+    expect(linkIds(data, 'cat:Dining', 'sub:Dining/Coffee Shop')).toEqual(['d2'])
+  })
+
+  it('puts the rows of income sources merged into Other Income under it', () => {
+    const income = (id: string, description: string, amount: number) =>
+      makeTx({ id, description, amount, type: 'credit', category: 'Income', subcategory: 'Other' })
+    const data = buildSankeyData([
+      income('pay', 'PAYROLL', 5000), income('int', 'INTEREST PAID', 3), income('div', 'DIVIDEND', 4), income('gift', 'BIRTHDAY CHECK', 5),
+    ], {})
+    expect([...(nodeIds(data, 'income:Other Income') ?? [])].sort()).toEqual(['div', 'gift', 'int'])
+    expect([...(linkIds(data, 'income:Other Income', 'spending') ?? [])].sort()).toEqual(['div', 'gift', 'int'])
+  })
+})
+
+describe('flowLabel', () => {
+  const node = (id: string, label: string) => ({ id, label })
+  it('names a flow by its ends, leaving out the Spending node every flow passes', () => {
+    expect(flowLabel(node('income:Salary', 'Salary'), node('spending', 'Spending'))).toBe('Salary')
+    expect(flowLabel(node('spending', 'Spending'), node('cat:Dining', 'Dining'))).toBe('Dining')
+    expect(flowLabel(node('cat:Dining', 'Dining'), node('sub:Dining/Coffee Shop', 'Coffee Shop'))).toBe('Dining → Coffee Shop')
   })
 })

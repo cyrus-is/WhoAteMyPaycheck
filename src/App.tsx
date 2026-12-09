@@ -4,6 +4,8 @@ import { RawTable } from './components/RawTable'
 import { ApiKeyEntry } from './components/ApiKeyEntry'
 import { SankeyChart } from './components/SankeyChart'
 import { TransactionTable } from './components/TransactionTable'
+import { TransactionFilters } from './components/TransactionFilters'
+import { useTableFilters } from './hooks/useTableFilters'
 import { DateFilter } from './components/DateFilter'
 import type { DateRange } from './components/DateFilter'
 import { LensSwitcher } from './components/LensSwitcher'
@@ -17,6 +19,7 @@ import { exportTaxCSV } from './lib/lenses/export'
 import { getStoredApiKey } from './lib/apiKey'
 import { fetchDemoFile } from './lib/demoData'
 import { buildSankeyData } from './lib/sankey'
+import type { ChartPick } from './lib/sankey'
 import { useCategorization } from './hooks/useCategorization'
 import { useTaxLens } from './hooks/useTaxLens'
 import { useBudget } from './hooks/useBudget'
@@ -286,6 +289,17 @@ export function App({ saved = NOTHING_KEPT }: AppProps) {
   ])
 
   const sankeyIsEmpty = sankeyData !== null && sankeyData.nodes.length <= 1
+
+  // The table's own filters, and the chart node or flow clicked to list its rows
+  const tableFilters = useTableFilters(filteredTransactions, cat.overrides, sankeyData)
+  const tableRef = useRef<HTMLDivElement>(null)
+  const pickFlow = tableFilters.pick
+  // Kept the same between renders: the chart redraws whenever its onSelect changes
+  const handleSelectFlow = useCallback((pick: ChartPick) => {
+    pickFlow(pick)
+    const still = window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches ?? false
+    tableRef.current?.scrollIntoView?.({ behavior: still ? 'auto' : 'smooth', block: 'start' })
+  }, [pickFlow])
 
   const anomalies = useMemo(
     () => cat.hasCategorized && activeLens === 'spending'
@@ -567,6 +581,7 @@ export function App({ saved = NOTHING_KEPT }: AppProps) {
                 data={sankeyData}
                 mergeThreshold={mergeThreshold}
                 onMergeThresholdChange={setMergeThreshold}
+                onSelect={handleSelectFlow}
                 width={cat.categorizationMode === 'detailed' && activeLens === 'spending' ? 1200 : undefined}
                 height={cat.categorizationMode === 'detailed' && activeLens === 'spending' ? 560 : undefined}
                 budgetOverlay={people.person === null ? budget.budgetOverlayMap : undefined}
@@ -626,7 +641,21 @@ export function App({ saved = NOTHING_KEPT }: AppProps) {
 
         {cat.allTransactions.length > 0 ? (
           <TransactionTable
-            transactions={filteredTransactions}
+            ref={tableRef}
+            transactions={tableFilters.shown}
+            total={filteredTransactions.length}
+            filters={
+              <TransactionFilters
+                search={tableFilters.search}
+                onSearch={tableFilters.setSearch}
+                category={tableFilters.category}
+                categories={tableFilters.categories}
+                onCategory={tableFilters.setCategory}
+                flow={tableFilters.flow}
+                onClearFlow={tableFilters.clearFlow}
+                onClear={tableFilters.clear}
+              />
+            }
             overrides={cat.overrides}
             correctionInfo={cat.correctionInfo}
             correctionCount={cat.correctionCount}

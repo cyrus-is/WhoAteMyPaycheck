@@ -15,12 +15,16 @@ export interface SankeyNode {
   color: string
   /** Top vendors by spend — populated for expense category nodes only */
   topVendors?: VendorTotal[]
+  /** The transactions the node is made of, so clicking it can list them */
+  transactionIds?: string[]
 }
 
 export interface SankeyLink {
   source: string
   target: string
   value: number
+  /** The transactions the flow carries, so clicking it can list them */
+  transactionIds?: string[]
 }
 
 export interface SankeyData {
@@ -101,23 +105,36 @@ export function buildSankeyData(
 
   // Group income by source label, merging small ones into "Other Income"
   const incomeBySource = new Map<string, number>()
+  const idsBySource = new Map<string, string[]>()
   for (const tx of incomeTransactions) {
     const source = normalizeSource(tx.description)
     incomeBySource.set(source, (incomeBySource.get(source) ?? 0) + tx.amount)
+    pushId(idsBySource, source, tx.id)
   }
 
   // Merge income sources below mergeThreshold into "Other Income"
   const threshold = totalIncome * mergeThreshold
   const mergedIncome = new Map<string, number>()
+  const mergedIds = new Map<string, string[]>()
   let otherIncome = 0
+  const otherIncomeIds: string[] = []
   for (const [source, amount] of incomeBySource) {
     if (amount < threshold && incomeBySource.size > 3) {
       otherIncome += amount
+      otherIncomeIds.push(...(idsBySource.get(source) ?? []))
     } else {
       mergedIncome.set(source, amount)
+      mergedIds.set(source, idsBySource.get(source) ?? [])
     }
   }
-  if (otherIncome > 0) mergedIncome.set('Other Income', otherIncome)
+  if (otherIncome > 0) {
+    mergedIncome.set('Other Income', otherIncome)
+    mergedIds.set('Other Income', otherIncomeIds)
+  }
+
+  // Each category's rows: its expenses and the refunds netted against them
+  const idsByCategory = new Map<string, string[]>()
+  for (const tx of [...expenseTransactions, ...refundTransactions]) pushId(idsByCategory, tx.category, tx.id)
 
   // Group expenses by category, and track vendor totals within each category
   const expenseByCategory = new Map<string, number>()
@@ -154,21 +171,28 @@ export function buildSankeyData(
     label: 'Spending',
     value: Math.min(totalIncome, totalExpenses),
     color: '#4a5568',
+    // The rows of the categories drawn: one refunds bring to $0 or less isn't
+    transactionIds: [...expenseByCategory]
+      .filter(([, amount]) => amount > 0)
+      .flatMap(([category]) => idsByCategory.get(category) ?? []),
   })
 
   // Income source nodes (left side)
   for (const [source, amount] of mergedIncome) {
     const nodeId = `income:${source}`
+    const transactionIds = mergedIds.get(source) ?? []
     nodes.push({
       id: nodeId,
       label: source,
       value: amount,
       color: INCOME_COLOR,
+      transactionIds,
     })
     links.push({
       source: nodeId,
       target: 'spending',
       value: amount,
+      transactionIds,
     })
   }
 
@@ -178,6 +202,10 @@ export function buildSankeyData(
     // subcategory '' (unset) is treated as same as the category name itself.
     const expenseBySubcategory = new Map<string, Map<string, number>>()
     const vendorsBySubcategory = new Map<string, Map<string, number>>()
+    const idsBySubcategory = new Map<string, string[]>()
+    for (const tx of [...expenseTransactions, ...refundTransactions]) {
+      pushId(idsBySubcategory, `${tx.category}/${tx.subcategory || tx.category}`, tx.id)
+    }
 
     for (const tx of expenseTransactions) {
       const sub = tx.subcategory || tx.category   // fallback: use category name
@@ -226,8 +254,9 @@ export function buildSankeyData(
                 .map(([name, amt]) => ({ name, amount: amt }))
             : []
         })(),
+        transactionIds: idsByCategory.get(category) ?? [],
       })
-      links.push({ source: 'spending', target: catNodeId, value: amount })
+      links.push({ source: 'spending', target: catNodeId, value: amount, transactionIds: idsByCategory.get(category) ?? [] })
 
       // Subcategory nodes for this category
       const subMap = expenseBySubcategory.get(category)
@@ -244,14 +273,16 @@ export function buildSankeyData(
                 .slice(0, 5)
                 .map(([name, amt]) => ({ name, amount: amt }))
             : []
+          const transactionIds = idsBySubcategory.get(subKey) ?? []
           nodes.push({
             id: subNodeId,
             label: sub,
             value: subAmt,
             color: nodeColors[category] ?? '#a0aec0',
             topVendors,
+            transactionIds,
           })
-          links.push({ source: catNodeId, target: subNodeId, value: subAmt })
+          links.push({ source: catNodeId, target: subNodeId, value: subAmt, transactionIds })
         }
       }
     }
@@ -269,17 +300,20 @@ export function buildSankeyData(
             .slice(0, 5)
             .map(([name, amt]) => ({ name, amount: amt }))
         : []
+      const transactionIds = idsByCategory.get(category) ?? []
       nodes.push({
         id: nodeId,
         label: category,
         value: amount,
         color: nodeColors[category] ?? '#a0aec0',
         topVendors,
+        transactionIds,
       })
       links.push({
         source: 'spending',
         target: nodeId,
         value: amount,
+        transactionIds,
       })
     }
   }
@@ -301,6 +335,47 @@ export function buildSankeyData(
   }
 
   return { nodes, links, totalIncome, totalExpenses }
+}
+
+/** A node of the chart, or the flow between two: a node has no target */
+export interface ChartPick {
+  source: string
+  target?: string
+}
+
+/** What a picked node or flow lists: its name, and the transactions it is made of */
+export interface ChartRows {
+  label: string
+  transactionIds: string[]
+}
+
+/** The rows of a node or flow as the chart now draws it, or null when the chart has no such node or flow */
+export function rowsOf(data: SankeyData, pick: ChartPick): ChartRows | null {
+  const source = data.nodes.find((n) => n.id === pick.source)
+  if (!source) return null
+  if (pick.target === undefined) {
+    return source.transactionIds?.length ? { label: source.label, transactionIds: source.transactionIds } : null
+  }
+  const target = data.nodes.find((n) => n.id === pick.target)
+  const link = data.links.find((l) => l.source === pick.source && l.target === pick.target)
+  if (!target || !link?.transactionIds?.length) return null
+  return { label: flowLabel(source, target), transactionIds: link.transactionIds }
+}
+
+/**
+ * What a click on a flow lists: the flow between two nodes, named without the
+ * Spending node every flow passes through ("Salary", "Dining", "Dining → Coffee Shop").
+ */
+export function flowLabel(source: { id: string; label: string }, target: { id: string; label: string }): string {
+  if (source.id === 'spending') return target.label
+  if (target.id === 'spending') return source.label
+  return `${source.label} → ${target.label}`
+}
+
+function pushId(map: Map<string, string[]>, key: string, id: string): void {
+  const ids = map.get(key)
+  if (ids) ids.push(id)
+  else map.set(key, [id])
 }
 
 /**
