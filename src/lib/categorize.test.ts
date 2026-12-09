@@ -89,7 +89,7 @@ describe('categorizeTransactions', () => {
     }))
   })
 
-  it('returns a declined batch as unanswered rows after one call, and lets the other batches land', async () => {
+  it('leaves a declined batch out of the results after one call, and lets the other batches land', async () => {
     const mockCreate = await getMockCreate()
     mockCreate
       .mockResolvedValueOnce({ stop_reason: 'refusal', stop_details: { category: 'general_harms' }, content: [] })
@@ -102,8 +102,7 @@ describe('categorizeTransactions', () => {
     const txns = Array.from({ length: 51 }, (_, i) => makeTx({ id: `tx-${i}`, description: `ZQXV KIOSK ${i}` }))
     const results = await categorizeTransactions(txns, 'test-key')
     expect(mockCreate).toHaveBeenCalledTimes(2)
-    expect(results.filter((r) => r.category === 'Other' && r.subcategory === '')).toHaveLength(50)
-    expect(results.find((r) => r.id === 'tx-50')).toEqual({ id: 'tx-50', category: 'Shopping', subcategory: 'General' })
+    expect(results).toEqual([{ id: 'tx-50', category: 'Shopping', subcategory: 'General' }])
 
     // Not cached: the declined rows are sent again, the answered one isn't
     await categorizeTransactions(txns, 'test-key')

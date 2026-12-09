@@ -203,8 +203,8 @@ export async function taxCategorize(
       text = replyText(response)
     } catch (err) {
       // A declined batch doesn't fail the lens: its rows are flagged for review, and aren't
-      // cached, so they're asked about again the next time the lens runs
-      if (err instanceof ClaudeDeclinedError) return requestedIds.map((id) => ({ id, taxArea: 'non-deductible', ambiguous: true }))
+      // cached, so reloading the page asks about them again
+      if (err instanceof ClaudeDeclinedError) return requestedIds.map((id) => ({ id, taxArea: 'non-deductible', ambiguous: true, declined: true }))
       throw err
     }
     const results = parseBatchResponse(text, requestedIds)

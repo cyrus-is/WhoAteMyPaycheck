@@ -2,6 +2,7 @@ import { useCallback, useMemo, useState } from 'react'
 import type { Transaction } from '../lib/types'
 import type { TaxResult, TaxArea } from '../lib/lenses/types'
 import { TAX_AREAS } from '../lib/lenses/types'
+import { declinedNotice } from '../lib/claudeRequest'
 
 export interface TaxLensState {
   taxResults: TaxResult[] | null
@@ -94,6 +95,8 @@ export function useTaxLens(): TaxLensState {
         controller.signal,
       )
       setTaxResults(results)
+      const declined = results.filter((r) => r.declined).length
+      if (declined > 0) setError(declinedNotice(declined, 'tax'))
       return true
     } catch (e) {
       if (!controller.signal.aborted) {

@@ -525,16 +525,16 @@ describe('useCategorization — offline-first classification', () => {
     }
   })
 
-  it("says how many rows Claude didn't categorize, and sends them again on the next run", async () => {
-    // First run: Claude leaves the first row unanswered (a declined batch comes back the same
-    // way, lib/categorize.ts); later runs answer everything
+  it('says how many rows Claude declined, and sends them again on the next run', async () => {
+    // First run: the first row's batch is declined, so it gets no answer (lib/categorize.ts);
+    // later runs answer everything
     let runs = 0
     vi.doMock('../lib/categorize', () => ({
       categorizeTransactions: vi.fn(async (transactions: { id: string }[]) => {
         runs++
-        return transactions.map((tx, i) =>
-          runs === 1 && i === 0 ? { id: tx.id, category: 'Other', subcategory: '' } : { id: tx.id, category: 'Shopping', subcategory: 'Online shopping' },
-        )
+        return transactions
+          .filter((_, i) => runs > 1 || i > 0)
+          .map((tx) => ({ id: tx.id, category: 'Shopping', subcategory: 'Online shopping' }))
       }),
     }))
     try {
@@ -547,7 +547,7 @@ describe('useCategorization — offline-first classification', () => {
       await act(async () => {
         await result.current.handleCategorize()
       })
-      expect(result.current.error).toBe("Claude didn't categorize 1 transaction. Set it by hand, or categorize again to retry.")
+      expect(result.current.error).toBe('Claude declined to categorize 1 transaction, so it was left unchanged. You can set it by hand.')
       expect(result.current.hasCategorized).toBe(true)
       const unanswered = result.current.allTransactions.filter((tx) => tx.subcategory === '')
       expect(unanswered).toHaveLength(1)
@@ -557,6 +557,40 @@ describe('useCategorization — offline-first classification', () => {
       })
       expect(result.current.error).toBeNull()
       expect(result.current.allTransactions.find((tx) => tx.id === unanswered[0].id)).toMatchObject({ category: 'Shopping', subcategory: 'Online shopping' })
+    } finally {
+      vi.doUnmock('../lib/categorize')
+    }
+  })
+
+  it('keeps the categories of rows Claude declines after a mode change', async () => {
+    // Simple mode answers both rows; the detailed run that follows is declined outright
+    let runs = 0
+    vi.doMock('../lib/categorize', () => ({
+      categorizeTransactions: vi.fn(async (transactions: { id: string }[]) => {
+        runs++
+        return runs === 1 ? transactions.map((tx) => ({ id: tx.id, category: 'Shopping', subcategory: 'General' })) : []
+      }),
+    }))
+    try {
+      const { result } = renderHook(() => useCategorization('sk-ant-test-key'))
+      await act(async () => {
+        await result.current.handleFiles([
+          debitCreditFile('checking.csv', ['01/10/2024,SOUTHWIND GADGETS,30.00,', '01/12/2024,EASTWIND CRAFTS,12.00,']),
+        ])
+      })
+      await act(async () => {
+        await result.current.handleCategorize()
+      })
+      act(() => result.current.setCategorizationMode('detailed'))
+      await act(async () => {
+        await result.current.handleCategorize()
+      })
+      expect(runs).toBe(2)
+      expect(result.current.error).toBe('Claude declined to categorize 2 transactions, so they were left unchanged. You can set them by hand.')
+      expect(result.current.allTransactions.map(({ category, subcategory }) => ({ category, subcategory }))).toEqual([
+        { category: 'Shopping', subcategory: 'General' },
+        { category: 'Shopping', subcategory: 'General' },
+      ])
     } finally {
       vi.doUnmock('../lib/categorize')
     }

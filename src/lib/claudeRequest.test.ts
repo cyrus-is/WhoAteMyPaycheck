@@ -84,19 +84,34 @@ describe('replyText', () => {
 describe('the Anthropic SDK', () => {
   // The SDK stays out of the first-load bundle only while every module that imports it is
   // itself reached through import(): a static import anywhere pulls it into the entry chunk
-  const src = resolve(process.cwd(), 'src')
+  const src = resolve(__dirname, '..')
   const sources = readdirSync(src, { recursive: true, encoding: 'utf8' })
     .map((f) => f.replace(/\\/g, '/'))
     .filter((f) => /\.tsx?$/.test(f) && !/\.test\.tsx?$/.test(f))
     .map((f) => ({ file: f, text: readFileSync(resolve(src, f), 'utf8') }))
+  // A static import or re-export of a value (not `import type`), on one line or several, with
+  // either quote, or a bare side-effect import
+  const staticImportOf = (target: string) =>
+    new RegExp(`^\\s*(?:import|export)\\s+(?!type\\b)(?:[^'";]*?\\sfrom\\s+)?['"]${target}['"]`, 'm')
+  const sdk = staticImportOf('@anthropic-ai/sdk(?:/[^\'"]*)?')
+  const lazyModules = staticImportOf('[^\'"]*/(?:categorize|lenses/tax-us)(?:\\.ts)?')
+
+  it('recognizes every form of static import it guards against', () => {
+    expect(sdk.test(`import Anthropic from '@anthropic-ai/sdk'`)).toBe(true)
+    expect(sdk.test(`import {\n  APIError,\n} from "@anthropic-ai/sdk/error"`)).toBe(true)
+    expect(sdk.test(`import '@anthropic-ai/sdk/shims'`)).toBe(true)
+    expect(sdk.test(`import type { Message } from '@anthropic-ai/sdk/resources/messages'`)).toBe(false)
+    expect(lazyModules.test(`import { taxCategorize } from "../lib/lenses/tax-us.ts"`)).toBe(true)
+    expect(lazyModules.test(`export { categorizeTransactions } from './categorize'`)).toBe(true)
+    expect(lazyModules.test(`import { getCached } from './categorizationCache'`)).toBe(false)
+    expect(lazyModules.test(`const { categorizeTransactions } = await import('../lib/categorize')`)).toBe(false)
+  })
 
   it('is imported only by categorization and the tax lens', () => {
-    const importers = sources.filter(({ text }) => /^import (?!type )[^\n]*from '@anthropic-ai\/sdk'/m.test(text))
-    expect(importers.map(({ file }) => file).sort()).toEqual(['lib/categorize.ts', 'lib/lenses/tax-us.ts'])
+    expect(sources.filter(({ text }) => sdk.test(text)).map(({ file }) => file).sort()).toEqual(['lib/categorize.ts', 'lib/lenses/tax-us.ts'])
   })
 
   it('reaches the page only through import(), not a static import of either module', () => {
-    const staticImport = /^(?:import|export) (?!type )[^;]*?from '[^']*\/(?:categorize|lenses\/tax-us)'/m
-    expect(sources.filter(({ text }) => staticImport.test(text)).map(({ file }) => file)).toEqual([])
+    expect(sources.filter(({ text }) => lazyModules.test(text)).map(({ file }) => file)).toEqual([])
   })
 })

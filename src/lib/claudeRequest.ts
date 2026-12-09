@@ -46,3 +46,11 @@ export function replyText(response: Message): string {
   }
   return response.content.flatMap((block) => (block.type === 'text' ? [block.text] : [])).join('')
 }
+
+/** The notice for rows Claude declined: categorization leaves them as they were, the tax lens flags them for review. */
+export function declinedNotice(count: number, task: 'categorize' | 'tax'): string {
+  const rows = `${count} transaction${count === 1 ? '' : 's'}`
+  return task === 'categorize'
+    ? `Claude declined to categorize ${rows}, so ${count === 1 ? 'it was' : 'they were'} left unchanged. You can set ${count === 1 ? 'it' : 'them'} by hand.`
+    : `Claude declined to classify ${rows} for taxes. ${count === 1 ? "It's" : "They're"} flagged for your review.`
+}

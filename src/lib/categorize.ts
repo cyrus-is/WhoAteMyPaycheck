@@ -241,6 +241,10 @@ function parseBatchResponse(text: string, requestedIds: string[], mode = 'simple
   return results
 }
 
+/**
+ * One answer per transaction, except the rows of a batch Claude declines: those are left out,
+ * so each keeps whatever it had (lib/mergeCategorization.ts), and the caller can count them.
+ */
 export async function categorizeTransactions(
   transactions: Transaction[],
   apiKey: string,
@@ -317,10 +321,9 @@ export async function categorizeTransactions(
         }
         return results
       } catch (err) {
-        // A declined batch isn't retried. Its rows come back as skipped placeholders, like a row
-        // Claude leaves out, so the rest of the run still lands; they stay unanswered and uncached
-        // (lib/classification.ts), and the hook says how many.
-        if (err instanceof ClaudeDeclinedError) return requestedIds.map((id) => ({ id, category: 'Other', subcategory: '' }))
+        // A declined batch isn't retried, and its rows get no answer: they keep what they had,
+        // uncached, and the rest of the run still lands
+        if (err instanceof ClaudeDeclinedError) return []
         lastError = err
         if (signal?.aborted) throw new Error('Categorization cancelled.')
         if (attempt < MAX_ATTEMPTS) {

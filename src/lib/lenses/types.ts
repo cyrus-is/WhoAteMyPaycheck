@@ -77,6 +77,8 @@ export interface TaxResult {
   taxArea: TaxArea
   /** Claude flagged this as ambiguous — could plausibly belong to multiple tax areas */
   ambiguous: boolean
+  /** Claude declined this row's batch: flagged ambiguous for review, and not cached */
+  declined?: true
 }
 
 export type EssentialsBucket = 'fixed-essential' | 'variable-essential' | 'easy-cut' | 'discretionary'

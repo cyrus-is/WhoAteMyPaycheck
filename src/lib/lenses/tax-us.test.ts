@@ -86,7 +86,7 @@ describe('taxCategorize', () => {
     mockCreate.mockResolvedValue({ stop_reason: 'refusal', stop_details: { category: 'general_harms' }, content: [] })
     const txns = [makeTx({ id: 'tx-1', description: 'RED CROSS DONATION' })]
 
-    expect(await taxCategorize(txns, 'test-key')).toEqual([{ id: 'tx-1', taxArea: 'non-deductible', ambiguous: true }])
+    expect(await taxCategorize(txns, 'test-key')).toEqual([{ id: 'tx-1', taxArea: 'non-deductible', ambiguous: true, declined: true }])
     expect(mockCreate).toHaveBeenCalledTimes(1)
     await taxCategorize(txns, 'test-key')
     expect(mockCreate).toHaveBeenCalledTimes(2)

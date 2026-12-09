@@ -56,19 +56,19 @@ describe('useTaxLens.fetchTaxResults', () => {
 
     const { ok, setError, setAppState } = await fetchFor(result.current)
     expect(ok).toBe(true)
-    expect(setError).toHaveBeenCalledWith(null)
+    expect(setError.mock.calls).toEqual([[null]])
     expect(setAppState).toHaveBeenLastCalledWith('done')
     expect(result.current.taxResults).toEqual([{ id: 'tx-1', taxArea: 'schedule-a', ambiguous: false }])
   })
 
-  it('flags the rows of a declined batch for review', async () => {
+  it('flags the rows of a declined batch for review, and says so', async () => {
     ;(await getMockCreate()).mockResolvedValue({ stop_reason: 'refusal', stop_details: null, content: [] })
     const { result } = renderHook(() => useTaxLens())
 
     const { ok, setError } = await fetchFor(result.current)
     expect(ok).toBe(true)
-    expect(setError.mock.calls).toEqual([[null]])
-    expect(result.current.taxResults).toEqual([{ id: 'tx-1', taxArea: 'non-deductible', ambiguous: true }])
+    expect(setError).toHaveBeenLastCalledWith("Claude declined to classify 1 transaction for taxes. It's flagged for your review.")
+    expect(result.current.taxResults).toEqual([{ id: 'tx-1', taxArea: 'non-deductible', ambiguous: true, declined: true }])
   })
 
   it('asks for a reload when the tax lens fails to load', async () => {
