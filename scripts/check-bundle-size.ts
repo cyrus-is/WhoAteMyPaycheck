@@ -30,8 +30,8 @@ const MAX_DICT_CHUNK_GZIP_BYTES = 90 * 1024
 // hooks/useSaveVisit.ts, lib/ids.ts and the Forget note load with the page, since the visit is
 // read before the first render. Raised from 135672 for React 19.3.1, whose runtime adds about
 // 8.7 KB gzipped to the entry (measured by building with React 19.2.8 and 19.3.1, nothing else
-// changed).
-const BASELINE_ENTRY_GZIP_BYTES = 144765
+// changed). Lowered from 144765 for Vite 8: Rolldown's output gzips about 5 KB smaller.
+const BASELINE_ENTRY_GZIP_BYTES = 139580
 const MAX_ENTRY_GZIP_GROWTH_BYTES = 2048
 
 function kb(bytes: number): string {
