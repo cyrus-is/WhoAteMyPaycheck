@@ -55,14 +55,22 @@ const TRANSFER_WORD = /\b(?:transfer|xfer|trnsfr|trf|tfr)\b/i
  * name and at the end or before a number ("FROM NORTHWIND CU").
  */
 const ACCOUNT_REF =
-  /\b(?:sav(?:ings?)?|chk|chking|checking|acct|account|brokerage|invest\w*|(?:roth|traditional|trad)\s+ira|ira\s+(?:acct|account|contrib\w*)|401k|hsa|mmkt|money\s+(?:market|mkt)|share(?:\s+draft)?|shr|bank|fcu|credit\s+union|external|internal)(?=\b|\d)|\S\s+cu(?=\s*$|\s+[\d#*.])/i
+  /\b(?:sav(?:ings?)?|chk|chking|checking|acct|account|brokerage|invest\w*|(?:roth|traditional|trad)\s+ira|ira\s+(?:acct|account|contrib\w*)|401k|hsa|mmkt|money\s+(?:market|mkt)|share(?:\s+draft)?|shr|bank|fcu|credit\s+union|external|internal|a\/c|c\/a|s\/a)(?=\b|\d)|\S\s+cu(?=\s*$|\s+[\d#*.])/i
 /**
  * An account number, masked or not, as the first thing after TO/FROM ("TO XXXXXX1234", "FROM
- * 4321 ON 01/10"), not after a name ("TO A LEE ...1234").
+ * 4321 ON 01/10"), not after a name ("TO A LEE ...1234"). A single letter or "A/C" may lead it: a
+ * mask ("X1234"), a credit union's share ("S 0001", "#1234-S01"), a UK account ("A/C 12345678").
  */
-const ACCOUNT_NUMBER = /^(?:[x*.]{2,}\s*)?\d{2,}/i
-/** What follows the last TO or FROM, if the line has either ("TFR FROM CHK TO A LEE": "A LEE"). */
-const targetOf = (description: string): string | undefined => /.*\b(?:to|from)\s+(.*)$/i.exec(description)?.[1]
+const ACCOUNT_NUMBER = /^(?:#|[a-z](?:\/[a-z])?[\s:-]*)?(?:[x*.]{2,}\s*)?\d{2,}/i
+/** A loan's number ("TO L 0050", "L50"), not an account's. */
+const LOAN_NUMBER = /^\W*l\W?\d/i
+/** A bank's name for a transfer it originates ("Deposit from JPMorgan Chase Ext Trnsfr"), or a brokerage sweep ("FID BKG SVC LLC MONEYLINE"). */
+const OWN_ORIGINATOR = /\bext\s+(?:transfer|trnsfr|trf|tfr|xfer)\b|\bmoneylin[ek]\b|\bcitibank(?:\s+na)?\s+(?:transfer|trnsfr|xfer)\b/i
+/**
+ * What follows the last TO or FROM on the line's last line, if it has either ("TFR FROM CHK TO A
+ * LEE": "A LEE"). Anchored, so a long line is read once.
+ */
+const targetOf = (description: string): string | undefined => /^[\s\S]*\b(?:to|from)\s+(.*)$/i.exec(description)?.[1]
 /** A loan, or someone else's account, even where an account word appears ("NORTHWIND BANK LOAN"). */
 const NOT_OWN_ACCOUNT = /\b(?:loans?|mortgage|mtg|lending|heloc|lease)\b|\b(?:acct|account)\s+of\b/i
 /**
@@ -70,11 +78,20 @@ const NOT_OWN_ACCOUNT = /\b(?:loans?|mortgage|mtg|lending|heloc|lease)\b|\b(?:ac
  * ...1234"). Initials are a person ("TFR FROM J K").
  */
 const namesOwnAccount = (target: string): boolean =>
-  !NOT_OWN_ACCOUNT.test(target) && (!/[a-z]/i.test(target) || ACCOUNT_REF.test(target) || ACCOUNT_NUMBER.test(target))
+  !NOT_OWN_ACCOUNT.test(target) &&
+  !LOAN_NUMBER.test(target) &&
+  (!/[a-z]/i.test(target) || ACCOUNT_REF.test(target) || ACCOUNT_NUMBER.test(target))
+/** The plain side of a one-sided transfer may name its originator instead of an account. */
+const namesOwnOriginator = (target: string): boolean => !NOT_OWN_ACCOUNT.test(target) && OWN_ORIGINATOR.test(target)
 /** No TO/FROM, or one that names the user's own account: not money to or from someone else. */
 const notToSomeoneElse = (description: string): boolean => {
   const target = targetOf(description)
   return target === undefined || namesOwnAccount(target)
+}
+/** A plain deposit or withdrawal's side: not to someone else, or from the transfer's originator. */
+const plainOwnSide = (description: string): boolean => {
+  const target = targetOf(description)
+  return target === undefined || namesOwnAccount(target) || namesOwnOriginator(target)
 }
 /**
  * Transfer wording that moves the user's own money: not one to or from a person ("WEB TFR TO A
@@ -638,7 +655,8 @@ const isCardLine = (tx: Transaction): boolean => {
  *      card payment debit with a card side worded as a transfer from the paying account
  *      (CARD_SIDE_TRANSFER). Below a transfer worded on both sides, so a real transfer between
  *      the user's accounts pairs first;
- *  2 — a transfer word on one side and a plain deposit or withdrawal on the other; or a plain
+ *  2 — a transfer word on one side and a plain deposit or withdrawal on the other that names
+ *      no one else after TO/FROM (an account, or the transfer's originator); or a plain
  *      withdrawal and deposit that each name one of the user's accounts after TO/FROM;
  * Never: a peer payment with anything else; a card-side payment line with a bill or a bare
  * transfer (the line is a transfer on its own, so pairing would only hide the debit); ACH
@@ -674,8 +692,8 @@ function pairStrength(debit: Transaction, credit: Transaction): number {
   if (outTransfer && intoTransfer) return 4
   if ((CARD_SIDE_TRANSFER.test(into) || CARD_SIDE_FROM.test(into)) && !REVERSED.test(into) && CARD_PAYMENT_SENT.test(out)) return 3
   // The plain side mustn't name someone else either ("Deposit from ACME INC" is a payment in).
-  if (outTransfer && PLAIN_DEPOSIT.test(into) && notToSomeoneElse(into)) return 2
-  if (intoTransfer && PLAIN_WITHDRAWAL.test(out) && notToSomeoneElse(out)) return 2
+  if (outTransfer && PLAIN_DEPOSIT.test(into) && plainOwnSide(into)) return 2
+  if (intoTransfer && PLAIN_WITHDRAWAL.test(out) && plainOwnSide(out)) return 2
   if (PLAIN_WITHDRAWAL.test(out) && PLAIN_DEPOSIT.test(into) && toOwnAccount(out) && toOwnAccount(into)) return 2
   return 0
 }

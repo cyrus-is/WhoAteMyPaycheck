@@ -26,7 +26,8 @@ export interface MergeContext {
  *  - after a mode change, a row held when the run started and released mid-run drops the
  *    old-mode answer it got back, and gets the offline layers as a row released after the run
  *    does;
- *  - a row Claude skipped is left unanswered, with the offline layers' answer if they have one;
+ *  - a row Claude skipped takes the offline layers' answer if they have one, and otherwise stays
+ *    unanswered, so it is retried;
  *  - every other answered row takes the run's answer.
  */
 export function mergeCategorization(
@@ -54,9 +55,9 @@ export function mergeCategorization(
 }
 
 /**
- * A row Claude left out of its reply: unanswered, at its default category (a credit stays
- * Income), so it is retried; with the offline layers' answer if they have one, as after a mode
- * change, when a row they answered is sent to Claude again.
+ * A row Claude left out of its reply: the offline layers' answer if they have one, as after a
+ * mode change, when a row they answered is sent to Claude again; otherwise unanswered, at its
+ * default category (a credit stays Income), so it is retried.
  */
 function skipped(tx: Transaction): Transaction {
   return withOfflineAnswer({ ...tx, category: defaultCategory(tx.type), subcategory: '', source: undefined })

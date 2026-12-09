@@ -1351,6 +1351,37 @@ describe('detectTransfers — peer payments', () => {
     expect(flagged('Withdrawal to 360 Performance Savings XXXXXXX1234', 'ONLINE TRANSFER FROM CHECKING').has('out')).toBe(true)
   })
 
+  it('reads a single-letter mask, a share ID or a UK account after TO/FROM as an account', () => {
+    const pairs = (out: string, into: string) =>
+      detectTransfers([
+        makeTx({ id: 'out', type: 'debit', amount: 640, sourceFile: 'a.csv', date: new Date('2024-02-01'), description: out }),
+        makeTx({ id: 'in', type: 'credit', amount: 640, sourceFile: 'b.csv', date: new Date('2024-02-02'), description: into }),
+      ])
+    expect([...pairs('TFR TO X1234', 'TFR FROM X5678')].sort()).toEqual(['in', 'out'])
+    expect([...pairs('TFR TO S 0001', 'DEPOSIT')].sort()).toEqual(['in', 'out'])
+    expect([...pairs('TFR TO A/C 12345678', 'TFR FROM A/C 87654321')].sort()).toEqual(['in', 'out'])
+    // A loan's number isn't an account's.
+    expect(pairs('TFR TO L 0050', 'DEPOSIT').has('in')).toBe(false)
+  })
+
+  it("pairs a deposit naming the bank's external transfer with the other bank's transfer", () => {
+    const txns = [
+      makeTx({ id: 'out', type: 'debit', amount: 640, sourceFile: 'a.csv', date: new Date('2024-02-01'), description: 'Online Transfer to  ...5678 transaction#: 19876543210' }),
+      makeTx({ id: 'in', type: 'credit', amount: 640, sourceFile: 'b.csv', date: new Date('2024-02-02'), description: 'Deposit from JPMorgan Chase Ext Trnsfr' }),
+    ]
+    expect([...detectTransfers(txns)].sort()).toEqual(['in', 'out'])
+  })
+
+  it('reads a long plain deposit quickly', () => {
+    const long = 'DEPOSIT ' + 'A '.repeat(10000)
+    const start = performance.now()
+    detectTransfers([
+      makeTx({ id: 'in', type: 'credit', amount: 5, description: long, sourceFile: 'b.csv' }),
+      ...Array.from({ length: 20 }, (_, i) => makeTx({ id: `o${i}`, type: 'debit', amount: 5, description: 'TFR TO SAV 1234', sourceFile: 'a.csv' })),
+    ])
+    expect(performance.now() - start).toBeLessThan(500)
+  })
+
   it('reads initials after TO or FROM as a person, not an account', () => {
     const txns = [
       makeTx({ id: 'out', type: 'debit', amount: 300, sourceFile: 'a.csv', date: new Date('2024-02-01'), description: 'TFR TO J K' }),
