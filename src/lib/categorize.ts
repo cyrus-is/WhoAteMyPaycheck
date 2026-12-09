@@ -3,6 +3,7 @@ import type { Transaction } from './types'
 import { getCached, setCached } from './categorizationCache'
 import { classifyByMerchant } from './merchantLookup'
 import { resolveCategoryAlias } from './categoryAliases'
+import { apiDescription } from './apiDescription'
 
 interface CategorizationResult {
   id: string
@@ -27,7 +28,7 @@ export const SUBCATEGORY_TAXONOMY: Record<string, string[]> = {
   Health:        ['Pharmacy', 'Doctor/Medical', 'Dentist', 'Vision', 'Gym'],
   Subscriptions: ['Streaming', 'Software/SaaS', 'News/Media', 'Cloud Storage'],
   Income:        ['Payroll', 'Freelance', 'Interest', 'Tax Refund', 'Other Income'],
-  Other:         ['Other'],
+  Other:         ['Other', 'Peer Payment', 'Card Payment'],
   Transfer:      ['Transfer'],
 }
 
@@ -98,7 +99,7 @@ Health:        Pharmacy | Doctor/Medical | Dentist | Vision | Gym
 Subscriptions: Streaming | Software/SaaS | News/Media | Cloud Storage
 Income:        Payroll | Freelance | Interest | Tax Refund | Other Income
 Transfer:      Transfer
-Other:         Other
+Other:         Other | Peer Payment | Card Payment
 
 Category rules:
 - Income: salary, payroll, direct deposits, interest earned, tax refunds, side job payments, freelance deposits
@@ -291,7 +292,7 @@ export async function categorizeTransactions(
 
   const runBatch = async (batch: Transaction[]): Promise<CategorizationResult[]> => {
     if (signal?.aborted) throw new Error('Categorization cancelled.')
-    const items = batch.map((tx) => ({ id: tx.id, description: tx.description, amount: tx.amount }))
+    const items = batch.map((tx) => ({ id: tx.id, description: apiDescription(tx.description), amount: tx.amount }))
     const requestedIds = batch.map((tx) => tx.id)
 
     const MAX_ATTEMPTS = 3

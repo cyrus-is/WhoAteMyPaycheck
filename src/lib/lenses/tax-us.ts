@@ -2,6 +2,7 @@ import Anthropic from '@anthropic-ai/sdk'
 import type { Transaction } from '../types'
 import type { TaxArea, TaxResult } from './types'
 import { getTaxCached, setTaxCached } from './taxCache'
+import { apiDescription } from '../apiDescription'
 
 const TAX_AREA_IDS: TaxArea[] = [
   'schedule-a',
@@ -189,7 +190,7 @@ export async function taxCategorize(
 
   const runBatch = async (batch: Transaction[]): Promise<TaxResult[]> => {
     if (signal?.aborted) throw new Error('Tax categorization cancelled.')
-    const items = batch.map((tx) => ({ id: tx.id, description: tx.description, amount: tx.amount }))
+    const items = batch.map((tx) => ({ id: tx.id, description: apiDescription(tx.description), amount: tx.amount }))
     const requestedIds = batch.map((tx) => tx.id)
     const response = await client.messages.create({
       model: 'claude-sonnet-4-6',

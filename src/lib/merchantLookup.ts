@@ -14,6 +14,7 @@
 
 import type { Category } from './types'
 import { normalizeMerchant, PROCESSOR_PREFIXES, stripProcessorPrefix } from './merchant'
+import { CARD_PAYMENT_LABEL, CARD_PAYMENT_NAMED, isAppTopUp, isPeerPayment, isPeerReturned, isReturnedItem, PEER_CARD_PAYMENT } from './transfers'
 
 // Re-exported for callers/tests that used to import processor-prefix handling from here —
 // the canonical implementation now lives in merchant.ts alongside the rest of normalization.
@@ -39,6 +40,16 @@ export interface MerchantRule {
    *  otherwise fire on debit-side text containing the same words (e.g. a brokerage
    *  "TRADE COMMISSION FEE" debit). */
   requiresCredit?: boolean
+  /** Restricts this rule to debit-type transactions: the same words mean something else
+   *  when money comes in (e.g. a brokerage sale, or a peer payment received). */
+  requiresDebit?: boolean
+  /** A further check, in code where a regex would backtrack: the rule matches only if it holds too. */
+  when?: (text: string, type: 'debit' | 'credit' | undefined) => boolean
+  /**
+   * Read the line as the bank wrote it, not its canonical form: normalizeMerchant strips the
+   * purchase words ("CHECKCARD", "POS") that tell a card purchase from a card payment.
+   */
+  rawOnly?: boolean
 }
 
 export interface ClassificationResult {
@@ -673,24 +684,121 @@ const HOUSING: MerchantRule[] = [
   { name: 'Renters Insurance',    pattern: /RENTERS?\s*INS/i,                               category: 'Housing', subcategory: 'Insurance' },
   { name: 'Home Insurance',       pattern: /HOME\s*(?:OWNERS?)?\s*INS/i,                    category: 'Housing', subcategory: 'Insurance' },
 
+  // --- Mortgage — servicers whose descriptors don't always say "mortgage" ---
+  // Debit-only: money in from a servicer (an escrow refund, refinance proceeds) isn't a bill.
+  { name: 'Mr. Cooper',           pattern: /\bMR\.?\s*COOPER\b|\bNATIONSTAR\b/i,             category: 'Housing', subcategory: 'Rent/Mortgage', requiresDebit: true },
+  { name: 'PennyMac',             pattern: /\bPENNYMAC\b/i,                                 category: 'Housing', subcategory: 'Rent/Mortgage', requiresDebit: true },
+  { name: 'LoanCare',             pattern: /\bLOANCARE\b/i,                                 category: 'Housing', subcategory: 'Rent/Mortgage', requiresDebit: true },
+  { name: 'NewRez / Shellpoint',  pattern: /\bNEWREZ\b|\bSHELLPOINT\b/i,                    category: 'Housing', subcategory: 'Rent/Mortgage', requiresDebit: true },
+  { name: 'Cenlar',               pattern: /\bCENLAR\b/i,                                   category: 'Housing', subcategory: 'Rent/Mortgage', requiresDebit: true },
+  { name: 'Dovenmuehle',          pattern: /\bDOVENMUEHLE\b/i,                              category: 'Housing', subcategory: 'Rent/Mortgage', requiresDebit: true },
+  { name: 'Mortgage (generic)',   pattern: /^(?!.*\b(?:LIFE|PROTECTION)\b).*(?:\bMORTGAGE\b|\bMTG\s*(?:PMT|PYMT|PAYMENT|LOAN)\b|\bHOME\s*(?:MTG|LOAN)\b)/i, category: 'Housing', subcategory: 'Rent/Mortgage', generic: true, requiresDebit: true },
+
   // --- Generic keyword rule (PR-2 §2.A) — rent/lease is the single largest line item
   // in most budgets and previously had no generic fallback rule at all. ---
   { name: 'Rent',                 pattern: /\bRENT\b(?!\s*A\s*CAR)|\bLEASE\b|\bLANDLORD\b|\bAPTS?\b|\bAPARTMENTS?\b|\bPROPERTY\s*MANAGEMENT\b/i, category: 'Housing', subcategory: 'Rent', generic: true },
 ]
 
+/** A peer-to-peer app's name. Money received by one is a Transfer; money sent is spending. */
+const PEER_APP = /\bVENMO\b|\bZELLE\b|\bCASH\s*APP\b|SQUARE\s*CASH\b/i
+/** A peer payment received, not one sent and returned (that one is filed with the payments it undoes). */
+const notReturned = (text: string, type: 'debit' | 'credit' | undefined): boolean => !isPeerReturned(text, type)
+/**
+ * The categories whose keyword rules may read a peer line: what people pay each other for (rent,
+ * childcare, tuition, a donation, property tax) and the peer rules themselves. Not a venue, a
+ * restaurant or a clinic, whose words are surnames too ("ZELLE TO JOHN ARENA").
+ */
+const PEER_CATEGORIES: ReadonlySet<Category> = new Set<Category>(['Housing', 'Childcare', 'Education', 'Other', 'Transfer'])
+/**
+ * Not a move to savings at an issuer that is a bank too ("DISCOVER BANK SAVINGS ACH PMT"): savings
+ * wording with no card named. A card paid from savings names the card ("CHASE CARD FROM SAVINGS").
+ */
+const notSavingsMove = (text: string): boolean =>
+  !/\b(?:SAVINGS|SAV|MMKT|MONEY\s*(?:MARKET|MKT))\b/i.test(text) || /\b(?:CARD|CRD|CC)\b|CREDITCARD|BARCLAYCARD|APPLECARD/i.test(text)
+/** On a peer line, CHARITY is a first name ("ZELLE TO CHARITY JONES"): only DONATION or RED CROSS count there. */
+const notAPeerName = (text: string): boolean => !isPeerPayment(text) || /\bDONATION\b|\bRED\s*CROSS\b/i.test(text)
+/**
+ * A card payment that went through: on a debit, not one that bounced ("AMEX EPAYMENT RETURNED"),
+ * which isn't spending. A credit that undoes one lands here, so the two cancel. Never a savings move.
+ */
+const cardPaymentMade = (text: string, type: 'debit' | 'credit' | undefined): boolean =>
+  notSavingsMove(text) && (type === 'credit' || !isReturnedItem(text))
+/** A card payment, on a bank line or, with a card token before its memo, a peer-app line ("VENMO CREDIT CARD PMT"). */
+const cardPayment = (label: RegExp): RegExp =>
+  new RegExp(`^(?:(?!.*(?:${PEER_APP.source}))|(?=${PEER_CARD_PAYMENT.source}))${label.source}`, 'i')
+/**
+ * A biller's own descriptor with a generic card token ("CITY OF ANYTOWN CC PAYMENT", "ANYTOWN
+ * DENTAL CC PMT"): paid by card, not a card payment. It goes to Claude, which can name the bill.
+ */
+const BILLER_WORDS = /\b(?:CITY|COUNTY|TOWN|VILLAGE|STATE\s+OF|DMV|TAX(?:ES)?|TREASURER|COLLECTOR|FINANCE|PARKING|TOLL|COURTS?|SCHOOL|DISTRICT|ISD|UNIV\w*|COLLEGE|UTILIT\w*|WATER|SEWER|ELECTRIC|DENTAL|DENTIST|DOCTOR|MEDICAL|CLINIC|HOSPITAL|OFFICE|LEASING|HOA|PROPERTY|MGMT|PAYMENTUS|OFFICIAL\s+PAYMENTS)\b/i
+const genericCardPayment = (text: string, type: 'debit' | 'credit' | undefined): boolean =>
+  cardPaymentMade(text, type) && !BILLER_WORDS.test(text)
+/** Where a peer payment's keyword rules can send it, so its return goes there too. */
+const RETURN_LANDS_IN: ReadonlySet<Category> = new Set<Category>(['Housing', 'Childcare', 'Education'])
+/**
+ * A transfer-wording rule that leaves peer payments alone. A peer payment sent is spending
+ * however it's worded ("ZELLE TO ... ACH TRANSFER"); one received is claimed earlier, by its
+ * app's credit-only rule.
+ */
+const notPeerPayment = (pattern: RegExp): RegExp =>
+  new RegExp(`^(?!.*(?:${PEER_APP.source})).*(?:${pattern.source})`, 'i')
+
 const TRANSFER: MerchantRule[] = [
-  { name: 'Venmo',                pattern: /\bVENMO\b/i,                                    category: 'Transfer', subcategory: 'Transfer' },
-  { name: 'Zelle',                pattern: /\bZELLE\b/i,                                    category: 'Transfer', subcategory: 'Transfer' },
-  { name: 'Cash App',             pattern: /CASH\s*APP|SQUARE\s*CASH/i,                     category: 'Transfer', subcategory: 'Transfer' },
-  { name: 'PayPal Transfer',      pattern: /PAYPAL\s*(?:TRANSFER|INST\s*XFER)/i,            category: 'Transfer', subcategory: 'Transfer' },
+  // Topping up the user's own peer-app balance moves money, it doesn't spend it.
+  { name: 'Peer App Top-up',      pattern: PEER_APP, when: isAppTopUp, category: 'Transfer', subcategory: 'Transfer', generic: true, requiresDebit: true },
+  // Peer-to-peer apps. Money in is usually a reimbursement or a move from the user's own
+  // account, so it stays a Transfer. Money out usually pays a person (a sitter, a cleaner),
+  // which is spending: see 'Peer Payment' in OTHER, last, so a rent or mortgage paid by Zelle
+  // still reaches its Housing rule. A payment to the user's own account elsewhere is caught
+  // by transfers.ts's cross-file pairing when both accounts are loaded. Generic: the app's name
+  // isn't the vendor, so display grouping uses the payee, not one "Zelle" bucket.
+  // A payment received, taken back: undoes a transfer, so it is one.
+  { name: 'Peer Receipt Reversed', pattern: PEER_APP, when: isPeerReturned, category: 'Transfer', subcategory: 'Transfer', generic: true, requiresDebit: true },
+  { name: 'Venmo',                pattern: /\bVENMO\b/i,                                    when: notReturned, category: 'Transfer', subcategory: 'Transfer', generic: true, requiresCredit: true },
+  { name: 'Zelle',                pattern: /\bZELLE\b/i,                                    when: notReturned, category: 'Transfer', subcategory: 'Transfer', generic: true, requiresCredit: true },
+  { name: 'Cash App',             pattern: /\bCASH\s*APP\b|SQUARE\s*CASH\b/i,                     when: notReturned, category: 'Transfer', subcategory: 'Transfer', generic: true, requiresCredit: true },
+  { name: 'PayPal Transfer',      pattern: notPeerPayment(/PAYPAL\s*(?:TRANSFER|INST\s*XFER)/),  category: 'Transfer', subcategory: 'Transfer' },
   { name: 'Wise (TransferWise)',  pattern: /\bWISE\b.*(?:TRANSFER|PAYMENT)|TRANSFERWISE/i,  category: 'Transfer', subcategory: 'Transfer' },
-  { name: 'Wire Transfer',        pattern: /WIRE\s*(?:TRANSFER|TRF|PAYMENT)/i,              category: 'Transfer', subcategory: 'Transfer' },
-  // "CREDIT" dropped from this alternation: ACH credits are frequently payroll/freelance
-  // income lacking the word "PAYROLL" and were being swallowed here with full confidence
-  // (§1.4a #10) — demoted to the narrower Income rules below (processed first anyway).
-  { name: 'ACH Transfer',         pattern: /ACH\s*(?:TRANSFER|DEBIT|PMT)/i,                 category: 'Transfer', subcategory: 'Transfer' },
+  { name: 'Wire Transfer',        pattern: notPeerPayment(/WIRE\s*(?:TRANSFER|TRF|PAYMENT)/),    category: 'Transfer', subcategory: 'Transfer' },
+  // Only "ACH TRANSFER" says transfer. "ACH DEBIT" and "ACH PMT" are how banks label any
+  // bill paid by ACH (a mortgage, tuition, a utility), so those rows fall through to the
+  // merchant rules. transfers.ts doesn't pair on ACH alone either: a move worded only that way
+  // ("ACH DEBIT ALLY BANK") stays visible until the user corrects it.
+  // "CREDIT" was dropped earlier for the same reason: ACH credits are often payroll or
+  // freelance income (§1.4a #10).
+  { name: 'ACH Transfer',         pattern: notPeerPayment(/ACH\s*TRANSFER/),                     category: 'Transfer', subcategory: 'Transfer' },
+  // An ACH debit that ends in transfer wording ("ACH DEBIT ALLY BANK TRANSFER", "ACH DEBIT A2A
+  // TRANSFER 0012", "... TFR TO SAVINGS"), but not a fee, a balance transfer or a bill, nor a payee
+  // with TRANSFER in its name ("... MONEY TRANSFER", "... TRANSFER AND STORAGE", "... AIRPORT
+  // TRANSFER"). Not "ACH PAYMENT", which names a payee more often than a move.
+  { name: 'ACH Debit Transfer',   pattern: notPeerPayment(/^(?=.*\bACH\s*(?:DEBIT|PMT)\b)(?!.*\b(?:INS|INSURANCE|LOAN|LN|HELOC|MORTGAGE|MTG|BILL|UTIL\w*|TAX|FEES?|SUBSCRIPTION|RENT|529|COLLEGE|EDUCATION|TITLE|BALANCE|WIRE|TUITION|MONEY\s+TRANSFER|WESTERN\s+UNION|MONEYGRAM|REMITLY|WORLDREMIT|XOOM|DOMAIN|AIRPORT|SHUTTLE)\b).*(?:\b(?:TRANSFER|TFR|TRNSFR|A2A)\b(?=\s*(?:$|[#*\dX]|TO\b|FROM\b|ID\b|REF\b|RETURN(?:ED)?\b|REVERS(?:AL|ED)\b|RTN\b|NSF\b|REJECTED\b|CANCELL?ED\b))|\bACC(?:OUN)?T\s+TO\s+ACC(?:OUN)?T\b)/), category: 'Transfer', subcategory: 'Transfer', generic: true, requiresDebit: true },
+  // An ACH debit to an account of the user's own, named as one: TO or FROM an account type ("ACH
+  // DEBIT TO SAVINGS", "TO CHK 5678", "TO SHARE ACCT 0001"), an account type then ACCT ("...
+  // SAVINGS ACCT XXXX1234", "BROKERAGE ACCOUNT"), an IRA, HSA or CD contribution, a high-yield or
+  // money-market account, "EXT ACCT", a savings app. A bank's name with SAVINGS alone ("ACH DEBIT
+  // MARCUS SAVINGS") reads the same as a thrift's, which a loan is paid to ("ACH PAYMENT PEOPLES
+  // SAVINGS 0012345"), so it stays visible; so does a fee, rent or a 529 plan.
+  { name: 'ACH to Savings',       pattern: notPeerPayment(/^(?=.*\bACH\s*(?:DEBIT|PMT|PAYMENT)\b)(?!.*\b(?:INS|INSURANCE|LOAN|LN|HELOC|AUTO\s+(?:LOAN|PAY|PMT|PYMT|FIN\w*)|MORTGAGE|MTG|CARD|CRD|BILL|UTIL\w*|TAX|FEES?|SUBSCRIPTION|RENT|529|COLLEGE|EDUCATION)\b)(?:.*(?:\b(?:TO|FROM)\s+(?:MY\s+)?(?:EXT(?:ERNAL)?\s+)?(?:SAVINGS|SAV(?!-)|SVGS|CHECKING|CHK|SHARE(?=\s+(?:ACCT|ACCOUNT|SAVINGS|\d))|SHARES|MONEY\s*(?:MARKET|MKT)|MMKT)\b|\bACH\s*(?:DEBIT|PMT|PAYMENT)\s+(?:SAVINGS|SAV(?!-)|SVGS|CHECKING|CHK|SHARE(?=\s+(?:ACCT|ACCOUNT|SAVINGS|\d))|SHARES|MONEY\s*(?:MARKET|MKT)|MMKT)\s+(?:ACCT|ACCOUNT|#|X{2,}|\*|\d)|\b(?:SAVINGS|SAV(?!-)|SVGS|CHECKING|CHK|SHARES?|MONEY\s*(?:MARKET|MKT)|MMKT|BROKERAGE|INVESTMENT)\s+(?:ACCT|ACCOUNT)\b|\b(?:ROTH|TRAD(?:ITIONAL)?|SEP)\s+IRA\b|\bIRA\s+(?:ACCT|ACCOUNT|CONTRIB\w*|DEPOSIT)\b|\bHSA\s+CONTRIB\w*|\b(?:CD|CERTIFICATE)\s+(?:ACCT|ACCOUNT)\b|\bTO\s+CD(?:\s+\d+)?(?:\s+(?:RETURN(?:ED)?|REVERS(?:AL|ED)|RTN|NSF|REJECTED|CANCELL?ED))?\s*$|\bMMKT\b|\bHYSA\b|\bHIGH\s+YIELD\s+SAVINGS\b|\bEXT(?:ERNAL)?\s+(?:ACCT|ACCOUNT)\b|\bDIGIT\s+SAVINGS\b|\bQAPITAL\b|\bAUTOMATIC\s+SAVINGS\b)|\s*ACH\s*DEBIT\s+(?:SAVINGS|MONEY\s*(?:MARKET|MKT)|EXTERNAL(?:\s+WITHDRAWAL)?)(?:\s+(?:RETURN(?:ED)?|REVERSAL|REVERSED|RTN|NSF))?\s*$)/), category: 'Transfer', subcategory: 'Transfer', generic: true, requiresDebit: true },
+  // A credit card payment made from a bank account. transfers.ts pairs it with the card's own
+  // statement when that file is loaded, and both sides become a Transfer. Unpaired, it's the
+  // only record of that card's spending in the loaded files, so it counts as spending under
+  // its own label rather than vanishing. Debit-only: the card side is a transfers.ts match.
+  // Named wording here (an issuer, a bank with a card word, a token no biller writes, a store
+  // card); a generic token alone ("CC PAYMENT") only after every biller's own rule, in OTHER, since
+  // billers write it too ("TUITION CC PAYMENT"). A peer payment only with a card token before its
+  // memo: a payee can be named like an issuer ("Zelle payment to Citi Garcia"), and a memo can say
+  // anything ("... FOR CARD PMT").
+  { name: 'Card Payment',         pattern: cardPayment(CARD_PAYMENT_NAMED), when: cardPaymentMade, category: 'Other', subcategory: 'Card Payment', generic: true, requiresDebit: true, rawOnly: true },
+  // Money put into a brokerage or robo-advisor is saving, not spending. Debit-only: money
+  // coming back (a sale, a dividend, RSU proceeds) is income the user should see. Names that
+  // other businesses share (Fidelity & Guaranty Life, Merrill Gardens, Vanguard Cleaning) need
+  // brokerage wording next to them: not a bare ACH, which any bill paid electronically carries.
+  // A fee, subscription, insurance, loan or rent row is spending, and a donor-advised fund
+  // gift ("FIDELITY CHARITABLE") is a donation.
+  // Not a peer payment: a payee's surname can be a broker's ("VENMO TO ANNA FIDELITY XFER").
+  { name: 'Brokerage Contribution', pattern: notPeerPayment(/^(?!.*\b(?:FEE|FEES|SUBSCRIPTION|INS|INSURANCE|LIFE|TITLE|ANNUITY|MORTGAGE|MTG|LOAN|RENT|CHARITABLE|CHARITY|DONATION|DONOR|GIFT|GRANT|529|COLLEGE|EDUCATION|CARD|CRD)\b)(?:.*\b(?:WEALTHFRONT|BETTERMENT|M1\s*FINANCE|E\s*\*\s*TRADE|ETRADE|FID\s*BKG|TD\s*AMERITRADE|INTERACTIVE\s*BROKERS|WEBULL|EDWARD\s*JONES|T\s*ROWE\s*PRICE|STASH\s*INVEST|SOFI\s*INVEST|ALLY\s*INVEST|TREASURY\s*DIRECT|TREASURYDIRECT)\b|.*\b(?:VANGUARD|FIDELITY|SCHWAB|MERRILL|ACORNS|TIAA|EMPOWER)\b.*\b(?:INVEST(?:MENTS?|ING|OR|ORS)?|BROKERAGE|BROKER|CONTRIB\w*|MONEYLINK|MONEYLINE|BUY|IRA|ROTH|401K|TRANSFER|XFER|TFR)\b|.*\bEMPOWER\s+RETIREMENT\b|^\s*ACH\s*(?:DEBIT|PMT|PAYMENT)\s+(?:TO\s+)?BROKERAGE(?:\s+(?:RETURN(?:ED)?|REVERS(?:AL|ED)|RTN|NSF|REJECTED|CANCELL?ED))?\s*$|(?!.*\b(?:GOLD|MEMBERSHIP)\b)(?:.*\bROBINHOOD\b(?=.*\b(?:FUNDS|SECURITIES|MARKETS|CRYPTO|FINANCIAL|ACH|DES|PMT|PAYMENT|AUTOPAY)\b)|.*\b(?:ACH|WITHDRAWAL)\b.*\bROBINHOOD\b))/), category: 'Transfer', subcategory: 'Transfer', generic: true, requiresDebit: true },
   // --- Generic keyword rule (PR-2 §2.A) ---
-  { name: 'Account Transfer',     pattern: /\bTRANSFER\s*(?:TO|FROM)\s*(?:CHECKING|SAVINGS?|SAV|ACCT|ACCOUNT)\b/i, category: 'Transfer', subcategory: 'Transfer', generic: true },
+  { name: 'Account Transfer',     pattern: notPeerPayment(/\bTRANSFER\s*(?:TO|FROM)\s*(?:CHECKING|SAVINGS?|SAV|ACCT|ACCOUNT)\b/), category: 'Transfer', subcategory: 'Transfer', generic: true },
 ]
 
 const INCOME: MerchantRule[] = [
@@ -715,7 +823,7 @@ const INCOME: MerchantRule[] = [
   // Negative guard: an ACH credit that also mentions a transfer/peer-payment/savings
   // keyword is a Transfer, not payroll (e.g. "ACH CREDIT VENMO CASHOUT",
   // "ACH CREDIT BROKERAGE TRANSFER") — this catch-all must not outrank those.
-  { name: 'ACH Credit (payroll)', pattern: /ACH\s*CREDIT\b(?!.*\b(?:TRANSFER|XFER|VENMO|ZELLE|PAYPAL|SAVINGS?|BROKERAGE)\b)/i, category: 'Income', subcategory: 'Payroll', generic: true, requiresCredit: true },
+  { name: 'ACH Credit (payroll)', pattern: /ACH\s*CREDIT\b(?!.*\b(?:TRANSFER|XFER|VENMO|ZELLE|CASH\s*APP|SQUARE\s*CASH|PAYPAL|SAVINGS?|BROKERAGE|RETURN(?:ED)?|REVERSAL|RTN|NSF)\b)/i, category: 'Income', subcategory: 'Payroll', generic: true, requiresCredit: true },
 ]
 
 const CHILDCARE: MerchantRule[] = [
@@ -784,7 +892,8 @@ const EDUCATION: MerchantRule[] = [
   { name: 'College Board',        pattern: /COLLEGE\s*BOARD|COLLEGEBOARD/i,                    category: 'Education', subcategory: 'Test Prep' },
   { name: 'ACT Inc',              pattern: /\bACT\s*INC\b/i,                                  category: 'Education', subcategory: 'Test Prep' },
 
-  // --- Generic patterns ---
+  // --- K-12 tuition processors and generic tuition ---
+  { name: 'FACTS Tuition',        pattern: /\bFACTS\s*(?:MGMT|MANAGEMENT|TUITION)\b/i,       category: 'Education', subcategory: 'Tuition' },
   { name: 'Tuition (generic)',    pattern: /\bTUITION\b/i,                                    category: 'Education', subcategory: 'Tuition', generic: true },
 ]
 
@@ -792,8 +901,16 @@ const EDUCATION: MerchantRule[] = [
 // (docs/classification-improvement-fable.md §1.4d / §5 flags Donations and Taxes as
 // follow-up taxonomy work) — mapped onto the existing 'Other' category for now.
 const OTHER: MerchantRule[] = [
-  { name: 'Donation',              pattern: /\bDONATION\b|\bCHARITY\b|\bRED\s*CROSS\b/i,       category: 'Other', subcategory: 'Donation', generic: true },
+  // A card payment worded only with a generic token ("CREDIT CARD PAYMENT"), when no biller's rule
+  // above claimed the line (see 'Card Payment' in TRANSFER).
+  { name: 'Card Payment (generic)', pattern: cardPayment(CARD_PAYMENT_LABEL), when: genericCardPayment, category: 'Other', subcategory: 'Card Payment', generic: true, requiresDebit: true, rawOnly: true },
+  { name: 'Donation',              pattern: /\bDONATION\b|\bCHARITY\b|\bRED\s*CROSS\b/i,       when: notAPeerName, category: 'Other', subcategory: 'Donation', generic: true },
   { name: 'Property Tax',          pattern: /\bPROPERTY\s*TAX\b/i,                             category: 'Other', subcategory: 'Property Tax', generic: true },
+  // A peer payment sent, returned, when no keyword rule above claimed it: filed with the payments
+  // it undoes, so the two cancel. One whose payment went to Housing (rent) is claimed there too.
+  { name: 'Peer Payment Returned', pattern: PEER_APP, when: isPeerReturned, category: 'Other', subcategory: 'Peer Payment', generic: true, requiresCredit: true },
+  // Money sent by a peer-to-peer app, when no generic keyword rule above recognized the payee.
+  { name: 'Peer Payment',          pattern: PEER_APP, category: 'Other', subcategory: 'Peer Payment', generic: true, requiresDebit: true },
 ]
 
 // ---------------------------------------------------------------------------
@@ -806,7 +923,8 @@ const OTHER: MerchantRule[] = [
 export const ALL_RULES: MerchantRule[] = [
   // Income first — we want payroll to win before a generic pattern
   ...INCOME,
-  // Transfer — Venmo/Zelle before generic patterns
+  // Transfer — peer payments received, card payments and transfer wording before generic patterns
+  // (peer payments sent resolve last, in OTHER)
   ...TRANSFER,
   // Subscriptions early — Apple/Google subs should win before "Apple Store"
   ...SUBSCRIPTIONS,
@@ -838,10 +956,21 @@ export const ALL_RULES: MerchantRule[] = [
 // Public API
 // ---------------------------------------------------------------------------
 
-function matchRules(text: string, type: 'debit' | 'credit' | undefined): ClassificationResult | null {
+function matchRules(text: string, type: 'debit' | 'credit' | undefined, canonical: boolean): ClassificationResult | null {
+  // A peer payment names a person, whose surname can be a brand ("ZELLE TO PARIS HILTON") or a
+  // keyword ("JOHN ARENA"): only the PEER_CATEGORIES keyword rules read it.
+  const peer = isPeerPayment(text)
+  // A peer payment returned lands where the payment did, a debit-only rule's too ("... MORTGAGE").
+  const peerReturn = peer && type === 'credit' && isPeerReturned(text, type)
+  // A bill's or card payment's return lands where the payment did ("AMEX EPAYMENT RETURN", "ACH
+  // DEBIT ROCKET MORTGAGE REVERSAL"), so the two cancel; a refund isn't one.
+  const itemReturn = !peer && type === 'credit' && isReturnedItem(text)
   for (const rule of ALL_RULES) {
     if (rule.requiresCredit && type === 'debit') continue
-    if (rule.pattern.test(text)) {
+    if (rule.requiresDebit && type === 'credit' && !itemReturn && !(peerReturn && RETURN_LANDS_IN.has(rule.category))) continue
+    if (rule.rawOnly && canonical) continue
+    if (peer && !(rule.generic && PEER_CATEGORIES.has(rule.category))) continue
+    if (rule.pattern.test(text) && (!rule.when || rule.when(text, type))) {
       return {
         category: rule.category,
         subcategory: rule.subcategory,
@@ -865,7 +994,7 @@ function matchRules(text: string, type: 'debit' | 'credit' | undefined): Classif
  * normalizer existed.
  *
  * @param rawDescription - The raw description from the bank CSV
- * @param type - 'debit' | 'credit', when known — gates rules marked `requiresCredit`
+ * @param type - 'debit' | 'credit', when known — gates rules marked `requiresCredit` or `requiresDebit`
  */
 export function classifyByMerchant(
   rawDescription: string,
@@ -874,11 +1003,11 @@ export function classifyByMerchant(
   const raw = rawDescription.trim().toUpperCase()
   if (!raw) return null
 
-  const rawMatch = matchRules(raw, type)
+  const rawMatch = matchRules(raw, type, false)
   if (rawMatch) return rawMatch
 
   const { canonical } = normalizeMerchant(rawDescription)
-  if (canonical && canonical !== raw) return matchRules(canonical, type)
+  if (canonical && canonical !== raw) return matchRules(canonical, type, true)
 
   return null
 }

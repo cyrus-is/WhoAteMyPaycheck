@@ -409,7 +409,7 @@ chase-checking.csv,TRADER JOE S #123,68.92,debit,Groceries,Specialty Food,Food &
 chase-checking.csv,PLANET FITNESS 0032,24.99,debit,Health,Gym,Health & Wellness
 chase-checking.csv,APPLE.COM/BILL,2.99,debit,Subscriptions,Software/SaaS,Entertainment
 chase-checking.csv,AT&T *PAYMENT,89,debit,Housing,Phone Bill,Bills & Utilities
-chase-checking.csv,VENMO PAYMENT,80,debit,Transfer,Transfer,Transfer
+chase-checking.csv,VENMO PAYMENT,80,debit,Other,Peer Payment,Transfer
 chase-checking.csv,INTEREST PAYMENT,4.18,credit,Income,Interest,Interest
 chase-checking.csv,RENT PAYMENT - OAKWOOD APTS,1850,debit,Housing,Rent,Home
 chase-checking.csv,WHOLEFDS #10 MARKET ST,82.33,debit,Groceries,Specialty Food,Food & Drink
@@ -629,7 +629,7 @@ credit-union-checking.csv,TARGET,57.32,debit,Shopping,Department Store,
 credit-union-checking.csv,CHEESECAKE FACTORY,78.9,debit,Dining,Restaurant,
 credit-union-checking.csv,COMCAST,109.99,debit,Housing,Internet/Cable,
 credit-union-checking.csv,TRADER JOES,55.88,debit,Groceries,Specialty Food,
-credit-union-checking.csv,ZELLE PAYMENT TO ALEX,650,debit,Transfer,Transfer,
+credit-union-checking.csv,ZELLE PAYMENT TO ALEX,650,debit,Other,Peer Payment,
 credit-union-checking.csv,CVS PHARMACY,14.29,debit,Health,Pharmacy,
 credit-union-checking.csv,DOORDASH,9.99,debit,Dining,Food Delivery,
 credit-union-checking.csv,INTEREST EARNED,3.98,credit,Income,Interest,

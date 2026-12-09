@@ -5,6 +5,7 @@
  */
 
 import { classifyByMerchant } from './merchantLookup'
+import { peerParty } from './transfers'
 import { normalizeMerchant } from './merchant'
 
 /** Strip a disambiguating "(...)" suffix from a merchant rule name, e.g.
@@ -12,6 +13,18 @@ import { normalizeMerchant } from './merchant'
  *  merchantLookup.ts's rules readable for developers; they're not meant for display. */
 function cleanDisplayName(name: string): string {
   return name.replace(/\s*\([^)]*\)\s*$/, '')
+}
+
+/**
+ * The vendor a peer payment is shown under: the app and the payee ("Zelle Jane Sitter"), or the
+ * app alone when the line names nobody ("VENMO PAYMENT 1023456789": "Venmo"). Not the raw line,
+ * whose IDs and dates would make each payment its own vendor. Undefined for anything else.
+ */
+function peerVendor(description: string): string | undefined {
+  const party = peerParty(description)
+  if (!party) return undefined
+  const name = party.name.map((w) => w[0] + w.slice(1).toLowerCase()).join(' ')
+  return name === '' ? party.app : `${party.app} ${name}`
 }
 
 /**
@@ -29,6 +42,8 @@ function cleanDisplayName(name: string): string {
 export function normalizeVendorName(description: string): string {
   const match = classifyByMerchant(description)
   if (match && !match.generic) return cleanDisplayName(match.merchant)
+  const peer = peerVendor(description)
+  if (peer) return peer
 
   const { canonical } = normalizeMerchant(description)
   if (!canonical) return description.trim()
@@ -59,8 +74,9 @@ const VENDOR_INDICATOR_PATTERNS: RegExp[] = [
 export function isMerchantCredit(description: string): boolean {
   // A classified merchant is only a "credit that isn't income" if the merchant itself is
   // a spending category (Amazon, Tesco…) — classifyByMerchant also resolves real income
-  // (payroll, freelance, bonuses…), which must NOT be excluded here.
-  const match = classifyByMerchant(description)
+  // (payroll, freelance, bonuses…), which must NOT be excluded here. Typed as a credit so
+  // debit-only rules (a brokerage contribution, a card payment) don't claim money coming in.
+  const match = classifyByMerchant(description, 'credit')
   if (match && match.category !== 'Income') return true
   return VENDOR_INDICATOR_PATTERNS.some((pattern) => pattern.test(description))
 }

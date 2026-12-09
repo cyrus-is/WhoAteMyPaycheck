@@ -168,4 +168,14 @@ describe('taxCategorize', () => {
     expect(mockCreate).toHaveBeenCalledTimes(3)
     expect(results).toHaveLength(110)
   })
+
+  it("sends descriptions without the holder's name or account numbers", async () => {
+    const mockCreate = await getMockCreate()
+    mockCreate.mockResolvedValue({ content: [{ type: 'text', text: JSON.stringify([{ id: 'ach', taxArea: 'none', ambiguous: false }]) }] })
+    await taxCategorize([makeTx({ id: 'ach', description: 'NORTHWIND RO 27 DES:CPC-CLIENT ID:XXXXX1234 INDN:ALEX DOE CO ID:9000313004 PPD' })], 'test-key')
+    const sent = JSON.stringify(mockCreate.mock.calls[0][0].messages)
+    expect(sent).toContain('NORTHWIND RO 27')
+    expect(sent).not.toContain('ALEX DOE')
+    expect(sent).not.toContain('XXXXX1234')
+  })
 })

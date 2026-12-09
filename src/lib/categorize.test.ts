@@ -309,3 +309,45 @@ describe('categorizeTransactions — detailed mode subcategory enforcement', () 
     expect(callArgs.system).not.toContain('Rent/Mortgage')
   })
 })
+
+describe('categorizeTransactions — peer payments stay offline', () => {
+  beforeEach(async () => {
+    clearCache()
+    const mockCreate = await getMockCreate()
+    mockCreate.mockReset()
+  })
+
+  it("categorization never sends a peer payment, or its recipient's name, to the API", async () => {
+    // A mode-change re-run sends every non-Transfer row; outgoing Zelle/Venmo rows are no
+    // longer Transfers, so the offline layer must resolve them before any request is built.
+    const mockCreate = await getMockCreate()
+    const results = await categorizeTransactions(
+      [makeTx({ id: 'p2p', description: 'ZELLE*JANE SITTER', type: 'debit', amount: 280 })],
+      'sk-ant-test',
+    )
+    expect(mockCreate).not.toHaveBeenCalled()
+    expect(results).toEqual([{ id: 'p2p', category: 'Other', subcategory: 'Peer Payment' }])
+  })
+})
+
+describe('categorizeTransactions — bank fields stay out of the request', () => {
+  beforeEach(async () => {
+    clearCache()
+    const mockCreate = await getMockCreate()
+    mockCreate.mockReset()
+  })
+
+  it('sends the stripped description to the API', async () => {
+    const mockCreate = await getMockCreate()
+    mockCreate.mockResolvedValue(mockResponse([{ id: 'ach', category: 'Other', subcategory: 'Other' }]))
+    await categorizeTransactions(
+      [makeTx({ id: 'ach', description: 'NORTHWIND RO 27 DES:CPC-CLIENT ID:XXXXX1234 INDN:ALEX DOE CO ID:9000313004 PPD', amount: 88 })],
+      'sk-ant-test',
+    )
+    const sent = JSON.stringify(mockCreate.mock.calls[0][0].messages)
+    expect(sent).toContain('NORTHWIND RO 27')
+    expect(sent).not.toContain('ALEX DOE')
+    expect(sent).not.toContain('XXXXX1234')
+    expect(sent).not.toContain('9000313004')
+  })
+})

@@ -191,8 +191,8 @@ const MERCHANT_SOURCES: MerchantSource[] = [
   { phrase: 'COURSERA', category: 'Education', subcategory: 'Online Course' },
 
   // --- Transfer / Income ---
-  { phrase: 'VENMO', category: 'Transfer', subcategory: 'Transfer' },
-  { phrase: 'ZELLE', category: 'Transfer', subcategory: 'Transfer' },
+  // No peer apps (Venmo, Zelle): merchantLookup.ts's rules read them in both directions, and
+  // a returned payment ("ZELLE PAYMENT RETURNED ...") must reach its rule before a plain one.
   // requiresCredit: these phrases also appear on debit-side text describing the same
   // relationship in reverse (e.g. a "DIRECT DEPOSIT REVERSAL" debit) — mirrors
   // merchantLookup.ts's requiresCredit-gated income rules.

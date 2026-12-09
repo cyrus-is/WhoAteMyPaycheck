@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { normalizeVendorName, normalizeSource } from './normalize'
+import { normalizeVendorName, normalizeSource, isMerchantCredit } from './normalize'
 import { classifyByMerchant } from './merchantLookup'
 
 describe('normalizeVendorName', () => {
@@ -142,5 +142,58 @@ describe('normalizeSource', () => {
 
   it('returns short unknown descriptions unchanged', () => {
     expect(normalizeSource('MISC CREDIT')).toBe('MISC CREDIT')
+  })
+})
+
+describe('isMerchantCredit — debit-only rules', () => {
+  it('does not treat money back from a brokerage as a merchant refund', () => {
+    expect(isMerchantCredit('FIDELITY INVESTMENTS ACH')).toBe(false)
+    expect(isMerchantCredit('SCHWAB BROKERAGE MONEYLINK')).toBe(false)
+  })
+})
+
+describe('normalizeVendorName — peer payments', () => {
+  it('names the payee, not the app, so different people stay separate vendors', () => {
+    const sitter = normalizeVendorName('ZELLE TO JANE SITTER')
+    const landlord = normalizeVendorName('ZELLE TO OAKWOOD APTS RENT')
+    expect(sitter).not.toBe(landlord)
+    expect(sitter).not.toBe('Zelle')
+  })
+
+  it('groups peer payments by app and payee, not by their IDs and dates', () => {
+    expect(normalizeVendorName('VENMO PAYMENT 1023456789 WEB ID: 3264681992')).toBe('Venmo')
+    expect(normalizeVendorName('VENMO PAYMENT 1098765432 WEB ID: 3264681992')).toBe('Venmo')
+    expect(normalizeVendorName('ZELLE TO JANE SITTER ON 01/10 REF # PP0ABC')).toBe('Zelle Jane Sitter')
+    expect(normalizeVendorName('ZELLE TO JANE SITTER ON 02/10 REF # PP0XYZ')).toBe('Zelle Jane Sitter')
+  })
+
+  it('shows a payee whose surname is a brand under their name, not the brand', () => {
+    expect(normalizeVendorName('ZELLE TO PARIS HILTON')).toBe('Zelle Paris Hilton')
+  })
+
+  it('shows a returned peer payment under the payee it undoes', () => {
+    expect(normalizeVendorName('ZELLE PAYMENT RETURNED JANE DOE')).toBe(normalizeVendorName('ZELLE TO JANE DOE'))
+  })
+
+  it('stops the payee at an account word', () => {
+    expect(normalizeVendorName('ZELLE TO ALEX DOE ACCT XXXX1234')).toBe(normalizeVendorName('ZELLE TO ALEX DOE'))
+  })
+
+  it('labels a payee the same however the bank spells the name', () => {
+    expect(normalizeVendorName('ZELLE TO JOSÉ GARCÍA')).toBe(normalizeVendorName('ZELLE TO JOSE GARCIA'))
+    expect(normalizeVendorName('Online Transfer to ALEX DOE via Zelle')).toBe(normalizeVendorName('ZELLE TO ALEX DOE'))
+    expect(normalizeVendorName('ZELLE TO 张伟')).not.toBe(normalizeVendorName('ZELLE TO 李娜'))
+  })
+  it('labels a payee written in a script with marks, and drops posting words', () => {
+    expect(normalizeVendorName('ZELLE TO राहुल शर्मा')).toBe('Zelle राहुल शर्मा')
+    expect(normalizeVendorName('ZELLE DEBIT 2401051234 JANE DOE')).toBe(normalizeVendorName('ZELLE TO JANE DOE'))
+    expect(normalizeVendorName('VENMO *JANE SITTER Visa Direct')).toBe(normalizeVendorName('VENMO TO JANE SITTER'))
+    expect(normalizeVendorName('ZELLE PAYMENT RETURNED: JANE DOE')).toBe(normalizeVendorName('ZELLE TO JANE DOE'))
+  })
+  it('labels a card-rail return under its payee', () => {
+    expect(normalizeVendorName('Cash App*JANE DOE RETURNED TO SENDER Oakland CA')).toBe(normalizeVendorName('CASH APP*JANE DOE'))
+  })
+  it("does not take an ACH line's holder name for the payee", () => {
+    expect(normalizeVendorName('VENMO PAYMENT 230105 1023456789 ALEX DOE')).toBe(normalizeVendorName('VENMO PAYMENT'))
   })
 })
