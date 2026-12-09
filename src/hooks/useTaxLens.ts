@@ -2,7 +2,6 @@ import { useCallback, useMemo, useState } from 'react'
 import type { Transaction } from '../lib/types'
 import type { TaxResult, TaxArea } from '../lib/lenses/types'
 import { TAX_AREAS } from '../lib/lenses/types'
-import { taxCategorize } from '../lib/lenses/tax-us'
 
 export interface TaxLensState {
   taxResults: TaxResult[] | null
@@ -82,6 +81,9 @@ export function useTaxLens(): TaxLensState {
     const controller = new AbortController()
     abortRef.current = controller
     try {
+      // Lazy, as in useCategorization: the tax lens and the Anthropic SDK it imports load on
+      // first use, not with the page
+      const { taxCategorize } = await import('../lib/lenses/tax-us')
       const results = await taxCategorize(
         allTransactions,
         apiKey,

@@ -70,6 +70,25 @@ describe('categorizeTransactions', () => {
     expect(mockCreate).not.toHaveBeenCalled()
   })
 
+  it('asks Sonnet 5.5 with thinking off and reads the text past a leading thinking block', async () => {
+    const mockCreate = await getMockCreate()
+    mockCreate.mockResolvedValue({
+      stop_reason: 'end_turn',
+      content: [
+        { type: 'thinking', thinking: '', signature: 'sig' },
+        { type: 'text', text: JSON.stringify([{ id: 'tx-1', category: 'Dining', subcategory: 'Restaurant' }]) },
+      ],
+    })
+
+    const results = await categorizeTransactions([makeTx({ id: 'tx-1', description: 'JOES CRAB SHACK 9876' })], 'test-key')
+    expect(results.find((r) => r.id === 'tx-1')?.category).toBe('Dining')
+    expect(mockCreate).toHaveBeenCalledWith(expect.objectContaining({
+      model: 'claude-sonnet-5-5',
+      thinking: { type: 'between_tools' },
+      output_config: { effort: 'low' },
+    }))
+  })
+
   it('falls back to Claude API for unknown merchants', async () => {
     const mockCreate = await getMockCreate()
     mockCreate.mockResolvedValue(mockResponse([

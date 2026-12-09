@@ -1,4 +1,5 @@
 import Anthropic from '@anthropic-ai/sdk'
+import { CLAUDE_REQUEST, replyText } from '../claudeRequest'
 import type { Transaction } from '../types'
 import type { TaxArea, TaxResult } from './types'
 import { getTaxCached, setTaxCached } from './taxCache'
@@ -193,12 +194,11 @@ export async function taxCategorize(
     const items = batch.map((tx) => ({ id: tx.id, description: apiDescription(tx.description), amount: tx.amount }))
     const requestedIds = batch.map((tx) => tx.id)
     const response = await client.messages.create({
-      model: 'claude-sonnet-4-6',
-      max_tokens: 4096,
+      ...CLAUDE_REQUEST,
       system: SYSTEM_PROMPT,
       messages: [{ role: 'user', content: JSON.stringify(items) }],
     })
-    const text = response.content[0]?.type === 'text' ? response.content[0].text : ''
+    const text = replyText(response)
     const results = parseBatchResponse(text, requestedIds)
     // Write results to cache
     const txMap = new Map(batch.map((tx) => [tx.id, tx]))

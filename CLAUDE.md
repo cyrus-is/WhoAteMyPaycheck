@@ -155,6 +155,7 @@ Lenses live in `src/lib/lenses/`. Each lens remaps category strings for the Sank
 ### Data flow rules
 - CSV parsing: `lib/parser.ts`
 - Categorization: `lib/categorize.ts` (Claude API) + `lib/merchantLookup.ts` (offline pre-classification) + `lib/corrections.ts` (the user's corrections, by row and merchant)
+- Claude model and request settings: `lib/claudeRequest.ts`, shared by categorization and the tax lens
 - Budget: `lib/budget.ts` (generation) + `lib/budget-csv.ts` (export/import) + `lib/budgetStorage.ts` (persistence)
 - Sankey: `lib/sankey.ts`
 - Normalization: `lib/normalize.ts` (shared between sankey, budget, recurring detection)

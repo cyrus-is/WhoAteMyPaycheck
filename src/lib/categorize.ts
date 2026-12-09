@@ -1,4 +1,5 @@
 import Anthropic from '@anthropic-ai/sdk'
+import { CLAUDE_REQUEST, replyText } from './claudeRequest'
 import type { Transaction } from './types'
 import { getCached, setCached } from './categorizationCache'
 import { isSkippedPlaceholder } from './classification'
@@ -302,12 +303,11 @@ export async function categorizeTransactions(
       if (signal?.aborted) throw new Error('Categorization cancelled.')
       try {
         const response = await getClient().messages.create({
-          model: 'claude-sonnet-4-6',
-          max_tokens: 4096,
+          ...CLAUDE_REQUEST,
           system: mode === 'detailed' ? DETAILED_SYSTEM_PROMPT : SYSTEM_PROMPT,
           messages: [{ role: 'user', content: JSON.stringify(items) }],
         })
-        const text = response.content[0]?.type === 'text' ? response.content[0].text : ''
+        const text = replyText(response)
         const results = parseBatchResponse(text, requestedIds, mode)
         // Write answers to cache; not a skipped row's placeholder, so a retry reaches Claude
         const txMap = new Map(batch.map((tx) => [tx.id, tx]))

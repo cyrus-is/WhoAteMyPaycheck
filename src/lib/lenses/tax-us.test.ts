@@ -62,6 +62,33 @@ describe('taxCategorize', () => {
     expect(results[1]).toEqual({ id: 'tx-2', taxArea: 'hsa-medical', ambiguous: false })
   })
 
+  it('asks Sonnet 5.5 with thinking off and reads the text past a leading thinking block', async () => {
+    const mockCreate = await getMockCreate()
+    mockCreate.mockResolvedValue({
+      stop_reason: 'end_turn',
+      content: [
+        { type: 'thinking', thinking: '', signature: 'sig' },
+        { type: 'text', text: JSON.stringify([{ id: 'tx-1', taxArea: 'schedule-a', ambiguous: false }]) },
+      ],
+    })
+
+    const results = await taxCategorize([makeTx({ id: 'tx-1', description: 'RED CROSS DONATION' })], 'test-key')
+    expect(results).toEqual([{ id: 'tx-1', taxArea: 'schedule-a', ambiguous: false }])
+    expect(mockCreate).toHaveBeenCalledWith(expect.objectContaining({
+      model: 'claude-sonnet-5-5',
+      thinking: { type: 'between_tools' },
+      output_config: { effort: 'low' },
+    }))
+  })
+
+  it('fails with a clear error when Claude declines a batch', async () => {
+    const mockCreate = await getMockCreate()
+    mockCreate.mockResolvedValue({ stop_reason: 'refusal', stop_details: { category: 'general_harms' }, content: [] })
+
+    await expect(taxCategorize([makeTx({ id: 'tx-1', description: 'RED CROSS DONATION' })], 'test-key'))
+      .rejects.toThrow('Claude declined this batch of transactions (general_harms).')
+  })
+
   it('parses ambiguous flag correctly', async () => {
     const mockCreate = await getMockCreate()
     mockCreate.mockResolvedValue({

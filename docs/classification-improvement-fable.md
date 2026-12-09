@@ -26,7 +26,7 @@ CSV drop
   → lib/categorize.ts:categorizeTransactions      (lazy-imported at useCategorization.ts:151)
       → lib/merchantLookup.ts:classifyByMerchant  [Layer 1 — 537 regex rules]
       → lib/categorizationCache.ts:getCached      [Layer 2 — sessionStorage, exact key]
-      → Claude API (claude-sonnet-4-6)            [Layer 3 — batches of 50, concurrency 5]
+      → Claude API (claude-sonnet-5-5)            [Layer 3 — batches of 50, concurrency 5]
   → hooks/useCategorization.ts:handleOverride     [Layer 4 — manual, in-memory only]
 ```
 
@@ -36,7 +36,7 @@ CSV drop
 
 **Layer 2 — categorization cache** (`categorizationCache.ts`). sessionStorage map keyed `` `${mode}|${type}|${amount.toFixed(2)}|${description}` `` (`hashTx`, `categorizationCache.ts:10-13`). Exact-match only, includes the amount, dies with the tab.
 
-**Layer 3 — Claude API** (`categorize.ts:categorizeTransactions`). Remaining misses go to `claude-sonnet-4-6` in batches of `BATCH_SIZE = 50` at `CONCURRENCY = 5`, 3 attempts with backoff. Prompt (`SYSTEM_PROMPT` / `DETAILED_SYSTEM_PROMPT`) embeds the taxonomy, merchant examples, and amount-context heuristics ("a $5 Starbucks charge is Coffee Shop; $200+ might be catering"). Responses are repaired by `normalizeCategory` + `CATEGORY_ALIASES` (~90 fuzzy aliases) and `normalizeSubcategory` (detailed-mode clamp); transactions Claude drops from the response are backfilled as `Other` (`categorize.ts:297-301`).
+**Layer 3 — Claude API** (`categorize.ts:categorizeTransactions`). Remaining misses go to `claude-sonnet-5-5` (settings in `claudeRequest.ts`; written when the model was `claude-sonnet-4-6`) in batches of `BATCH_SIZE = 50` at `CONCURRENCY = 5`, 3 attempts with backoff. Prompt (`SYSTEM_PROMPT` / `DETAILED_SYSTEM_PROMPT`) embeds the taxonomy, merchant examples, and amount-context heuristics ("a $5 Starbucks charge is Coffee Shop; $200+ might be catering"). Responses are repaired by `normalizeCategory` + `CATEGORY_ALIASES` (~90 fuzzy aliases) and `normalizeSubcategory` (detailed-mode clamp); transactions Claude drops from the response are backfilled as `Other` (`categorize.ts:297-301`).
 
 **Layer 4 — user overrides** (`useCategorization.ts:129-131`). A `Record<txId, category>` in React state. Category only (no subcategory — see `TransactionTable.tsx:60-68`), keyed by `tx-${counter}` ids that are regenerated every parse (`parser.ts:245`), consulted at render time all over `App.tsx` (`cat.overrides[tx.id] ?? tx.category`). Not persisted, not written to the cache, not generalized to identical descriptions.
 
