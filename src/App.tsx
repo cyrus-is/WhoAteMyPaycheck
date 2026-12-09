@@ -20,6 +20,9 @@ import { buildSankeyData } from './lib/sankey'
 import { useCategorization } from './hooks/useCategorization'
 import { useTaxLens } from './hooks/useTaxLens'
 import { useBudget } from './hooks/useBudget'
+import { usePeople } from './hooks/usePeople'
+import { PeoplePanel } from './components/PeoplePanel'
+import type { Transaction } from './lib/types'
 import { HowItWorksModal } from './components/HowItWorksModal'
 import { getHowItWorksSeen } from './lib/howItWorksSeen'
 import { AnomalyInsights } from './components/AnomalyInsights'
@@ -56,6 +59,7 @@ export function App() {
   // Corrections to the sample data aren't kept: they'd apply to the user's own rows later
   const cat = useCategorization(apiKey, !isDemoMode)
   const tax = useTaxLens()
+  const people = usePeople(cat.allTransactions)
 
   // Date bounds across all transactions
   const { minDate, maxDate } = useMemo(() => {
@@ -82,14 +86,9 @@ export function App() {
     }
   }, [minDate, maxDate, dateRange.start, dateRange.end])
 
-  const filteredTransactions = useMemo(() => {
-    if (!dateRange.start || !dateRange.end) return cat.allTransactions
-    const start = new Date(dateRange.start).getTime()
-    const end = new Date(dateRange.end + 'T23:59:59').getTime()
-    return cat.allTransactions.filter(
-      (tx) => tx.date.getTime() >= start && tx.date.getTime() <= end,
-    )
-  }, [cat.allTransactions, dateRange])
+  // The chosen person's rows in the date range, or everyone's. The budget is the household's: it's
+  // hidden while one person's rows are shown
+  const filteredTransactions = useMemo(() => inRange(people.shown, dateRange), [people.shown, dateRange])
 
   // Categories present in the current filtered view (for the visibility toggle) — uses the
   // same displayCategory relabel as the Sankey and TransactionTable so "Uncategorized" spend
@@ -248,9 +247,9 @@ export function App() {
 
   const anomalies = useMemo(
     () => cat.hasCategorized && activeLens === 'spending'
-      ? detectAnomalies(cat.allTransactions, filteredTransactions, dateRange, cat.overrides)
+      ? detectAnomalies(people.shown, filteredTransactions, dateRange, cat.overrides)
       : [],
-    [cat.hasCategorized, cat.allTransactions, filteredTransactions, dateRange, cat.overrides, activeLens],
+    [cat.hasCategorized, people.shown, filteredTransactions, dateRange, cat.overrides, activeLens],
   )
 
   // Recurring detection runs over all history (not the date-filtered view) so cadence
@@ -258,12 +257,12 @@ export function App() {
   // the merchant list reflects the same category labels the user sees elsewhere.
   const recurringMerchants = useMemo(() => {
     if (!cat.hasCategorized) return []
-    const withOverrides = cat.allTransactions.map((tx) => ({
+    const withOverrides = people.shown.map((tx) => ({
       ...tx,
       category: cat.overrides[tx.id] ?? tx.category,
     }))
     return detectRecurring(withOverrides)
-  }, [cat.hasCategorized, cat.allTransactions, cat.overrides])
+  }, [cat.hasCategorized, people.shown, cat.overrides])
 
   return (
     <div className="app">
@@ -360,7 +359,10 @@ export function App() {
             {cat.hasCategorized && filteredTransactions.length !== cat.allTransactions.length && (
               <>
                 <span className="file-summary__sep">·</span>
-                <span>{filteredTransactions.length} in range</span>
+                <span>
+                  {filteredTransactions.length}{' '}
+                  {people.person === null ? 'in range' : people.person ? `for ${people.person}` : 'with no one named'}
+                </span>
               </>
             )}
           </div>
@@ -455,6 +457,18 @@ export function App() {
           />
         )}
 
+        {people.holders.length >= 2 && (
+          <PeoplePanel
+            holders={people.holders}
+            names={people.names}
+            people={people.people}
+            unnamed={people.unnamed}
+            person={people.person}
+            onChoose={people.choose}
+            onName={people.name}
+          />
+        )}
+
         {activeLens === 'tax-us' && cat.appState === 'categorizing' && tax.taxProgress && (
           <div className="lens-loading-state">
             <span className="loading-spinner" />
@@ -510,7 +524,7 @@ export function App() {
                 onMergeThresholdChange={setMergeThreshold}
                 width={cat.categorizationMode === 'detailed' && activeLens === 'spending' ? 1200 : undefined}
                 height={cat.categorizationMode === 'detailed' && activeLens === 'spending' ? 560 : undefined}
-                budgetOverlay={budget.budgetOverlayMap}
+                budgetOverlay={people.person === null ? budget.budgetOverlayMap : undefined}
               />
             </ErrorBoundary>
           )
@@ -546,6 +560,9 @@ export function App() {
           <RecurringPanel merchants={recurringMerchants} />
         </ErrorBoundary>
 
+        {people.person !== null ? (
+          <p className="people-panel__note">The budget covers everyone's spending: choose Everyone to see it.</p>
+        ) : (
         <ErrorBoundary>
           <BudgetPanel
             budget={budget.budget}
@@ -558,6 +575,7 @@ export function App() {
             onClear={budget.handleClearBudget}
           />
         </ErrorBoundary>
+        )}
 
         {cat.allTransactions.length > 0 ? (
           <TransactionTable
@@ -580,4 +598,12 @@ export function App() {
       <HowItWorksModal open={showHowItWorks} onClose={handleCloseHowItWorks} />
     </div>
   )
+}
+
+/** The rows within a date range, or all of them while it isn't set */
+function inRange(transactions: Transaction[], range: DateRange): Transaction[] {
+  if (!range.start || !range.end) return transactions
+  const start = new Date(range.start).getTime()
+  const end = new Date(range.end + 'T23:59:59').getTime()
+  return transactions.filter((tx) => tx.date.getTime() >= start && tx.date.getTime() <= end)
 }

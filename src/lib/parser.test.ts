@@ -389,3 +389,30 @@ describe('findHeaderRow and headerlessColumns', () => {
     expect(headerlessColumns([['Foo', 'Bar'], ['x', 'y']])).toBeNull()
   })
 })
+
+describe('parseTransactions — whose card a row is on', () => {
+  function holders(headers: string[], rows: string[][]): (string | undefined)[] {
+    const records = rows.map((r) => Object.fromEntries(headers.map((h, i) => [h, r[i]])))
+    return parseTransactions('card.csv', records, detectFormat(headers, records)).transactions.map((tx) => tx.holder)
+  }
+
+  it("takes a card member's name, in capitals, before the card's number", () => {
+    const headers = ['Date', 'Description', 'Card Member', 'Account #', 'Amount']
+    expect(holders(headers, [['01/04/2024', 'CORNER GROCER', 'Jane  Doe', 'XXXXX1234', '34.20'], ['01/05/2024', 'FUEL STOP', 'JOHN DOE', 'XXXXX1242', '20.00']]))
+      .toEqual(['JANE DOE', 'JOHN DOE'])
+    expect(holders(['Date', 'Description', 'Amount', 'Purchased By'], [['01/04/2024', 'CORNER GROCER', '5.00', 'Jane Doe']])).toEqual(['JANE DOE'])
+    expect(holders(['Date', 'Card Number', 'Description', 'Amount', 'Cardholder Name'], [['01/04/2024', '4321', 'CORNER GROCER', '5.00', 'Jane Doe']]))
+      .toEqual(['JANE DOE'])
+  })
+
+  it("takes a card's last four digits, and nothing from a card column without a number", () => {
+    expect(holders(['Transaction Date', 'Card No.', 'Description', 'Debit', 'Credit'], [['01/04/2024', '1234', 'CORNER GROCER', '5.00', ''], ['01/05/2024', 'XXXX-XXXX-XXXX-9876', 'FUEL STOP', '9.00', '']]))
+      .toEqual(['Card ending 1234', 'Card ending 9876'])
+    expect(holders(['Date', 'Description', 'Amount', 'Card'], [['01/04/2024', 'CORNER GROCER', '5.00', 'Visa']])).toEqual([undefined])
+  })
+
+  it("leaves a row's holder unset when the export doesn't say, or the row's cell is blank", () => {
+    expect(holders(['Date', 'Description', 'Amount', 'Name'], [['01/04/2024', 'CORNER GROCER', '5.00', 'Jane Doe']])).toEqual([undefined])
+    expect(holders(['Date', 'Description', 'Amount', 'Card Member'], [['01/04/2024', 'CORNER GROCER', '5.00', ' ']])).toEqual([undefined])
+  })
+})

@@ -28,6 +28,8 @@ export interface ColumnMapping {
   descriptionFallbacks?: string[]
   /** A brokerage export's quantity column: a row with a quantity is a trade */
   quantity?: string
+  /** A column saying whose card each row is on (HOLDER_NAME, else HOLDER_CARD) */
+  holder?: string
 }
 
 /**
@@ -92,6 +94,20 @@ const IDENTITY_PATTERNS = [
   /^confirmation\s*(no\.?|number|#)?$/i, /^check\s*(no\.?|number|#)$/i,
   /^card\s*(no\.?|number|member)$/i, /^account\s*(#|no\.?|number)?$/i, /^purchased\s*by$/i,
 ]
+
+/** A column naming whose card a row is on: an authorized user's charges on the primary's statement */
+const HOLDER_NAME = /^(card\s*member|(card\s*)?member\s*name|card\s*holder(\s*name)?|name\s*on\s*card|purchased\s*by)$/i
+/** A column with the card a row is on: one card per cardholder on a shared account */
+const HOLDER_CARD = /^card\s*(no\.?|number|#|ending|last\s*(4|four))?$/i
+
+/** Whose card a row is on, as shown: a name in capitals, or the card's last four digits; '' for none */
+function holderLabel(col: string, raw: string): string {
+  const value = raw.trim().replace(/\s+/g, ' ')
+  if (!HOLDER_CARD.test(col.trim())) return value.toUpperCase()
+  // A card column with no card number in it (a card type such as Visa) says nothing about whose
+  const digits = value.replace(/\D/g, '')
+  return digits.length >= 4 ? `Card ending ${digits.slice(-4)}` : ''
+}
 
 function matchesAny(col: string, patterns: RegExp[]): boolean {
   return patterns.some((p) => p.test(col))
@@ -327,6 +343,8 @@ export function detectFormat(
   if (quantity) mapping.quantity = quantity
   const identity = unmapped.filter((h) => h !== status && matchesAny(h.trim(), IDENTITY_PATTERNS))
   if (identity.length > 0) mapping.identity = identity
+  const holder = unmapped.find((h) => HOLDER_NAME.test(h.trim())) ?? unmapped.find((h) => HOLDER_CARD.test(h.trim()))
+  if (holder) mapping.holder = holder
 
   // Prefer explicit debit/credit split over a single signed amount column —
   // the split is unambiguous and avoids sign-convention guessing.
@@ -552,6 +570,7 @@ export function parseTransactions(
     const identity = (mapping.identity ?? []).map((col) => identityValue(col, row[col] ?? '', dateOrder))
     const balance = balanceAt >= 0 && /^-?\d+$/.test(identity[balanceAt]) ? Number(identity[balanceAt]) : undefined
     const quantity = mapping.quantity ? parseAmountCell(row[mapping.quantity] ?? '')?.value : undefined
+    const holder = mapping.holder ? holderLabel(mapping.holder, row[mapping.holder] ?? '') : ''
 
     transactions.push({
       id: `tx-${++txCounter}`,
@@ -566,6 +585,7 @@ export function parseTransactions(
       ...(identity.some(Boolean) ? { identity } : {}),
       ...(balance !== undefined ? { balanceCents: balance } : {}),
       ...(quantity ? { trade: true as const } : {}),
+      ...(holder ? { holder } : {}),
     })
   }
 

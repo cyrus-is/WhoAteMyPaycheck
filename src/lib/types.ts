@@ -32,6 +32,10 @@ export interface Transaction {
   /** The account this row's file is an export of (lib/dedupe.ts): the name of the earliest-loaded
    *  file from the same account. Set by lib/classifyOffline.ts; until then, sourceFile stands in. */
   account?: string
+  /** Whose card the row is on, when the export says: a card member's name in capitals, or the
+   *  card's last four digits ("Card ending 1234"). lib/people.ts takes it as the row's person until
+   *  the user names one. Never sent to Claude. */
+  holder?: string
   /** Set by lib/classifyOffline.ts when an earlier-loaded export of the same account already holds
    *  this row: the id of that row (its twin), whose classification it mirrors. It is left out of
    *  every total, and counts again if that export is removed. */
