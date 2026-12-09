@@ -20,6 +20,15 @@ const file = (...transactions: Transaction[]): LoadedFile[] => [{ id: 'f', name:
 const rows = (files: LoadedFile[]) => Object.fromEntries(files[0].transactions.map((t) => [t.id, t]))
 
 describe('mergeCategorization', () => {
+  it("gives a duplicate its twin's answer: duplicates aren't sent", () => {
+    const merged = mergeCategorization(
+      file(tx('a', 'CORNER PHARMACY'), tx('b', 'CORNER PHARMACY', { duplicateOf: 'a' })),
+      [{ id: 'a', category: 'Healthcare', subcategory: 'Pharmacy' }],
+      { modeChangedRun: false, heldAtStart: new Set() },
+    )
+    expect(rows(merged).b).toMatchObject({ category: 'Healthcare', subcategory: 'Pharmacy' })
+  })
+
   it("keeps the run's answer as it came back, even with no subcategory", () => {
     const merged = mergeCategorization(
       file(tx('a', 'NETFLIX.COM', { category: 'Subscriptions', subcategory: 'Streaming' })),

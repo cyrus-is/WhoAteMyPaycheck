@@ -138,13 +138,13 @@ export function useCategorization(apiKey: string): CategorizationState {
       }
 
       setFiles((prev) => {
-        // The same export dropped again is skipped. Another file named like one already loaded
-        // ("Activity.csv" from another bank) loads under a unique name, which its rows carry as
-        // sourceFile; rows another export of the same account already holds are found in
-        // classifyOffline (lib/dedupe.ts).
+        // The same export dropped again is skipped, whatever name it loaded under. Another file
+        // named like one already loaded ("Activity.csv" from another bank) loads under a unique
+        // name, which its rows carry as sourceFile; rows another export of the same account
+        // already holds are found in classifyOffline (lib/dedupe.ts).
         const kept = [...prev]
         for (const f of loaded) {
-          if (kept.some((k) => k.name === f.name && sameExport(k, f))) continue
+          if (kept.some((k) => sameExport(k, f))) continue
           const name = uniqueName(f.name, new Set(kept.map((k) => k.name)))
           kept.push(name === f.name ? f : { ...f, name, transactions: f.transactions.map((tx) => ({ ...tx, sourceFile: name })) })
         }

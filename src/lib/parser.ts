@@ -212,6 +212,26 @@ function parseAmount(raw: string): number {
   return negative ? -Math.abs(n) : n
 }
 
+/**
+ * An identity column's value in one spelling, whatever program last saved the file: a date as
+ * YYYY-MM-DD (Excel re-saves 03/03/2024 as 3/3/2024), a balance in cents (1,234.50 and 1234.5
+ * alike), anything else trimmed, spacing collapsed, in capitals.
+ */
+function identityValue(col: string, raw: string, dateOrder: 'mdy' | 'dmy'): string {
+  const s = raw.trim()
+  if (!s) return ''
+  if (/date$/i.test(col.trim())) {
+    try {
+      const d = parseDate(s, dateOrder)
+      return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+    } catch {
+      // Not a date this parser reads: kept as text
+    }
+  }
+  if (/balance$/i.test(col.trim()) && /\d/.test(s)) return String(Math.round(parseAmount(s) * 100))
+  return s.replace(/\s+/g, ' ').toUpperCase()
+}
+
 let txCounter = 0
 
 /** Normalize raw CSV rows into Transactions using the detected format */
@@ -268,7 +288,7 @@ export function parseTransactions(
     }
 
     const bankCategory = mapping.category ? (row[mapping.category] ?? '').trim() : ''
-    const identityValues = (mapping.identity ?? []).map((col) => (row[col] ?? '').trim())
+    const identityValues = (mapping.identity ?? []).map((col) => identityValue(col, row[col] ?? '', dateOrder))
     const identity = identityValues.some(Boolean) ? identityValues.join('|') : ''
 
     transactions.push({

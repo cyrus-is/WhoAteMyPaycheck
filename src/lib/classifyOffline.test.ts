@@ -50,6 +50,14 @@ describe('classifyOffline', () => {
       expect(categoryOf(result, 'back')?.category).toBe('Transfer')
     })
 
+    it("gives a duplicate its twin's classification, a Claude answer included", () => {
+      const a = exportOf('chk-q1.csv', shared('a'))
+      a.transactions[2] = { ...a.transactions[2], category: 'Healthcare', subcategory: 'Pharmacy' }
+      const b = exportOf('chk-mar-apr.csv', shared('b'))
+      const result = classifyOffline([a, b])
+      expect(categoryOf(result, 'b-p')).toMatchObject({ duplicateOf: 'a-p', category: 'Healthcare', subcategory: 'Pharmacy' })
+    })
+
     it('nets a bill in one export with its reversal only in the other', () => {
       const a = exportOf('chk-q1.csv', [...shared('a'), { id: 'bill-a', description: 'MR COOPER ACH DEBIT', amount: 2000, type: 'debit', date: new Date(2024, 2, 28) }])
       const b = exportOf('chk-mar-apr.csv', [...shared('b'),

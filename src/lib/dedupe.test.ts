@@ -60,6 +60,10 @@ describe('rowKey', () => {
     expect(rowKey(chase.transactions[0])).not.toBe(rowKey(chase.transactions[1]))
     const union = csv('cu.csv', ['Date,Description,Debit,Credit,Balance', '2024-03-03,COFFEE,5.00,,95.00', '2024-03-03,COFFEE,5.00,,90.00'])
     expect(rowKey(union.transactions[0])).not.toBe(rowKey(union.transactions[1]))
+    // The same row, re-saved by a spreadsheet program
+    const saved = csv('cu.csv', ['Date,Description,Debit,Credit,Balance,Posted Date', '2024-03-03,COFFEE,5.00,, 1234.50 ,03/04/2024'])
+    const resaved = csv('cu.csv', ['Date,Description,Debit,Credit,Balance,Posted Date', '2024-03-03,COFFEE,5.00,,$1234.5,3/4/2024'])
+    expect(rowKey(saved.transactions[0])).toBe(rowKey(resaved.transactions[0]))
     const amex = csv('amex.csv', ['Date,Description,Card Member,Account #,Amount', '01/04/2024,GRUBHUB,A SMITH,-11001,34.20', '01/04/2024,GRUBHUB,B SMITH,-11002,34.20'])
     expect(rowKey(amex.transactions[0])).not.toBe(rowKey(amex.transactions[1]))
   })
@@ -184,6 +188,7 @@ describe('sameExport', () => {
     const rows = ['01-05 RENT 1500', '01-20 GROCER 80']
     expect(sameExport(file('a.csv', rows), file('a.csv', rows))).toBe(true)
     expect(sameExport(file('a.csv', rows), file('a.csv', [...rows, '01-22 FUEL 40']))).toBe(false)
+    expect(sameExport(file('a.csv', rows), file('a.csv', ['01-05 RENT 1500', '01-20 GROCER 81']))).toBe(false)
     expect(sameExport(file('a.csv', rows), file('a.csv', rows, ['Posted Date', 'Payee', 'Amount']))).toBe(false)
   })
 })

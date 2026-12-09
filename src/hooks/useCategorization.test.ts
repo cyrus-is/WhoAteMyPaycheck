@@ -60,6 +60,24 @@ describe('useCategorization — overlapping exports and same-named files', () =>
     expect(result.current.duplicateCount).toBe(0)
   })
 
+  it('skips an export dropped again that loaded under a new name, and loads a different one', async () => {
+    const { result } = renderHook(() => useCategorization(''))
+    const mine = ['01/05/2024,GROCER,80.00,', '01/09/2024,FUEL,40.00,']
+    await act(async () => {
+      await result.current.handleFiles([debitCreditFile('activity.csv', ['03/02/2024,BOOKS,30.00,'])])
+    })
+    await act(async () => {
+      await result.current.handleFiles([debitCreditFile('activity.csv', mine)])
+    })
+    await act(async () => {
+      await result.current.handleFiles([debitCreditFile('activity.csv', mine)])
+    })
+    await act(async () => {
+      await result.current.handleFiles([debitCreditFile('activity.csv', ['01/05/2024,GROCER,80.00,', '01/09/2024,FUEL,41.00,'])])
+    })
+    expect(result.current.files.map((f) => f.name)).toEqual(['activity.csv', 'activity (2).csv', 'activity (3).csv'])
+  })
+
   it("carries the user's override to the row that counts once its twin's export is removed", async () => {
     const { result } = renderHook(() => useCategorization(''))
     const shared = ['02/01/2024,RENT,1500.00,', '02/14/2024,GROCER,95.00,']
