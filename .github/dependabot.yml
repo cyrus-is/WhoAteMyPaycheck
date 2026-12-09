@@ -14,6 +14,11 @@ updates:
     cooldown:
       default-days: 7
       semver-major-days: 14
+    ignore:
+      # typescript-eslint supports TypeScript below 6.1 only. Lift this once its
+      # peer range takes TypeScript 7.
+      - dependency-name: typescript
+        versions: [">=7"]
 
   - package-ecosystem: github-actions
     directory: /
