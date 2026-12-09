@@ -83,7 +83,7 @@ describe('detectAnomalies', () => {
     expect(detectAnomalies(all, all, { start: '2024-01-31', end: '2024-03-01' }, {})).toEqual([])
   })
 
-  it('leaves the part-covered first and last months out of the average', () => {
+  it('does not flag a monthly bill in a month of an export that starts and ends mid-month', () => {
     // An export from Sep 9 to Dec 8, rent on the 1st
     const all = [
       ...span('a.csv', day(2024, 9, 9), day(2024, 12, 8)),
@@ -133,6 +133,25 @@ describe('detectAnomalies', () => {
       const range = { start: `2024-${String(m).padStart(2, '0')}-01`, end: `2024-${String(m).padStart(2, '0')}-${end}` }
       expect(detectAnomalies(all, inMonth, range, {}).map((r) => r.category)).not.toContain('Groceries')
     }
+  })
+
+  it('leaves the part-covered first and last months out of the average', () => {
+    // Weekly groceries in an export from Sep 9 to Dec 8: September and December hold part-months
+    const all = [...span('a.csv', day(2024, 9, 9), day(2024, 12, 8))]
+    for (let d = day(2024, 9, 14); d <= day(2024, 12, 8); d = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 7)) {
+      all.push(tx({ date: d, category: 'Groceries', amount: 100 }))
+    }
+    const nov = all.filter((t) => t.date.getMonth() === 10)
+    expect(detectAnomalies(all, nov, { start: '2024-11-01', end: '2024-11-30' }, {})).toEqual([])
+  })
+
+  it('compares nothing when the range covers all of the data and runs past it', () => {
+    // An All time range left in place after a later-ending file was removed
+    const all = [
+      ...span('a.csv', day(2024, 1, 1), day(2024, 6, 10)),
+      ...[1, 2, 3, 4, 5, 6].map((m) => tx({ date: day(2024, m, 1), category: 'Housing', amount: 1500 })),
+    ]
+    expect(detectAnomalies(all, all, { start: '2024-01-01', end: '2024-09-30' }, {})).toEqual([])
   })
 
   it('does not scale up the last few days when the data ends inside the range', () => {

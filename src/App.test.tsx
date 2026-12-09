@@ -117,6 +117,18 @@ describe('App — offline-first categorization', () => {
     expect(fetchSpy).not.toHaveBeenCalled()
   })
 
+  it('keeps an All time date range following the data as a second file is added', async () => {
+    const { container } = render(<App />)
+    const range = () => [...container.querySelectorAll<HTMLInputElement>('input[type="date"]')].map((i) => i.value)
+
+    await dropFile(container, loadSampleFile('amex-gold.csv'))
+    await waitFor(() => expect(range()).toEqual(['2024-01-04', '2024-12-27']))
+
+    // The checking file starts earlier and ends later: an All time view grows to show all of it
+    await dropFile(container, loadSampleFile('chase-checking.csv'))
+    await waitFor(() => expect(range()).toEqual(['2024-01-01', '2024-12-31']))
+  })
+
   it('still renders a Sankey via the Uncategorized sink when a CSV has zero offline merchant hits', async () => {
     const rows = [
       { date: '01/05/2024', description: 'ZZQX UNKNOWN MERCHANT 991', amount: '42.10' },

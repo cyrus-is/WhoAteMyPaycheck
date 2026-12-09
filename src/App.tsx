@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { DropZone } from './components/DropZone'
 import { RawTable } from './components/RawTable'
 import { ApiKeyEntry } from './components/ApiKeyEntry'
@@ -66,12 +66,20 @@ export function App() {
     }
   }, [cat.allTransactions])
 
-  // Initialize date range to full data span on first load
+  // Initialize the date range to the full data span on first load, and keep a full-span ("All
+  // time") range following the data as files are added or removed, so it never runs past the
+  // data or misses a new file's rows. Any other range stays as the user chose it.
+  const boundsRef = useRef({ minDate: '', maxDate: '' })
   useEffect(() => {
-    if (minDate && maxDate && !dateRange.start) {
+    const prev = boundsRef.current
+    boundsRef.current = { minDate, maxDate }
+    if (!minDate || !maxDate) return
+    const wasAllTime = !prev.minDate || !dateRange.start ||
+      (dateRange.start === prev.minDate && dateRange.end === prev.maxDate)
+    if (wasAllTime && (dateRange.start !== minDate || dateRange.end !== maxDate)) {
       setDateRange({ start: minDate, end: maxDate })
     }
-  }, [minDate, maxDate, dateRange.start])
+  }, [minDate, maxDate, dateRange.start, dateRange.end])
 
   const filteredTransactions = useMemo(() => {
     if (!dateRange.start || !dateRange.end) return cat.allTransactions

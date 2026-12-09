@@ -37,7 +37,8 @@ export function useBudget(
   const [budget, setBudget] = useState<Budget | null>(() => loadBudget())
   const [showBudgetOverlay, setShowBudgetOverlay] = useState(false)
 
-  // The viewed range, clipped to the loaded data, so per-month rates don't count months with no data
+  // The viewed range with its start moved up to the loaded data, so a preset reaching back past it
+  // doesn't count months with no data (see dataRange)
   const viewRange = useMemo(() => dataRange(dateRange, minDate, maxDate), [dateRange, minDate, maxDate])
 
   const budgetComparison = useMemo(() => {
