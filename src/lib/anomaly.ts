@@ -48,9 +48,10 @@ const spent = (net: number): number => Math.max(0, net)
  * Spending is counted as the Sankey counts it: categories as the user sees them (overrides first,
  * still-unclassified rows apart), debits added and refunds taken away; a month whose refunds
  * exceed its spending counts as nothing spent. The average is over the months the category had
- * spending in. The current period's rate divides by the selected range clipped to the loaded
- * data, so a preset reaching past the data doesn't dilute it; a range covering all of the data
- * has nothing to compare with and gives no anomalies.
+ * spending in, leaving out the data's part-covered first and last months while enough whole
+ * months remain. The current period's rate divides by the selected range, its start moved up to
+ * the data's first day, so a preset reaching back past the data doesn't dilute it; a range
+ * covering all of the data has nothing to compare with and gives no anomalies.
  *
  * Requirements before a category is flagged:
  * - Spending in at least minHistoryMonths distinct months of history
@@ -79,17 +80,25 @@ export function detectAnomalies(
   const minDate = localIso(first)
   const maxDate = localIso(last)
   const range = dataRange(dateRange, minDate, maxDate)
-  if (!range || (range.start === minDate && range.end === maxDate)) return []
+  if (!range || (range.start === minDate && range.end >= maxDate)) return []
   const months = monthsInRange(range.start, range.end)
+
+  // The data's first and last months, when it covers only part of them: their spending is a
+  // part-month's, so the average leaves them out while enough whole months remain
+  const partial = new Set<string>()
+  if (first.getDate() !== 1) partial.add(monthKey(first))
+  if (new Date(last.getFullYear(), last.getMonth(), last.getDate() + 1).getDate() !== 1) partial.add(monthKey(last))
 
   const history = netByMonth(allTransactions, overrides)
   const current = netByMonth(filteredTransactions, overrides)
 
   const results: AnomalyResult[] = []
   for (const [cat, byMonth] of history) {
-    const spentMonths = [...byMonth.values()].map(spent).filter((v) => v > 0)
-    if (spentMonths.length < minHistoryMonths) continue
-    const avg = spentMonths.reduce((a, b) => a + b, 0) / spentMonths.length
+    const spentIn = [...byMonth].map(([mk, net]): [string, number] => [mk, spent(net)]).filter(([, v]) => v > 0)
+    if (spentIn.length < minHistoryMonths) continue
+    const whole = spentIn.filter(([mk]) => !partial.has(mk))
+    const used = (whole.length >= minHistoryMonths ? whole : spentIn).map(([, v]) => v)
+    const avg = used.reduce((a, b) => a + b, 0) / used.length
 
     const currentTotal = [...(current.get(cat)?.values() ?? [])].reduce((a, net) => a + spent(net), 0)
     const currentPerMonth = currentTotal / months

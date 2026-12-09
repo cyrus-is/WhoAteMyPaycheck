@@ -44,10 +44,15 @@ describe('localIso', () => {
 })
 
 describe('dataRange', () => {
-  it('clips the viewed range to the loaded data', () => {
+  it("moves the viewed range's start up to the data, and leaves its end", () => {
     expect(dataRange({ start: '2023-12-01', end: '2024-11-30' }, '2024-09-09', '2024-12-08')).toEqual({ start: '2024-09-09', end: '2024-11-30' })
+    expect(dataRange({ start: '2024-12-01', end: '2024-12-31' }, '2024-09-09', '2024-12-08')).toEqual({ start: '2024-12-01', end: '2024-12-31' })
     expect(dataRange({ start: '', end: '' }, '2024-09-09', '2024-12-08')).toEqual({ start: '2024-09-09', end: '2024-12-08' })
+  })
+
+  it('gives null for a range holding no data', () => {
     expect(dataRange({ start: '2025-01-01', end: '2025-01-31' }, '2024-09-09', '2024-12-08')).toBeNull()
+    expect(dataRange({ start: '2024-01-01', end: '2024-01-31' }, '2024-09-09', '2024-12-08')).toBeNull()
     expect(dataRange({ start: '2024-10-01', end: '2024-10-31' }, '', '')).toBeNull()
   })
 })

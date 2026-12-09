@@ -83,7 +83,7 @@ describe('detectAnomalies', () => {
     expect(detectAnomalies(all, all, { start: '2024-01-31', end: '2024-03-01' }, {})).toEqual([])
   })
 
-  it('does not count a part-month at either end of an export as a whole month', () => {
+  it('leaves the part-covered first and last months out of the average', () => {
     // An export from Sep 9 to Dec 8, rent on the 1st
     const all = [
       ...span('a.csv', day(2024, 9, 9), day(2024, 12, 8)),
@@ -96,7 +96,7 @@ describe('detectAnomalies', () => {
     expect(detectAnomalies(all, all, { start: '2024-09-09', end: '2024-12-08' }, {})).toEqual([])
   })
 
-  it('averages a category over the files it appears in, not a longer one', () => {
+  it('does not dilute a category on a shorter file with a longer file’s months', () => {
     const all = [
       ...span('checking.csv', day(2024, 1, 1), day(2024, 12, 31)),
       ...Array.from({ length: 12 }, (_, i) => tx({ date: day(2024, i + 1, 1), sourceFile: 'checking.csv', category: 'Housing', amount: 1500 })),
@@ -117,6 +117,44 @@ describe('detectAnomalies', () => {
     ]
     const dec = all.filter((t) => t.date.getMonth() === 11)
     expect(detectAnomalies(all, dec, { start: '2024-12-01', end: '2024-12-31' }, {})).toEqual([])
+  })
+
+  it('flags a steady category in no month of a six-month export that starts and ends mid-month', () => {
+    const all = [
+      ...span('a.csv', day(2024, 6, 3), day(2024, 12, 3)),
+      ...[6, 7, 8, 9, 10, 11, 12].flatMap((m) => [3, 10, 17, 24, 31]
+        .map((d) => day(2024, m, d))
+        .filter((date) => date.getMonth() === m - 1 && date >= day(2024, 6, 3) && date <= day(2024, 12, 3))
+        .map((date) => tx({ date, category: 'Groceries', amount: 100 }))),
+    ]
+    for (const m of [7, 8, 9, 10, 11]) {
+      const end = new Date(2024, m, 0).getDate()
+      const inMonth = all.filter((t) => t.date.getMonth() === m - 1)
+      const range = { start: `2024-${String(m).padStart(2, '0')}-01`, end: `2024-${String(m).padStart(2, '0')}-${end}` }
+      expect(detectAnomalies(all, inMonth, range, {}).map((r) => r.category)).not.toContain('Groceries')
+    }
+  })
+
+  it('does not scale up the last few days when the data ends inside the range', () => {
+    const all = [
+      ...span('a.csv', day(2024, 1, 1), day(2024, 6, 10)),
+      ...[1, 2, 3, 4, 5, 6].map((m) => tx({ date: day(2024, m, 1), category: 'Housing', amount: 2000 })),
+    ]
+    const june = all.filter((t) => t.date.getMonth() === 5)
+    expect(detectAnomalies(all, june, { start: '2024-06-01', end: '2024-06-30' }, {})).toEqual([])
+  })
+
+  it('leaves out a change under the dollar floor, and flags the same change above it', () => {
+    const all = [
+      ...span('a.csv', month(1, 1), month(3, 31)),
+      ...[1, 2].map((m) => tx({ date: month(m), category: 'Dining', amount: 20 })),
+      tx({ date: month(3), category: 'Dining', amount: 32 }),
+    ]
+    const march = all.filter((t) => t.date.getMonth() === 2)
+    const range = { start: '2024-03-01', end: '2024-03-31' }
+    // Up about 30%, by about $7 a month: under the $10 floor, over a $5 one
+    expect(detectAnomalies(all, march, range, {})).toEqual([])
+    expect(detectAnomalies(all, march, range, {}, 0.15, 2, 5).map((r) => r.category)).toEqual(['Dining'])
   })
 
   it('leaves out a change of a few dollars, however large in percent', () => {

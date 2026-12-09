@@ -23,9 +23,11 @@ export function localIso(d: Date): string {
 }
 
 /**
- * The part of `range` the loaded data covers: clipped to [minDate, maxDate], or all of the data
- * when no range is set. Null when there is no data in it. Per-month rates divide by this range's
- * months, so a preset that reaches past the data doesn't dilute them.
+ * The viewed range for per-month rates: its start moved up to the data's first day (minDate), so
+ * a preset reaching back past the data ("Last year" over three months) doesn't dilute them; all of
+ * the data when no range is set. The end stays as chosen: presets never end past the data, and
+ * clipping a typed end, or one left after a file is removed, would scale its last few days up to
+ * a month. Null when the range holds no data.
  */
 export function dataRange(
   range: { start: string; end: string },
@@ -34,6 +36,6 @@ export function dataRange(
 ): { start: string; end: string } | null {
   if (!minDate || !maxDate) return null
   const start = range.start && range.start > minDate ? range.start : minDate
-  const end = range.end && range.end < maxDate ? range.end : maxDate
-  return start <= end ? { start, end } : null
+  const end = range.end || maxDate
+  return start <= end && start <= maxDate ? { start, end } : null
 }
