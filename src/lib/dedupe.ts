@@ -4,7 +4,7 @@ import { localIso } from './spending'
 /**
  * Two files are exports of the same account when they share a header row and, where their dates
  * overlap, the rows match: at least MIN_MATCHED of them with equal identity values (or agreeing
- * through a pending row's blank, when the files' running balances connect), at least this share of the smaller side's
+ * through a pending row's blank, when the files' running balances meet), at least this share of the smaller side's
  * rows, and at least LARGER_SHARE of the larger side's. A join hides the later file's matching
  * rows, so one matching row is not proof: it may be the one real row that would be hidden. Two
  * cards from the same bank share a header row but few identical rows.
@@ -35,6 +35,10 @@ interface Row {
   day: string
   base: string
   identity: string[]
+  /** The running balance after the row, in cents, when shown */
+  balance?: number
+  /** The row's signed amount in cents: money in positive */
+  change: number
 }
 
 const positions = (a: string[], b: string[]) => [...Array(Math.max(a.length, b.length)).keys()]
@@ -82,34 +86,40 @@ interface FileRows {
   rows: Row[]
   first: string
   last: string
-  /** Running balances the file shows, in cents (zero left out: any account can be empty) */
-  balances: Set<number>
-  /** Each shown balance, and the balance before its row either way (a balance owed runs backwards) */
-  chain: Set<number>
+  /** The balances shown on the file's latest day that shows one, in cents */
+  lastBalances: Set<number>
 }
 
 function fileRows(file: LoadedFile): FileRows {
-  const rows = file.transactions.map((tx) => ({ id: tx.id, day: localIso(tx.date), base: baseKey(tx), identity: tx.identity ?? [] }))
+  const rows: Row[] = file.transactions.map((tx) => ({
+    id: tx.id,
+    day: localIso(tx.date),
+    base: baseKey(tx),
+    identity: tx.identity ?? [],
+    ...(tx.balanceCents !== undefined ? { balance: tx.balanceCents } : {}),
+    change: Math.round(tx.amount * 100) * (tx.type === 'credit' ? 1 : -1),
+  }))
   let first = '￿'
   let last = ''
   for (const { day } of rows) {
     if (day < first) first = day
     if (day > last) last = day
   }
-  const balances = new Set<number>()
-  const chain = new Set<number>()
-  for (const tx of file.transactions) {
-    if (tx.balanceCents === undefined) continue
-    const change = Math.round(tx.amount * 100) * (tx.type === 'credit' ? 1 : -1)
-    for (const cents of [tx.balanceCents, tx.balanceCents - change, tx.balanceCents + change]) if (cents !== 0) chain.add(cents)
-    if (tx.balanceCents !== 0) balances.add(tx.balanceCents)
-  }
-  return { file, headers: file.rawHeaders.join('\u0000'), rows, first, last, balances, chain }
+  const shown = rows.filter((r) => r.balance !== undefined)
+  const lastShown = shown.reduce((at, r) => (r.day > at ? r.day : at), '')
+  const lastBalances = new Set(shown.filter((r) => r.day === lastShown).map((r) => r.balance as number))
+  return { file, headers: file.rawHeaders.join('\u0000'), rows, first, last, lastBalances }
 }
 
-/** Whether a balance one file shows is one the other file's balances pass through: one account's money. */
-function balancesConnect(a: FileRows, b: FileRows): boolean {
-  return [...a.balances].some((c) => b.chain.has(c)) || [...b.balances].some((c) => a.chain.has(c))
+/**
+ * Whether one file's last shown balance is where the other's overlapping rows start or pass: the
+ * balance before or after one of them (either way, for a balance owed). Only that junction, not
+ * every balance of both files: unrelated accounts pass through the same amounts over a year.
+ */
+function balancesMeet(earlier: FileRows, overlapping: Row[]): boolean {
+  return overlapping.some(
+    (r) => r.balance !== undefined && [r.balance, r.balance - r.change, r.balance + r.change].some((c) => earlier.lastBalances.has(c)),
+  )
 }
 
 function sameAccount(a: FileRows, b: FileRows): boolean {
@@ -123,7 +133,8 @@ function sameAccount(a: FileRows, b: FileRows): boolean {
   // of MIN_MATCHED rows only when the balances connect: two accounts' identical purchases, pending
   // on one side, don't join them, while a re-download whose overlap was all pending still does
   const { pairs, exact } = pairRows(wb, wa)
-  const evidence = exact.size + (exact.size < MIN_MATCHED && balancesConnect(a, b) ? pairs.size - exact.size : 0)
+  const meet = () => balancesMeet(a, wb) || balancesMeet(b, wa)
+  const evidence = exact.size + (exact.size < MIN_MATCHED && meet() ? pairs.size - exact.size : 0)
   const matched = pairs.size
   const [na, nb] = [wa.length, wb.length]
   return evidence >= MIN_MATCHED &&

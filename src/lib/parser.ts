@@ -457,10 +457,13 @@ function identityValue(col: string, raw: string, dateOrder: 'mdy' | 'dmy'): stri
       // Not a date this parser reads: kept as text
     }
   }
-  const cell = BALANCE_HEADER.test(col.trim()) ? parseAmountCell(s) : null
-  // A balance marked DR is overdrawn: 976.60 CR and 976.60 DR are different balances
-  const balance = cell ? (cell.marker === 'debit' ? -Math.abs(cell.value) : cell.value) : NaN
-  if (!Number.isNaN(balance)) return String(Math.round(balance * 100))
+  if (BALANCE_HEADER.test(col.trim())) {
+    const cell = parseAmountCell(s)
+    // A balance that isn't a number ("Pending") is one not known yet, like a blank
+    if (!cell || Number.isNaN(cell.value)) return ''
+    // A balance marked DR is overdrawn: 976.60 CR and 976.60 DR are different balances
+    return String(Math.round((cell.marker === 'debit' ? -Math.abs(cell.value) : cell.value) * 100))
+  }
   return s.replace(/\s+/g, ' ').toUpperCase()
 }
 
