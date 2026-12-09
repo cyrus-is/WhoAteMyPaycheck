@@ -2,7 +2,7 @@ import type { Transaction } from './types'
 import { EXPENSE_CATEGORIES } from './types'
 import type { DateRange } from '../components/DateFilter'
 import { displayCategory } from './classification'
-import { DAYS_PER_MONTH, coveredDays, fileSpans, isoDayNumber, monthKey, spendingAmount } from './spending'
+import { dataRange, localIso, monthKey, spendingAmount } from './spending'
 
 export interface AnomalyResult {
   category: string
@@ -11,6 +11,17 @@ export interface AnomalyResult {
   percentChange: number
   currentPerMonth: number
   historicalAvg: number
+}
+
+/**
+ * Number of calendar months (fractional) spanned by a date range, both ends included: January
+ * 1–31 is 31 days. Used to normalize a period total to a per-month rate.
+ */
+export function monthsInRange(start: string, end: string): number {
+  const [sy, sm, sd] = start.split('-').map(Number)
+  const [ey, em, ed] = end.split('-').map(Number)
+  const days = (Date.UTC(ey, em - 1, ed) - Date.UTC(sy, sm - 1, sd)) / 86_400_000 + 1
+  return Math.max(days, 1) / 30.44
 }
 
 /** Net spending per category and calendar month, by the category each transaction shows as. */
@@ -27,28 +38,22 @@ function netByMonth(transactions: Transaction[], overrides: Record<string, strin
   return byCategory
 }
 
-/** Total spending over the months, a month whose refunds exceed its spending counting as nothing spent. */
-function spentTotal(months: Map<string, number> | undefined): number {
-  let total = 0
-  for (const net of months?.values() ?? []) total += Math.max(0, net)
-  return total
-}
+/** A month's spending: its net, a month whose refunds exceed its spending counting as nothing spent. */
+const spent = (net: number): number => Math.max(0, net)
 
 /**
- * Detect spending anomalies by comparing the current filtered period
- * (per-month normalized) against the historical monthly average across all
- * loaded transactions.
+ * Detect spending anomalies by comparing the current filtered period (per-month normalized)
+ * against the category's historical monthly average across all loaded transactions.
  *
  * Spending is counted as the Sankey counts it: categories as the user sees them (overrides first,
  * still-unclassified rows apart), debits added and refunds taken away; a month whose refunds
- * exceed its spending counts as nothing spent. Both rates are per month of data: a category's
- * history is divided by the days covered by the files it appears in, and the current period by
- * the days of the range those files cover, so a partial month at either end of an export, or a
- * card file shorter than the checking file, doesn't dilute the average.
+ * exceed its spending counts as nothing spent. The average is over the months the category had
+ * spending in. The current period's rate divides by the selected range clipped to the loaded
+ * data, so a preset reaching past the data doesn't dilute it; a range covering all of the data
+ * has nothing to compare with and gives no anomalies.
  *
  * Requirements before a category is flagged:
  * - Spending in at least minHistoryMonths distinct months of history
- * - Data from its files in the selected range
  * - Change of at least threshold vs average, and of at least minChange dollars a month
  * - Expense category only (no income, transfers)
  *
@@ -63,34 +68,31 @@ export function detectAnomalies(
   minHistoryMonths = 2,
   minChange = 10,
 ): AnomalyResult[] {
-  if (!dateRange.start || !dateRange.end) return []
+  if (!dateRange.start || !dateRange.end || allTransactions.length === 0) return []
+
+  let first = allTransactions[0].date
+  let last = first
+  for (const tx of allTransactions) {
+    if (tx.date < first) first = tx.date
+    if (tx.date > last) last = tx.date
+  }
+  const minDate = localIso(first)
+  const maxDate = localIso(last)
+  const range = dataRange(dateRange, minDate, maxDate)
+  if (!range || (range.start === minDate && range.end === maxDate)) return []
+  const months = monthsInRange(range.start, range.end)
 
   const history = netByMonth(allTransactions, overrides)
   const current = netByMonth(filteredTransactions, overrides)
-  const spans = fileSpans(allTransactions)
-  const filesByCategory = new Map<string, Set<string>>()
-  for (const tx of allTransactions) {
-    const cat = displayCategory(tx, overrides)
-    if (!EXPENSE_CATEGORIES.has(cat)) continue
-    let files = filesByCategory.get(cat)
-    if (!files) filesByCategory.set(cat, (files = new Set()))
-    files.add(tx.sourceFile)
-  }
-  const rangeFrom = isoDayNumber(dateRange.start)
-  const rangeTo = isoDayNumber(dateRange.end)
 
   const results: AnomalyResult[] = []
-  for (const [cat, months] of history) {
-    if ([...months.values()].filter((v) => v > 0).length < minHistoryMonths) continue
+  for (const [cat, byMonth] of history) {
+    const spentMonths = [...byMonth.values()].map(spent).filter((v) => v > 0)
+    if (spentMonths.length < minHistoryMonths) continue
+    const avg = spentMonths.reduce((a, b) => a + b, 0) / spentMonths.length
 
-    const catSpans = [...(filesByCategory.get(cat) ?? [])].map((f) => spans.get(f)!)
-    const historyMonths = coveredDays(catSpans) / DAYS_PER_MONTH
-    const currentMonths = coveredDays(catSpans, rangeFrom, rangeTo) / DAYS_PER_MONTH
-    if (currentMonths === 0) continue  // none of its files reach into the range
-
-    const avg = spentTotal(months) / historyMonths
-    if (avg <= 0) continue
-    const currentPerMonth = spentTotal(current.get(cat)) / currentMonths
+    const currentTotal = [...(current.get(cat)?.values() ?? [])].reduce((a, net) => a + spent(net), 0)
+    const currentPerMonth = currentTotal / months
     const ratio = (currentPerMonth - avg) / avg
     if (Math.abs(ratio) < threshold || Math.abs(currentPerMonth - avg) < minChange) continue
 

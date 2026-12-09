@@ -3,7 +3,7 @@ export interface Transaction {
   id: string
   date: Date
   description: string
-  amount: number      // positive = expense, negative = income (credit to account)
+  amount: number      // always positive; `type` says which way the money moved
   type: 'debit' | 'credit'
   category: string
   subcategory: string

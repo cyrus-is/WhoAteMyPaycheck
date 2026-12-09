@@ -48,33 +48,20 @@ function monthsBetween(s: Date, e: Date): number {
   return years * 12 + months + days / 30
 }
 
-/** Calendar months (fractional) spanned by two ISO dates, both included: April 1 – June 30 is 3. */
-export function monthsSpanned(start: string, end: string): number {
-  return monthsBetween(parseLocalDate(start), parseLocalDate(end))
-}
-
 /**
- * Return the number of calendar months (fractional) between two ISO date strings, both included.
- * Minimum 1 month even for partial data.
+ * Return the number of calendar months (fractional) between two ISO date strings, both included:
+ * April 1 – June 30 is 3. Minimum 1 month even for partial data.
  */
 export function countMonths(start: string, end: string): number {
-  return Math.max(1, monthsSpanned(start, end))
+  return Math.max(1, monthsBetween(parseLocalDate(start), parseLocalDate(end)))
 }
 
 /**
- * The part of `range` the loaded data covers: clipped to [minDate, maxDate], or all of the data
- * when no range is set. Null when there is no data in it. Per-month rates divide by this range's
- * months, so a preset that reaches past the data doesn't dilute them.
+ * Whether a Sankey node's spending is over its budgeted amount: by more than half a cent, since
+ * summing cents in floating point leaves noise (twelve $15.49 bills against 12 × $15.49).
  */
-export function dataRange(
-  range: { start: string; end: string },
-  minDate: string,
-  maxDate: string,
-): { start: string; end: string } | null {
-  if (!minDate || !maxDate) return null
-  const start = range.start && range.start > minDate ? range.start : minDate
-  const end = range.end && range.end < maxDate ? range.end : maxDate
-  return start <= end ? { start, end } : null
+export function isOverBudget(spent: number, budgeted: number): boolean {
+  return spent - budgeted > 0.005
 }
 
 /**
@@ -127,9 +114,8 @@ export function budgetSource(transactions: Transaction[], overrides: Record<stri
 }
 
 /**
- * Budgeted spending per category over a range of `months` (monthsSpanned of the data's range, not
- * floored at a month), to set against the Sankey's totals for that range. One-time lines are left
- * out.
+ * Budgeted spending per category over a range of `months` (countMonths of the viewed range of
+ * data), to set against the Sankey's totals for that range. One-time lines are left out.
  */
 export function budgetOverlay(budget: Budget, months: number): Record<string, number> {
   const overlay: Record<string, number> = {}
@@ -326,11 +312,12 @@ function historicalMonthlyAverages(
   let first: Date | undefined
   let last: Date | undefined
   for (const tx of transactions) {
+    // The span counts every row, transfers too, as the actuals' range (the loaded data's) does
+    if (!first || tx.date < first) first = tx.date
+    if (!last || tx.date > last) last = tx.date
     const category = displayCategory(tx, overrides)
     if (category === 'Transfer') continue
     months.add(monthKey(tx.date))
-    if (!first || tx.date < first) first = tx.date
-    if (!last || tx.date > last) last = tx.date
     const source = incomeSource(tx, category)
     if (source !== undefined) income.set(source, (income.get(source) ?? 0) + tx.amount)
     const spent = spendingAmount(tx, category)

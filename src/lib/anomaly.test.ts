@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { detectAnomalies } from './anomaly'
+import { detectAnomalies, monthsInRange } from './anomaly'
 import type { Transaction } from './types'
 
 let seq = 0
@@ -21,6 +21,13 @@ const month = (m: number, d = 15) => day(2024, m, d)
 /** Rows that set a file's span without spending: income on its first and last day. */
 const span = (sourceFile: string, from: Date, to: Date) =>
   [from, to].map((date) => tx({ date, sourceFile, type: 'credit', category: 'Income', subcategory: 'Salary', amount: 1 }))
+
+describe('monthsInRange', () => {
+  it('counts both ends of the range, and no extra day', () => {
+    expect(monthsInRange('2024-01-01', '2024-01-31')).toBeCloseTo(31 / 30.44, 10)
+    expect(monthsInRange('2024-01-15', '2024-01-15')).toBeCloseTo(1 / 30.44, 10)
+  })
+})
 
 describe('detectAnomalies', () => {
   it('takes a refund away from spending, not adds it', () => {
@@ -58,16 +65,22 @@ describe('detectAnomalies', () => {
     expect(shopping?.direction).toBe('above')
   })
 
-  it('averages a category over the history it covers, quiet months as zero', () => {
+  it('does not dilute the current period with months the data does not reach', () => {
     const all = [
-      ...span('a.csv', month(1, 1), month(4, 30)),
-      ...[1, 2, 3, 4].map((m) => tx({ date: month(m), category: 'Groceries' })),
-      ...[1, 2].map((m) => tx({ date: month(m), category: 'Travel', amount: 400 })),
+      ...span('a.csv', month(1, 1), month(3, 31)),
+      ...[1, 2, 3].map((m) => tx({ date: month(m), category: 'Groceries', amount: 400 })),
     ]
-    const april = all.filter((t) => t.date.getMonth() === 3)
-    const result = detectAnomalies(all, april, { start: '2024-04-01', end: '2024-04-30' }, {})
-    // 800 over January–April's 121 days, not 400 over the two months that had any
-    expect(result.find((r) => r.category === 'Travel')?.historicalAvg).toBeCloseTo(800 / (121 / 30.44), 6)
+    // A range from last April through February, over data from January: the rate is over
+    // January–February, not eleven months
+    const janFeb = all.filter((t) => t.date.getMonth() < 2)
+    expect(detectAnomalies(all, janFeb, { start: '2023-04-01', end: '2024-02-29' }, {})).toEqual([])
+  })
+
+  it('compares nothing when the range covers all of the data', () => {
+    // Three months touched in a month of data: dividing the history by months touched against a
+    // one-month range would call the whole history three times its own average
+    const all = [tx({ date: month(1, 31), amount: 300 }), tx({ date: month(2), amount: 300 }), tx({ date: month(3, 1), amount: 300 })]
+    expect(detectAnomalies(all, all, { start: '2024-01-31', end: '2024-03-01' }, {})).toEqual([])
   })
 
   it('does not count a part-month at either end of an export as a whole month', () => {
@@ -92,6 +105,18 @@ describe('detectAnomalies', () => {
     ]
     const nov = all.filter((t) => t.date.getMonth() === 10)
     expect(detectAnomalies(all, nov, { start: '2024-11-01', end: '2024-11-30' }, {})).toEqual([])
+  })
+
+  it('does not scale up a month in which one file ends early', () => {
+    // Checking exported through Dec 15, the card through Dec 31
+    const all = [
+      ...span('checking.csv', day(2024, 1, 1), day(2024, 12, 15)),
+      ...Array.from({ length: 12 }, (_, i) => tx({ date: day(2024, i + 1, 1), sourceFile: 'checking.csv', category: 'Housing', amount: 1500 })),
+      ...span('card.csv', day(2024, 1, 1), day(2024, 12, 31)),
+      ...Array.from({ length: 12 }, (_, i) => tx({ date: day(2024, i + 1, 5), sourceFile: 'card.csv', category: 'Subscriptions', amount: 15.49 })),
+    ]
+    const dec = all.filter((t) => t.date.getMonth() === 11)
+    expect(detectAnomalies(all, dec, { start: '2024-12-01', end: '2024-12-31' }, {})).toEqual([])
   })
 
   it('leaves out a change of a few dollars, however large in percent', () => {

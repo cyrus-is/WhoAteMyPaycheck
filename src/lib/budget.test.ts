@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { generateBudget, compareBudgetToActual, countMonths, budgetSource, budgetOverlay, dataRange, monthsSpanned } from './budget'
+import { generateBudget, compareBudgetToActual, countMonths, budgetSource, budgetOverlay, isOverBudget } from './budget'
 import type { Transaction } from './types'
 
 let idSeq = 0
@@ -460,20 +460,33 @@ describe('budget math: refunds, overrides, unclassified spending', () => {
     expect(income[0].actual).toBeGreaterThan(0)
   })
 
-  it('scales the Sankey overlay to the months viewed, a part-month included', () => {
+  it('scales the Sankey overlay to the months viewed', () => {
     const budget = generateBudget([], jan)
     budget.expenses = [
       { category: 'Groceries', type: 'variable-discretionary', amount: 100, notes: '' },
       { category: 'Groceries', merchant: 'BIG TV', type: 'one-time', amount: 0, notes: '' },
     ]
-    expect(budgetOverlay(budget, monthsSpanned('2024-01-01', '2024-03-31'))).toEqual({ Groceries: 300 })
-    expect(budgetOverlay(budget, monthsSpanned('2024-01-01', '2024-01-15')).Groceries).toBeCloseTo(50, 6)
+    expect(budgetOverlay(budget, countMonths('2024-01-01', '2024-03-31'))).toEqual({ Groceries: 300 })
+    // A range shorter than a month still shows a month's budget, so a bill due in it isn't over
+    expect(budgetOverlay(budget, countMonths('2024-01-31', '2024-01-31'))).toEqual({ Groceries: 100 })
   })
 
-  it('clips the viewed range to the loaded data', () => {
-    expect(dataRange({ start: '2023-12-01', end: '2024-11-30' }, '2024-09-09', '2024-12-08')).toEqual({ start: '2024-09-09', end: '2024-11-30' })
-    expect(dataRange({ start: '', end: '' }, '2024-09-09', '2024-12-08')).toEqual({ start: '2024-09-09', end: '2024-12-08' })
-    expect(dataRange({ start: '2025-01-01', end: '2025-01-31' }, '2024-09-09', '2024-12-08')).toBeNull()
-    expect(dataRange({ start: '2024-10-01', end: '2024-10-31' }, '', '')).toBeNull()
+  it('calls a node over budget only past floating-point noise', () => {
+    const bills = Array.from({ length: 12 }, () => 15.49).reduce((a, b) => a + b, 0)
+    expect(isOverBudget(bills, 12 * 15.49)).toBe(false)
+    expect(isOverBudget(185.89, 185.88)).toBe(true)
+  })
+
+  it('averages history over a span that counts transfers, as the actuals range does', () => {
+    const all = [
+      makeTx({ description: 'TO SAVINGS', amount: 500, category: 'Transfer', date: new Date(2024, 0, 1) }),
+      makeTx({ description: 'STORE', amount: 100, category: 'Groceries', date: new Date(2024, 0, 20) }),
+      makeTx({ description: 'STORE', amount: 100, category: 'Groceries', date: new Date(2024, 1, 20) }),
+      makeTx({ description: 'TO SAVINGS', amount: 500, category: 'Transfer', date: new Date(2024, 1, 29) }),
+    ]
+    const range = { start: '2024-01-01', end: '2024-02-29' }
+    const groceries = compareBudgetToActual(generateBudget([], range), all, {}, range, all).lines.find((l) => l.category === 'Groceries')!
+    expect(groceries.avgPerMonth).toBeCloseTo(100, 2)
+    expect(groceries.actual).toBeCloseTo(100, 2)
   })
 })

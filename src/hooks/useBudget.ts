@@ -2,7 +2,8 @@ import { useCallback, useMemo, useState } from 'react'
 import type { Transaction } from '../lib/types'
 import type { Budget } from '../lib/budget-types'
 import type { DateRange } from '../components/DateFilter'
-import { generateBudget, compareBudgetToActual, countMonths, budgetSource, budgetOverlay, dataRange, monthsSpanned } from '../lib/budget'
+import { generateBudget, compareBudgetToActual, countMonths, budgetSource, budgetOverlay } from '../lib/budget'
+import { dataRange } from '../lib/spending'
 import type { BudgetComparisonResult } from '../lib/budget-types'
 import { saveBudget, loadBudget, clearBudget } from '../lib/budgetStorage'
 
@@ -53,7 +54,7 @@ export function useBudget(
   // Scaled to the viewed range's months of data: the Sankey's nodes are totals over that range
   const budgetOverlayMap = useMemo(() => {
     if (!budget || !showBudgetOverlay || activeLens !== 'spending' || !viewRange) return undefined
-    return budgetOverlay(budget, monthsSpanned(viewRange.start, viewRange.end))
+    return budgetOverlay(budget, countMonths(viewRange.start, viewRange.end))
   }, [budget, showBudgetOverlay, activeLens, viewRange])
 
   const handleGenerateBudget = useCallback(() => {
