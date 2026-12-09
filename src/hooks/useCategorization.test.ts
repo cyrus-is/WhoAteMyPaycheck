@@ -52,7 +52,18 @@ describe('useCategorization — overlapping exports and same-named files', () =>
     await act(async () => {
       await result.current.handleFiles([debitCreditFile('odd.csv', ['13/45/2024,GROCER,80.00,', '99/99/2024,FUEL,5.00,'])])
     })
-    expect(result.current.parseFailedFiles.map((f) => [f.name, f.parseError])).toEqual([['odd.csv', "no row's date or amount could be read (2 rows)"]])
+    expect(result.current.parseFailedFiles.map((f) => [f.name, f.parseError])).toEqual([
+      ['odd.csv', 'no row could be read: 2 had an unreadable date or amount, or no description'],
+    ])
+  })
+
+  it('reports a file with no header row whose columns cannot be told apart as such', async () => {
+    const { result } = renderHook(() => useCategorization(''))
+    const file = new File(['01/02/2024,CORNER GROCER,82.15,,917.85\n01/05/2024,ACME PAYROLL,,2500.00,3417.85\n'], 'nohead.csv', { type: 'text/csv' })
+    await act(async () => {
+      await result.current.handleFiles([file])
+    })
+    expect(result.current.parseFailedFiles[0].parseError).toMatch(/^no header row/)
   })
 
   it('skips the same export dropped again', async () => {

@@ -26,6 +26,7 @@ WhoAteMyPaycheck/
 │   ├── credit-union-checking.csv
 │   ├── amex-gold.csv
 │   ├── monzo-uk.csv
+│   ├── formats/                # Synthetic export layouts read by formats.test.ts
 │   └── README.md
 ├── src/
 │   ├── App.tsx                 # Root component — layout and top-level state

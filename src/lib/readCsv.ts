@@ -4,6 +4,8 @@ import { findHeaderRow, headerlessColumns } from './parser'
 export interface CsvReadResult {
   headers: string[]
   rows: Record<string, string>[]
+  /** No header row was found, and the columns couldn't be told apart by what they hold */
+  noHeaderRow?: true
 }
 
 const MAX_FILE_SIZE_BYTES = 10 * 1024 * 1024 // 10 MB
@@ -33,21 +35,23 @@ function readBytes(file: File): Promise<Uint8Array> {
 
 /**
  * A CSV file's text from its bytes: UTF-16 when it starts with a UTF-16 byte-order mark; UTF-8
- * (with or without one) when the bytes are mostly valid UTF-8, a stray invalid byte or two
- * replaced; otherwise Windows-1252, which most exports that aren't UTF-8 use (a café's é would
- * otherwise be garbled). UTF-16 without a byte-order mark isn't recognized.
+ * when it starts with a UTF-8 one, or when any of its non-ASCII text is valid UTF-8 (stray invalid
+ * bytes replaced, as before); otherwise, when it has non-ASCII bytes and none is valid UTF-8,
+ * Windows-1252, which most exports that aren't UTF-8 use (a café's é would otherwise be garbled).
+ * Windows-1252's accented letters, each followed by plain text, are never valid UTF-8. UTF-16
+ * without a byte-order mark isn't recognized.
  */
 export function decodeCsv(bytes: Uint8Array): string {
   if (bytes[0] === 0xff && bytes[1] === 0xfe) return new TextDecoder('utf-16le').decode(bytes)
   if (bytes[0] === 0xfe && bytes[1] === 0xff) return new TextDecoder('utf-16be').decode(bytes)
   const text = new TextDecoder('utf-8').decode(bytes)
-  let invalid = 0
-  let valid = 0
+  if (bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf) return text
+  let invalid = false
   for (const ch of text) {
-    if (ch === '\ufffd') invalid++
-    else if (ch > '\u007f' && ch !== '\ufeff') valid++
+    if (ch === '\ufffd') invalid = true
+    else if (ch > '\u007f') return text
   }
-  return invalid === 0 || valid > invalid ? text : new TextDecoder('windows-1252').decode(bytes)
+  return invalid ? new TextDecoder('windows-1252').decode(bytes) : text
 }
 
 /**
@@ -64,7 +68,7 @@ export function parseCsvText(text: string): CsvReadResult {
   const [names, body] = at >= 0 ? [data[at], data.slice(at + 1)] : named ? [named, data] : [data[0] ?? [], data.slice(1)]
   const headers = uniqueHeaders(names)
   const rows = body.map((cells) => Object.fromEntries(headers.map((h, i) => [h, cells[i] ?? ''])))
-  return { headers, rows }
+  return at < 0 && !named ? { headers, rows, noHeaderRow: true } : { headers, rows }
 }
 
 /** Trimmed header names, a blank one named by its position, a repeated one numbered: "Reference (2)". */

@@ -111,8 +111,8 @@ It also reads, from synthetic files modeled on published layouts (`sample-data/f
 - **summary blocks or account details above the header row**; **files with no header row** when one date column and one amount column can be told apart (otherwise the file is reported, not guessed at);
 - **columns anywhere in the row**, picked by name rank (a leading `Details` column isn't taken for the description), with header names trimmed; a row with a blank description takes another description column's text;
 - **dates:** `Trans. Date`, `Activity Date`, `Started Date`, year-first, dotted, compact and `15-Jan-2024`; impossible days such as month 13 are skipped and reported, not rolled over;
-- **amounts:** `$(12.34)`, `12.34-`, `23.40 DR` / `23.40CR`, currency codes (`82.15 CHF`), decimal commas, `Amount (USD)`, `Value`, `Net Amount`, and an unsigned amount beside a `Debit`/`Credit` type column;
-- **sign conventions** taken from a running balance when there is one, a file that marks only its credits `CR` (or only its debits `DR`), row kinds (`Sale`, `ACH_DEBIT`, `Return`), and card-payment rows (`PAYMENT - THANK YOU`), so a lightly used card isn't flipped when its payments are worded that way;
+- **amounts:** `$(12.34)`, `12.34-`, `23.40 DR` / `23.40CR`, currency codes (`82.15 CHF`), decimal commas, `Amount (USD)`, `Value`, `Net Amount`, and an unsigned amount beside a `Debit`/`Credit` type or `Credit Debit Indicator` column;
+- **sign conventions** taken from a file that marks only its credits `CR` (or only its debits `DR`), row kinds (`Sale`, `ACH_DEBIT`, `Return`), card-payment rows (`PAYMENT - THANK YOU`), or a running balance, so a lightly used card isn't flipped when its payments are worded that way;
 - **declined and reverted rows** left out, and a brokerage's trades (rows with a quantity) held as transfers;
 - **encodings:** Windows-1252, and UTF-16 with a byte-order mark, as well as UTF-8.
 

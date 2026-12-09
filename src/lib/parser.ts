@@ -72,7 +72,7 @@ const CATEGORY_PATTERNS = [
   /^category$/i, /^transaction.?category$/i, /^spending.?category$/i,
 ]
 /** A column naming each row's kind: Debit/Credit, ACH_DEBIT, Sale, Deposit, … */
-const TYPE_HEADER = /^(((transaction|trans)[\s._-]*)?(type|code)|details|(debit|dr)[\s/]*(credit|cr)|(credit|cr)[\s/]*(debit|dr)|(debit|credit)[\s._-]*indicator)$/i
+const TYPE_HEADER = /^(((transaction|trans)[\s._-]*)?(type|code)|details|direction|(credit|debit|cr|dr)([\s/._-]*(credit|debit|cr|dr))?([\s._-]*(indicator|flag|sign|type))?)$/i
 /** A column with each row's state, whose declined or reverted rows never moved money */
 const STATUS_HEADER = /^((transaction|trans)[\s._-]*)?(status|state)$/i
 /** Not "Reversed": some banks keep the original row so marked and add the reversal as its own row */
@@ -195,14 +195,15 @@ function kindOf(value: string): Direction | undefined {
  * pay or deposits: a card can be charged a "PAYROLL SERVICE FEE" or a "HOTEL DEPOSIT", and one
  * vote can decide a file.
  */
-const MONEY_IN = /PAYMENT[\s,\-\u2013\u2014]*THANK|PAYMENT\s+RECEIVED/i
+const MONEY_IN = /PAYMENT[\s,\-\u2013\u2014]*THANK|PAYMENT\s+RECEIVED|THANK\s*YOU\s+FOR\s+YOUR\s+PAYMENT/i
 
 /**
  * Whether a running balance says a positive amount is money in: each row's amount is the change in
- * balance from the row before it (oldest first) or after it (newest first). Undefined when the
- * balances don't settle it.
+ * balance from the row before it (oldest first) or after it (newest first). The order is the
+ * dates' when they show one, else the order more rows fit. Undefined when the balances don't
+ * settle it.
  */
-function balanceSays(values: (number | undefined)[], balances: number[]): boolean | undefined {
+function balanceSays(values: (number | undefined)[], balances: number[], newestFirst: boolean | undefined): boolean | undefined {
   const cents = (n: number) => Math.round(n * 100)
   const votes = { oldestFirst: [0, 0], newestFirst: [0, 0] }
   for (let i = 0; i + 1 < values.length; i++) {
@@ -213,37 +214,36 @@ function balanceSays(values: (number | undefined)[], balances: number[]): boolea
     if (next && Math.abs(change) === Math.abs(cents(next))) votes.oldestFirst[(change > 0) === (next > 0) ? 0 : 1]++
     if (here && Math.abs(change) === Math.abs(cents(here))) votes.newestFirst[(-change > 0) === (here > 0) ? 0 : 1]++
   }
+  const decide = ([forCredit, forDebit]: number[]) =>
+    forCredit >= 2 && forCredit >= 2 * forDebit ? true : forDebit >= 2 && forDebit >= 2 * forCredit ? false : undefined
+  if (newestFirst !== undefined) return decide(newestFirst ? votes.newestFirst : votes.oldestFirst)
   const total = ([a, b]: number[]) => a + b
-  const [forCredit, forDebit] = total(votes.oldestFirst) >= total(votes.newestFirst) ? votes.oldestFirst : votes.newestFirst
-  if (forCredit >= 2 && forCredit >= 2 * forDebit) return true
-  if (forDebit >= 2 && forDebit >= 2 * forCredit) return false
-  return undefined
+  const [oldest, newest] = [total(votes.oldestFirst), total(votes.newestFirst)]
+  if (oldest !== newest) return decide(oldest > newest ? votes.oldestFirst : votes.newestFirst)
+  const [a, b] = [decide(votes.oldestFirst), decide(votes.newestFirst)]
+  return a === b ? a : undefined
 }
 
 /**
  * Whether a positive amount is money in, for a single signed amount column. In order:
  * - A file that marks only one direction (CR on credits, or DR on debits): its unmarked rows are
  *   the other direction.
- * - A running balance, which shows each row's direction.
- * - Rows whose kind or description shows their direction vote, and a clear majority decides: a
- *   lightly used card (one charge and one payment a month) has no majority of either sign, but its
- *   payments say "PAYMENT THANK YOU". One or two votes don't overturn a file whose amounts are
- *   more than 2:1 one sign, since a kind can be misread.
+ * - Rows whose kind or description shows their direction vote, and a 2:1 vote decides: a lightly
+ *   used card (one charge and one payment a month) has no majority of either sign, but its
+ *   payments say "PAYMENT THANK YOU".
+ * - A running balance, which shows each row's direction. After the votes: a card's or loan's
+ *   balance can be the amount owed, which runs the other way.
  * - Otherwise a file of mostly negative amounts (more than 2:1, at least two) is the convention
  *   where a charge is negative.
  */
 function guessPositiveIsCredit(
-  rows: Record<string, string>[], amountCol: string, descCol: string, kindCols: string[], balanceCol: string | undefined,
+  rows: Record<string, string>[], amountCol: string, descCol: string, kindCols: string[],
+  balanceCol: string | undefined, newestFirst: boolean | undefined,
 ): boolean {
   const cells = rows.map((r) => parseAmountCell(r[amountCol] ?? ''))
   const markers = new Set(cells.map((c) => c?.marker).filter(Boolean))
   if (markers.size === 1) return markers.has('debit')
   const values = cells.map((c) => (c && !c.marker && !Number.isNaN(c.value) && c.value !== 0 ? c.value : undefined))
-  if (balanceCol) {
-    const balances = rows.map((r) => parseAmountCell(r[balanceCol] ?? '')?.value ?? NaN)
-    const said = balanceSays(values, balances)
-    if (said !== undefined) return said
-  }
   let forCredit = 0
   let forDebit = 0
   let negatives = 0
@@ -259,13 +259,29 @@ function guessPositiveIsCredit(
     if ((direction === 'credit') === (value > 0)) forCredit++
     else forDebit++
   })
+  if (forCredit > 0 && forCredit >= 2 * forDebit) return true
+  if (forDebit > 0 && forDebit >= 2 * forCredit) return false
+  if (balanceCol) {
+    const balances = rows.map((r) => parseAmountCell(r[balanceCol] ?? '')?.value ?? NaN)
+    const said = balanceSays(values, balances, newestFirst)
+    if (said !== undefined) return said
+  }
   // Two negative rows are enough: a short file of mostly negative amounts is spending far more
   // often than it is refunds and payments received
-  const mostlyNegative = negatives >= 2 && negatives > positives * 2
-  const mostlyPositive = positives >= 2 && positives > negatives * 2
-  if (forCredit > 0 && forCredit >= 2 * forDebit && (forCredit >= 3 || !mostlyPositive)) return true
-  if (forDebit > 0 && forDebit >= 2 * forCredit && (forDebit >= 3 || !mostlyNegative)) return false
-  return mostlyNegative
+  return negatives >= 2 && negatives > positives * 2
+}
+
+/** Whether a file lists its newest rows first, by its first and last readable dates; undefined if they're the same day. */
+function newestFirst(rows: Record<string, string>[], dateCol: string, dateOrder: 'mdy' | 'dmy'): boolean | undefined {
+  const times = rows.flatMap((r) => {
+    try {
+      return [parseDate(r[dateCol] ?? '', dateOrder).getTime()]
+    } catch {
+      return []
+    }
+  })
+  if (times.length < 2 || times[0] === times[times.length - 1]) return undefined
+  return times[0] > times[times.length - 1]
 }
 
 /** Detect the column mapping from CSV headers and rows */
@@ -320,7 +336,7 @@ export function detectFormat(
       : undefined
     if (direction) mapping.type = direction
     const balanceCol = unmapped.find((h) => BALANCE_HEADER.test(h.trim()))
-    mapping.positiveIsCredit = guessPositiveIsCredit(live, amountCol, descCol, kindCols, balanceCol)
+    mapping.positiveIsCredit = guessPositiveIsCredit(live, amountCol, descCol, kindCols, balanceCol, newestFirst(live, dateCol, mapping.dateOrder))
   }
 
   return mapping
@@ -403,12 +419,13 @@ export function parseAmountCell(raw: string): AmountCell | null {
   if (!/^[\d.,\s()+\-$€£¥*']*$/.test(s)) return { value: NaN }
   const negative = /\(.*\)/.test(s) || /^[^\d]*-/.test(s) || /-\s*$/.test(s)
   let digits = s.replace(/[^\d.,]/g, '')
-  if (!/^[\d.,]*\d[\d.,]*$/.test(digits)) return { value: NaN }
   if (/^\d{1,3}(\.\d{3})*,\d{1,2}$/.test(digits) || /^\d*,\d{1,2}$/.test(digits)) {
     digits = digits.replace(/\./g, '').replace(',', '.')
   } else {
     digits = digits.replace(/,/g, '')
   }
+  // One decimal point at most: a dotted date (15.01.2024) isn't an amount
+  if (!/^\d*\.?\d+$/.test(digits)) return { value: NaN }
   const n = parseFloat(digits)
   return { value: negative ? -n : n, ...(marker ? { marker } : {}) }
 }

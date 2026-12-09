@@ -103,7 +103,7 @@ export function useCategorization(apiKey: string): CategorizationState {
     try {
       const loaded = await Promise.all(
         newFiles.map(async (f): Promise<LoadedFile> => {
-          const { headers, rows } = await readCsvFile(f)
+          const { headers, rows, noHeaderRow } = await readCsvFile(f)
           const failed = (parseError: string): LoadedFile => ({
             id: `file-${++fileCounter}`,
             name: f.name,
@@ -116,7 +116,11 @@ export function useCategorization(apiKey: string): CategorizationState {
             const mapping = detectFormat(headers, rows)
             const { transactions, skippedRows } = parseTransactions(f.name, rows, mapping)
             if (transactions.length === 0) {
-              return failed(skippedRows > 0 ? `no row's date or amount could be read (${skippedRows} rows)` : 'no transaction rows')
+              return failed(
+                skippedRows > 0
+                  ? `no row could be read: ${skippedRows} had an unreadable date or amount, or no description`
+                  : 'no transaction rows',
+              )
             }
             return {
               id: `file-${++fileCounter}`,
@@ -126,6 +130,7 @@ export function useCategorization(apiKey: string): CategorizationState {
               ...(skippedRows > 0 ? { skippedRows } : {}),
             }
           } catch (err) {
+            if (noHeaderRow) return failed("no header row naming its columns, and they couldn't be told apart by what they hold")
             return failed(err instanceof Error ? err.message : String(err))
           }
         }),

@@ -7,7 +7,7 @@ import { render, screen, fireEvent, waitFor, configure } from '@testing-library/
 import '@testing-library/jest-dom'
 import { readFileSync } from 'fs'
 import { resolve } from 'path'
-import Papa from 'papaparse'
+import { decodeCsv, parseCsvText } from './lib/readCsv'
 import { App } from './App'
 import { detectFormat, parseTransactions } from './lib/parser'
 import { detectTransfers } from './lib/transfers'
@@ -56,10 +56,9 @@ function loadSampleFile(filename: string): File {
  *  column, so that layer is intentionally omitted here. */
 async function expectedOfflineCoveragePercent(filename: string): Promise<number> {
   await loadMerchantDict()
-  const csv = readFileSync(resolve(__dirname, '../sample-data', filename), 'utf8')
-  const result = Papa.parse<Record<string, string>>(csv, { header: true, skipEmptyLines: true })
-  const mapping = detectFormat(result.meta.fields ?? [], result.data)
-  const { transactions } = parseTransactions(filename, result.data, mapping)
+  const { headers, rows } = parseCsvText(decodeCsv(new Uint8Array(readFileSync(resolve(__dirname, '../sample-data', filename)))))
+  const mapping = detectFormat(headers, rows)
+  const { transactions } = parseTransactions(filename, rows, mapping)
 
   const transferIds = detectTransfers(transactions)
   const nonTransfer = transactions.filter((tx) => !transferIds.has(tx.id))

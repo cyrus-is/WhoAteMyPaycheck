@@ -12,6 +12,7 @@ import { describe, it, expect, beforeAll } from 'vitest'
 import { readFileSync, readdirSync } from 'fs'
 import { resolve } from 'path'
 import Papa from 'papaparse'
+import { decodeCsv, parseCsvText } from './readCsv'
 import { CATEGORIES, type Category } from './types'
 import { detectFormat, parseTransactions } from './parser'
 import {
@@ -106,11 +107,9 @@ describe('offline classification eval harness', () => {
 
     const actualCounts = new Map<string, number>()
     for (const file of topLevelCsvFiles) {
-      const csv = readFileSync(resolve(sampleDir, file), 'utf8')
-      const result = Papa.parse<Record<string, string>>(csv, { header: true, skipEmptyLines: true })
-      const headers = result.meta.fields ?? []
-      const mapping = detectFormat(headers, result.data)
-      const { transactions } = parseTransactions(file, result.data, mapping)
+      const { headers, rows } = parseCsvText(decodeCsv(new Uint8Array(readFileSync(resolve(sampleDir, file)))))
+      const mapping = detectFormat(headers, rows)
+      const { transactions } = parseTransactions(file, rows, mapping)
       for (const tx of transactions) {
         const key = rowKey({ sourceFile: file, description: tx.description, amount: tx.amount, type: tx.type })
         actualCounts.set(key, (actualCounts.get(key) ?? 0) + 1)

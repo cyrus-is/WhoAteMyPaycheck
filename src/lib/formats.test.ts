@@ -72,6 +72,11 @@ const cases: Case[] = [
     ],
   },
   {
+    file: 'credit-debit-indicator.csv',
+    mapping: { date: 'Transaction Date', description: 'Description', amount: 'Amount', type: 'Credit Debit Indicator' },
+    rows: ['CORNER GROCER ANYTOWN -82.15', 'ACME CORP PAYROLL +2500', 'FUEL STOP 4411 -41.2', 'CITY POWER UTILITY -120.4', 'CORNER GROCER RETURN +12'],
+  },
+  {
     file: 'brokerage-cash.csv',
     mapping: { date: 'Activity Date', description: 'Description', amount: 'Amount', positiveIsCredit: true },
     rows: [
@@ -206,7 +211,8 @@ describe('layouts the first version misread (review findings)', () => {
   })
 
   it("doesn't let one misread kind overturn a file's clear majority of signs", () => {
-    const lines = ['Date,Description,Amount,Type', '01/02/2024,ACME PAYROLL,2500.00,ACH_CREDIT_X']
+    // The only kind with a direction word is a checking account's card payment
+    const lines = ['Date,Description,Amount,Type', '01/02/2024,ACME PAYROLL,2500.00,DEP']
     for (let d = 3; d < 11; d++) lines.push(`01/${String(d).padStart(2, '0')}/2024,SHOP ${d},-${d}.00,POS`)
     lines.push('01/12/2024,CARD AUTOPAY,-300.00,Credit Card Payment')
     expect(read('chk.csv', lines.join('\n')).mapping.positiveIsCredit).toBe(true)
@@ -219,11 +225,10 @@ describe('layouts the first version misread (review findings)', () => {
     expect(read('b.csv', newest.join('\n')).mapping.positiveIsCredit).toBe(true)
   })
 
-  it("doesn't let a misread credit kind overturn a clear majority, nor read a card payment's \"credit card\" as a credit", () => {
-    const lines = ['Date,Description,Amount,Type']
-    for (let d = 2; d < 10; d++) lines.push(`01/${String(d).padStart(2, '0')}/2024,SHOP ${d},-${d}.00,POS`)
-    lines.push('01/12/2024,ACME PAYROLL,2500.00,DEP', '01/14/2024,BANK ADJUSTMENT,-5.00,MISC_CREDIT')
-    expect(read('chk.csv', lines.join('\n')).mapping.positiveIsCredit).toBe(true)
+  it("lets correct votes decide a file of mostly one sign, and doesn't read a card payment's \"credit card\" as a credit", () => {
+    const deposits = read('dep.csv', ['Date,Description,Amount,Type', '01/02/2024,ACME PAYROLL,1200.00,ACH CREDIT', '01/09/2024,SIDE JOB,1500.12,ACH CREDIT',
+      '01/12/2024,MOBILE DEPOSIT,300.00,MISC', '01/20/2024,RENT,-2000.00,CHECK'].join('\n'))
+    expect(deposits.mapping.positiveIsCredit).toBe(true)
     const short = read('s.csv', ['Date,Description,Amount,Type', '01/02/2024,ACME PAYROLL,2500.00,ACH_CREDIT', '01/05/2024,CARD AUTOPAY,-300.00,Credit Card Payment'].join('\n'))
     expect(short.mapping.positiveIsCredit).toBe(true)
   })
@@ -246,6 +251,23 @@ describe('layouts the first version misread (review findings)', () => {
     expect(read('c.csv', 'Date,Description,Amount\n01/02/2024,CAFE,",50"\n01/03/2024,BAKERY,-1.00').transactions[0].amount).toBe(0.5)
     const fid = read('f.csv', ['Run Date,Action,Description,Amount ($)', '01/02/2024,DIVIDEND RECEIVED SAMPLE FUND,No Description,1.12', '01/03/2024,DEBIT CARD PURCHASE CORNER GROCER,No Description,-45.10'].join('\n'))
     expect(fid.transactions.map((t) => t.description)).toEqual(['DIVIDEND RECEIVED SAMPLE FUND', 'DEBIT CARD PURCHASE CORNER GROCER'])
+  })
+
+  it("reads an owed balance's card by its payment line before its balance, and a balance by its dates' order", () => {
+    // A card's balance is the amount owed: a charge raises it
+    const owed = read('owed.csv', ['Date,Description,Amount,Balance', '01/02/2024,CORNER GROCER,82.15,82.15', '01/05/2024,STREAMFLIX.COM,15.49,97.64',
+      '01/09/2024,FUEL STOP,41.20,138.84', '01/20/2024,PAYMENT - THANK YOU,-138.84,0.00'].join('\n'))
+    expect(owed.mapping.positiveIsCredit).toBe(false)
+    // Equal deposits fit either order; the dates say newest first
+    const savings = read('sav.csv', ['Date,Description,Amount,Balance', '03/01/2024,TRANSFER IN,100.00,1300.00', '02/01/2024,TRANSFER IN,100.00,1200.00',
+      '01/01/2024,TRANSFER IN,100.00,1100.00'].join('\n'))
+    expect(savings.rowsAs).toEqual(['TRANSFER IN +100', 'TRANSFER IN +100', 'TRANSFER IN +100'])
+  })
+
+  it('reads a card payment thanked the other way round, and no dotted date as an amount', () => {
+    const card = read('c.csv', ['Date,Description,Amount', '01/04/2024,STREAMFLIX.COM,-15.49', '01/20/2024,THANK YOU FOR YOUR PAYMENT,15.49'].join('\n'))
+    expect(card.mapping.positiveIsCredit).toBe(true)
+    expect(read('d.csv', 'Date,Description,Amount\n01/02/2024,CAFE,15.01.2024\n01/03/2024,BAKERY,-1.00').skippedRows).toBe(1)
   })
 
   it('reads Value and Net Amount columns, and refuses a file with no amount column', () => {
@@ -303,5 +325,15 @@ describe('layouts the first version misread (review findings)', () => {
       'CARD_PAYMENT,Current,2024-01-10 12:00:00,2024-01-11 08:00:00,Corner Cafe,-6.75,0.00,GBP,COMPLETED,928.65',
       'CARD_PAYMENT,Current,2024-01-14 19:30:00,2024-01-16 08:00:00,Hardware Barn,-130.00,0.00,GBP,COMPLETED,798.65'].join('\n'))
     expect(findDuplicates([r1.file, r2.file]).duplicates.size).toBe(4)
+  })
+
+  it("doesn't join two accounts whose only shared rows match through a blank", () => {
+    const header = 'Date,Description,Amount,Running Bal.'
+    // The same two purchases on the one shared day: posted in one account, pending in the other
+    const a = read('a.csv', [header, '01/02/2024,ACME PAYROLL,2500.00,3500.00', '01/04/2024,CORNER GROCER,-82.15,3417.85',
+      '01/09/2024,CORNER CAFE,-4.50,3413.35', '01/09/2024,BOOK NOOK,-12.00,3401.35'].join('\n'))
+    const b = read('b.csv', [header, '01/09/2024,CORNER CAFE,-4.50,', '01/09/2024,BOOK NOOK,-12.00,', '01/12/2024,FUEL STOP,-41.20,646.80',
+      '01/16/2024,MOBILE DEPOSIT,150.00,796.80'].join('\n'))
+    expect(findDuplicates([a.file, b.file]).duplicates.size).toBe(0)
   })
 })

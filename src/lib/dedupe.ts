@@ -3,7 +3,8 @@ import { localIso } from './spending'
 
 /**
  * Two files are exports of the same account when they share a header row and, where their dates
- * overlap, the rows match: at least MIN_MATCHED of them, at least this share of the smaller side's
+ * overlap, the rows match: at least MIN_MATCHED of them with equal identity values (not agreeing
+ * only through a pending row's blank), at least this share of the smaller side's
  * rows, and at least LARGER_SHARE of the larger side's. A join hides the later file's matching
  * rows, so one matching row is not proof: it may be the one real row that would be hidden. Two
  * cards from the same bank share a header row but few identical rows.
@@ -46,13 +47,14 @@ const agreeingValues = (a: string[], b: string[]) => positions(a, b).every((i) =
 /**
  * Pair rows of `later` one-to-one with rows of `earlier` that share their base key: those with
  * equal identity values first, then those whose values agree wherever both have one. Later row id
- * to earlier row id.
+ * to earlier row id, and how many pairs have equal values.
  */
-function pairRows(later: Row[], earlier: Row[]): Map<string, string> {
+function pairRows(later: Row[], earlier: Row[]): { pairs: Map<string, string>; exact: number } {
   const byBase = new Map<string, Row[]>()
   for (const row of earlier) byBase.set(row.base, [...(byBase.get(row.base) ?? []), row])
   const pairs = new Map<string, string>()
   const used = new Set<string>()
+  let exact = 0
   for (const fits of [sameValues, agreeingValues]) {
     for (const row of later) {
       if (pairs.has(row.id)) continue
@@ -60,9 +62,10 @@ function pairRows(later: Row[], earlier: Row[]): Map<string, string> {
       if (!twin) continue
       pairs.set(row.id, twin.id)
       used.add(twin.id)
+      if (fits === sameValues) exact++
     }
   }
-  return pairs
+  return { pairs, exact }
 }
 
 export interface Dedupe {
@@ -99,9 +102,13 @@ function sameAccount(a: FileRows, b: FileRows): boolean {
   if (from > to) return false
   const within = (rows: Row[]) => rows.filter(({ day }) => day >= from && day <= to)
   const [wa, wb] = [within(a.rows), within(b.rows)]
-  const matched = pairRows(wb, wa).size
+  // Rows whose identity agrees only through a blank count toward the shares, but the evidence of
+  // MIN_MATCHED rows must be equal values: two accounts' identical purchases, pending on one side,
+  // don't join them
+  const { pairs, exact } = pairRows(wb, wa)
+  const matched = pairs.size
   const [na, nb] = [wa.length, wb.length]
-  return matched >= MIN_MATCHED &&
+  return exact >= MIN_MATCHED &&
     matched >= SMALLER_SHARE * Math.min(na, nb) &&
     matched >= LARGER_SHARE * Math.max(na, nb)
 }
@@ -141,7 +148,7 @@ export function findDuplicates(files: LoadedFile[]): Dedupe {
     const account = find(i)
     accountOf.set(file.id, files[account].name)
     const earlier = held.get(account) ?? []
-    const pairs = pairRows(rows, earlier)
+    const { pairs } = pairRows(rows, earlier)
     for (const [id, twin] of pairs) duplicates.set(id, twin)
     held.set(account, [...earlier, ...rows.filter((r) => !pairs.has(r.id))])
   })

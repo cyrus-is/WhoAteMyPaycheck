@@ -8,6 +8,14 @@ describe('decodeCsv', () => {
     expect(decodeCsv(new Uint8Array([0x43, 0x41, 0x46, 0xc9]))).toBe('CAFÉ')
   })
 
+  it('keeps a file UTF-8 with a byte-order mark and a stray byte, or more stray bytes than accented letters', () => {
+    const withMark = new Uint8Array([...new TextEncoder().encode('\ufeffDate,Description,Amount\n01/02/2024,CAFE,4.50\n'), 0x41, 0x92, 0x0a])
+    expect(decodeCsv(withMark).startsWith('Date,')).toBe(true)
+    const pound = new TextEncoder().encode('Date,Description,Amount\n01/02/2024,SALARY,£2100.00\n')
+    const strays = new Uint8Array([...pound, 0x41, 0x92, 0x93, 0x94, 0x0a])
+    expect(decodeCsv(strays)).toContain('£2100.00')
+  })
+
   it('keeps a mostly UTF-8 file UTF-8 despite a stray byte', () => {
     const utf8 = new TextEncoder().encode('\ufeffDate,Description,Amount\n01/02/2024,CORNER CAFÉ,£4.50\n01/03/2024,BOOK NOOK,£12.00\n')
     const bytes = new Uint8Array([...utf8, 0x41, 0x92, 0x0a])
