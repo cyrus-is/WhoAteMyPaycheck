@@ -37,6 +37,9 @@ WhoAteMyPaycheck/
 │   └── styles/
 │       └── global.css          # Single global stylesheet (~2,000 lines)
 ├── public/
+│   ├── logo.svg                # The logo; favicon.svg is the same art cropped closer for small sizes
+│   ├── favicon.ico, *.png      # Icons and og-image.png, rendered from those SVGs; re-render after changing them
+│   ├── site.webmanifest
 │   ├── images/                 # Screenshots used in HowItWorksModal carousel
 │   └── samples/                # Demo dataset for first-time users
 ├── .claude/

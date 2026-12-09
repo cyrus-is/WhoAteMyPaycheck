@@ -24,6 +24,11 @@ body {
   margin-bottom: 32px;
 }
 
+.app-header__logo {
+  flex-shrink: 0;
+  margin-right: 16px;
+}
+
 .app-header__text {
   flex: 1;
 }
