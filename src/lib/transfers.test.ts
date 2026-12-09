@@ -1113,6 +1113,15 @@ describe('detectTransfers — peer payments', () => {
     ])('nets a top-up %j with the app sending it back, %j', (out, back) => {
       expect(detectTransfers([row('up', 'debit', 5, out), row('back', 'credit', 6, back)])).toEqual(new Set(['up', 'back']))
     })
+    it('leaves a top-up alone when a payment the return could undo is nearby', () => {
+      const netted = detectTransfers([
+        row('pay', 'debit', 3, 'VENMO PAYMENT 1023456789 WEB ID: 3264681992'),
+        row('up', 'debit', 4, 'VENMO ADDFUNDS 1029999999 WEB ID: 3264681992'),
+        row('back', 'credit', 6, 'VENMO PAYMENT 1023456789 WEB ID: 3264681992 RETURNED'),
+      ])
+      expect(netted.has('back')).toBe(false)
+      expect(netted.has('pay')).toBe(false)
+    })
     it('does not net a top-up with a return from someone', () => {
       expect(detectTransfers([row('up', 'debit', 5, 'VENMO TOP UP'), row('back', 'credit', 6, 'VENMO RETURNED FROM JANE DOE')]).has('back')).toBe(false)
     })

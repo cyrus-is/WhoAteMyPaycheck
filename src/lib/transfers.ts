@@ -734,8 +734,8 @@ interface NetRow {
  * payment in Housing.
  * - A peer payment: the same app and amount the other way, within RETURN_WINDOW_DAYS. A row worded
  *   as a return nets first, with the closest earlier row naming the same person (samePayee with
- *   `loose`), or a top-up when the return names nobody: a receipt from the same person in between
- *   isn't what came back. Then the rest, with
+ *   `loose`): a receipt from the same person in between isn't what came back. Last, a return that
+ *   names nobody, with no other payment it could undo nearby, nets with a top-up. Then the rest, with
  *   exactly the same name, or the same text with a name or a reference. That is what main did for
  *   every peer row, and it also nets a repayment of the same amount by the same person.
  * - A bill or card payment ("ACH DEBIT", "CARD PMT"): the same text, amount the other way.
@@ -783,10 +783,28 @@ function nettedPeerPairs(transactions: Transaction[]): Set<string> {
       pass(() => true, (a, b) => a.tx.type === 'debit' && a.plain === b.plain && namesPayee(a.plain))
       continue
     }
-    // A return that names nobody may be the app sending back a top-up ("VENMO TOP UP", then
-    // "VENMO REFUND"), whose words aren't a payee's.
-    pass((row) => row.returned, (a, b) => samePayee(a, b, true) || (a.topUp && !namesSomeone(b.party)))
+    pass((row) => row.returned, (a, b) => samePayee(a, b, true))
     pass(() => true, (a, b) => samePayee(a, b, false))
+    // Last, a return that names nobody may be the app sending back a top-up ("VENMO TOP UP", then
+    // "VENMO REFUND"), whose words aren't a payee's: only when no payment it could undo is left
+    // in the window, since a return worded unlike its payment fails samePayee.
+    for (let i = 0; i < rows.length; i++) {
+      const back = rows[i]
+      if (netted.has(back.tx.id) || !back.returned || back.tx.type !== 'credit' || namesSomeone(back.party)) continue
+      const near = (k: number): boolean =>
+        !netted.has(rows[k].tx.id) && rows[k].tx.type === 'debit' && Math.abs(rows[k].day - back.day) <= RETURN_WINDOW_DAYS
+      let payment = false
+      for (let k = Math.max(0, i - NET_SCAN_LIMIT); k <= Math.min(rows.length - 1, i + NET_SCAN_LIMIT) && !payment; k++) {
+        payment = k !== i && near(k) && !rows[k].topUp
+      }
+      if (payment) continue
+      for (let k = i - 1; k >= Math.max(0, i - NET_SCAN_LIMIT); k--) {
+        if (!near(k) || !rows[k].topUp) continue
+        netted.add(rows[k].tx.id)
+        netted.add(back.tx.id)
+        break
+      }
+    }
   }
   return netted
 }
