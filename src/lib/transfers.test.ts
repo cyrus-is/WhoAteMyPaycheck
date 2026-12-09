@@ -1124,6 +1124,7 @@ describe('detectTransfers — peer payments', () => {
     })
     it('does not net a top-up with a return from someone', () => {
       expect(detectTransfers([row('up', 'debit', 5, 'VENMO TOP UP'), row('back', 'credit', 6, 'VENMO RETURNED FROM JANE DOE')]).has('back')).toBe(false)
+      expect(detectTransfers([row('up', 'debit', 5, 'VENMO TOP UP'), row('back', 'credit', 6, 'VENMO RETURNED TO AL')]).has('back')).toBe(false)
     })
     it('nets a receipt with the payment sending it back', () => {
       expect(detectTransfers([row('in', 'credit', 1, 'P2P ZELLE RECEIVE JANE DOE'), row('back', 'debit', 4, 'P2P ZELLE STOP PAYMENT JANE DOE')])).toEqual(new Set(['in', 'back']))
@@ -1145,6 +1146,9 @@ describe('detectTransfers — peer payments', () => {
         expect(isPeerReturned(d, 'credit')).toBe(false)
       }
       expect(isPeerReturned('CASH APP*REFUNDED', 'credit')).toBe(true)
+      // A card-rail line's trailing state isn't a payee.
+      expect(isPeerReturned('VENMO *REFUND NY', 'credit')).toBe(true)
+      expect(isPeerReturned('POS REFUND VENMO* NY', 'credit')).toBe(true)
     })
     it('reads a cancelled nameless cash-out sent back', () => {
       expect(detectTransfers([makeTx({ id: 'x', type: 'debit', amount: 5, description: 'CANCEL CASH APP*CASH OUT' })]).has('x')).toBe(true)

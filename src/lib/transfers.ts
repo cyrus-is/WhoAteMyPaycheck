@@ -176,7 +176,10 @@ const counterparty = (description: string): Counterparty => {
   const plainHeading = heading !== undefined && nameTokens(heading).length === 0 && !FIELD_WORD.test(heading)
   return nameIn(plainHeading ? whole.slice(heading.length) : whole, false)
 }
-/** Any letters after TO, FROM, "*" or ";": a payee, if only initials ("FROM J", "CASH APP*AL"). */
+/**
+ * Any letters after TO, FROM, "*" or ";": a payee, if only initials ("FROM J", "CASH APP*AL
+ * REFUND"). Not a card-rail line's trailing state ("VENMO *REFUND NY").
+ */
 const writesPayee = (description: string): boolean => {
   const line = description.slice(0, PARTY_SCAN_LIMIT)
   const anchor = /\b(?:to|from)\b:?\s+/gi
@@ -184,7 +187,7 @@ const writesPayee = (description: string): boolean => {
     if (nameIn(line.slice(m.index + m[0].length), true).letters !== '') return true
   }
   const star = /[*;]\s*(.*)$/.exec(line)?.[1]
-  return star !== undefined && nameIn(star, true).letters !== ''
+  return star !== undefined && nameIn(star.replace(/(?:^|\s)[a-z]{2}\s*$/i, ''), true).letters !== ''
 }
 /** A bank field's label: what follows it may be the holder's own name or an ID, not the payee. */
 const FIELD_WORD = /\b(?:des|id|indn|co|orig|trn|trace|name|conf|ref)\b/i
@@ -790,7 +793,7 @@ function nettedPeerPairs(transactions: Transaction[]): Set<string> {
     // in the window, since a return worded unlike its payment fails samePayee.
     for (let i = 0; i < rows.length; i++) {
       const back = rows[i]
-      if (netted.has(back.tx.id) || !back.returned || back.tx.type !== 'credit' || namesSomeone(back.party)) continue
+      if (netted.has(back.tx.id) || !back.returned || back.tx.type !== 'credit' || namesSomeone(back.party) || writesPayee(back.tx.description)) continue
       const near = (k: number): boolean =>
         !netted.has(rows[k].tx.id) && rows[k].tx.type === 'debit' && Math.abs(rows[k].day - back.day) <= RETURN_WINDOW_DAYS
       let payment = false
