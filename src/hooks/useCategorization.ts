@@ -7,6 +7,11 @@ import { loadMerchantDict } from '../lib/merchantDict'
 import { classifyOffline } from '../lib/classifyOffline'
 import { sameExport, uniqueName } from '../lib/dedupe'
 import { mergeCategorization } from '../lib/mergeCategorization'
+import type { CorrectionInfo, Corrections } from '../lib/corrections'
+import {
+  NO_CORRECTIONS, correctedCategories, correctionCount, correctionInfo, loadCorrections, merchantHash, rowHash, saveCorrections,
+  uncorrectedCategory, watchCorrections,
+} from '../lib/corrections'
 
 let fileCounter = 0
 
@@ -23,7 +28,14 @@ export interface CategorizationState {
   setError: (e: string | null) => void
   appState: AppState
   progress: { done: number; total: number } | null
+  /** The user's corrections (lib/corrections.ts) as categories by transaction id */
   overrides: Record<string, string>
+  /** Each counted transaction's merchant, how many others share it, and its correction's source */
+  correctionInfo: Record<string, CorrectionInfo>
+  /** How many corrections there are */
+  correctionCount: number
+  /** Whether corrections are kept between visits: not for sample data, nor when the browser refuses storage */
+  correctionsKept: boolean
   categorizationMode: CategorizationMode
   setCategorizationMode: (m: CategorizationMode) => void
   lastCategorizedMode: CategorizationMode | null
@@ -36,17 +48,33 @@ export interface CategorizationState {
   handleFiles: (newFiles: File[]) => Promise<void>
   handleRemove: (id: string) => void
   handleClearAll: () => void
+  /** Correct one transaction's category, kept for that row in later visits; its original category undoes it */
   handleOverride: (id: string, category: string) => void
+  /** Give every transaction of this one's merchant its category, now and in later visits */
+  handleRemember: (id: string) => void
+  /** Drop this transaction's own correction */
+  handleUndo: (id: string) => void
+  /** Drop the correction for this transaction's merchant */
+  handleForget: (id: string) => void
+  /** Drop every correction this browser keeps */
+  handleForgetAll: () => void
   handleCategorize: () => Promise<void>
   handleCancel: () => void
 }
 
-export function useCategorization(apiKey: string): CategorizationState {
+/**
+ * `keepCorrections` false (sample data) applies corrections without keeping them; turning it back
+ * on drops those and takes up the kept ones again.
+ */
+export function useCategorization(apiKey: string, keepCorrections = true): CategorizationState {
   const [files, setFiles] = useState<LoadedFile[]>([])
   const [error, setError] = useState<string | null>(null)
   const [appState, setAppState] = useState<AppState>('idle')
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null)
-  const [overrides, setOverrides] = useState<Record<string, string>>({})
+  const [corrections, setCorrections] = useState<Corrections>(() => (keepCorrections ? loadCorrections() : NO_CORRECTIONS))
+  const [storageWorks, setStorageWorks] = useState(true)
+  // The corrections as of the latest change, for a change made before the state catches up
+  const latest = useRef(corrections)
   const [categorizationMode, setCategorizationMode] = useState<CategorizationMode>('simple')
   const [lastCategorizedMode, setLastCategorizedMode] = useState<CategorizationMode | null>(null)
   const abortRef = useRef<AbortController | null>(null)
@@ -61,6 +89,40 @@ export function useCategorization(apiKey: string): CategorizationState {
     [files],
   )
 
+  // Every row, duplicates included, so a row that counts in place of its removed twin keeps the
+  // twin's correction: they share a row hash
+  const overrides = useMemo(
+    () => correctedCategories(files.flatMap((f) => f.transactions), corrections),
+    [files, corrections],
+  )
+  const info = useMemo(() => correctionInfo(allTransactions, corrections), [allTransactions, corrections])
+
+  const take = useCallback((next: Corrections) => {
+    latest.current = next
+    setCorrections(next)
+  }, [])
+  // A change by the user: kept, unless it was made to sample data. Nothing is written otherwise,
+  // so loading the page leaves another version's or another tab's entry alone
+  const change = useCallback((edit: (prev: Corrections) => Corrections) => {
+    const next = edit(latest.current)
+    take(next)
+    if (keepCorrections) setStorageWorks(saveCorrections(next))
+  }, [keepCorrections, take])
+  // Sample data starts with no corrections: the kept ones are for the user's own rows, and a
+  // Forget all there would seem to drop them while they stay kept. Leaving it drops the corrections
+  // made to it and takes up the kept ones again.
+  const wasKeeping = useRef(keepCorrections)
+  useEffect(() => {
+    if (keepCorrections !== wasKeeping.current) take(keepCorrections ? loadCorrections() : NO_CORRECTIONS)
+    wasKeeping.current = keepCorrections
+  }, [keepCorrections, take])
+  // Another tab's change: taken up, so this tab's next change doesn't write over it
+  useEffect(() => (keepCorrections ? watchCorrections(take) : undefined), [keepCorrections, take])
+  const findTransaction = useCallback(
+    (id: string) => files.flatMap((f) => f.transactions).find((tx) => tx.id === id),
+    [files],
+  )
+
   // A held Transfer keeps its classification in beforeTransfer, so a categorized row that pairs
   // still counts.
   const hasCategorized = allTransactions.some((tx) => (tx.beforeTransfer ?? tx).subcategory !== '')
@@ -69,15 +131,17 @@ export function useCategorization(apiKey: string): CategorizationState {
     (f) => f.parseError !== undefined || ((f.rawRows?.length ?? 0) > 0 && f.transactions.length === 0),
   )
 
-  const modeChanged =
-    hasCategorized && lastCategorizedMode !== null && lastCategorizedMode !== categorizationMode
-
   const nonTransferCount = allTransactions.filter((tx) => tx.category !== 'Transfer').length
 
-  const actualUncategorizedCount =
-    allTransactions.filter((tx) => tx.subcategory === '' && tx.category !== 'Transfer').length
+  // A row the user has corrected is decided: Claude isn't asked about it
+  const undecided = allTransactions.filter((tx) => tx.category !== 'Transfer' && overrides[tx.id] === undefined)
+  // A mode change matters only while some row is left to ask about: with every row decided there is
+  // nothing to re-categorize, and a correction undone later brings it back
+  const modeChanged =
+    hasCategorized && lastCategorizedMode !== null && lastCategorizedMode !== categorizationMode && undecided.length > 0
+  const actualUncategorizedCount = undecided.filter((tx) => tx.subcategory === '').length
 
-  const uncategorizedCount = modeChanged ? nonTransferCount : actualUncategorizedCount
+  const uncategorizedCount = modeChanged ? undecided.length : actualUncategorizedCount
 
   // Based on actualUncategorizedCount (not the modeChanged-inflated uncategorizedCount) and
   // capped below 100 while any transaction remains uncategorized, so the banner never claims
@@ -88,8 +152,8 @@ export function useCategorization(apiKey: string): CategorizationState {
       ? 100
       : Math.min(99, Math.round(((nonTransferCount - actualUncategorizedCount) / nonTransferCount) * 100))
 
-  const showCategorizeBtn =
-    (uncategorizedCount > 0 || modeChanged) && !!apiKey && appState !== 'categorizing'
+  // Not after a mode change that left nothing to ask about: every row decided or a transfer
+  const showCategorizeBtn = uncategorizedCount > 0 && !!apiKey && appState !== 'categorizing'
 
   // Reset to idle when files change
   useEffect(() => {
@@ -169,27 +233,58 @@ export function useCategorization(apiKey: string): CategorizationState {
 
   const handleRemove = useCallback((id: string) => {
     // A row that duplicated one in the removed export counts in its place, with its classification
-    // (mirrored already: lib/dedupe.ts) and the user's override of it
-    const removed = new Set(files.find((f) => f.id === id)?.transactions.map((tx) => tx.id) ?? [])
-    const twins = files.flatMap((f) => f.transactions).filter((tx) => tx.duplicateOf && removed.has(tx.duplicateOf))
-    setOverrides((prev) => {
-      const carried = twins.filter((tx) => prev[tx.duplicateOf!] !== undefined && prev[tx.id] === undefined)
-      if (carried.length === 0) return prev
-      return { ...prev, ...Object.fromEntries(carried.map((tx) => [tx.id, prev[tx.duplicateOf!]])) }
-    })
+    // (mirrored already: lib/dedupe.ts) and its correction (the same row hash)
     setFiles((prev) => classifyOffline(prev.filter((f) => f.id !== id)))
-  }, [files])
+  }, [])
 
+  // Corrections outlive the files: they are kept for the rows and merchants of later visits
   const handleClearAll = useCallback(() => {
     setFiles([])
-    setOverrides({})
     setError(null)
     setLastCategorizedMode(null)
   }, [])
 
   const handleOverride = useCallback((id: string, category: string) => {
-    setOverrides((prev) => ({ ...prev, [id]: category }))
-  }, [])
+    const tx = findTransaction(id)
+    if (!tx) return
+    change((prev) => {
+      const rows = { ...prev.rows }
+      // Back to the category it would show anyway: the correction is undone, not pinned. A row no
+      // classifier has touched shows Uncategorized, so Other (or Income) for it is a choice
+      if (category === uncorrectedCategory(tx, prev)) delete rows[rowHash(tx)]
+      else rows[rowHash(tx)] = category
+      return { ...prev, rows }
+    })
+  }, [findTransaction, change])
+
+  const handleRemember = useCallback((id: string) => {
+    const tx = findTransaction(id)
+    if (!tx) return
+    const category = overrides[id] ?? tx.category
+    change((prev) => ({ ...prev, merchants: { ...prev.merchants, [merchantHash(tx)]: category } }))
+  }, [findTransaction, overrides, change])
+
+  const handleUndo = useCallback((id: string) => {
+    const tx = findTransaction(id)
+    if (!tx) return
+    change((prev) => {
+      const rows = { ...prev.rows }
+      delete rows[rowHash(tx)]
+      return { ...prev, rows }
+    })
+  }, [findTransaction, change])
+
+  const handleForget = useCallback((id: string) => {
+    const tx = findTransaction(id)
+    if (!tx) return
+    change((prev) => {
+      const merchants = { ...prev.merchants }
+      delete merchants[merchantHash(tx)]
+      return { ...prev, merchants }
+    })
+  }, [findTransaction, change])
+
+  const handleForgetAll = useCallback(() => change(() => NO_CORRECTIONS), [change])
 
   const handleCategorize = useCallback(async () => {
     if (!apiKey || allTransactions.length === 0) return
@@ -198,9 +293,13 @@ export function useCategorization(apiKey: string): CategorizationState {
     const modeChangedRun =
       hasCategorized && lastCategorizedMode !== null && lastCategorizedMode !== categorizationMode
     const uncategorized = allTransactions.filter(
-      (tx) => tx.category !== 'Transfer' && (modeChangedRun || tx.subcategory === ''),
+      (tx) => tx.category !== 'Transfer' && overrides[tx.id] === undefined && (modeChangedRun || tx.subcategory === ''),
     )
-    if (uncategorized.length === 0) return
+    if (uncategorized.length === 0) {
+      // Every row is decided or a transfer: the new mode has nothing to ask about
+      if (modeChangedRun) setLastCategorizedMode(categorizationMode)
+      return
+    }
     const heldAtStart = new Set(allTransactions.filter((tx) => tx.category === 'Transfer').map((tx) => tx.id))
 
     setAppState('categorizing')
@@ -230,7 +329,7 @@ export function useCategorization(apiKey: string): CategorizationState {
       setProgress(null)
       abortRef.current = null
     }
-  }, [apiKey, allTransactions, categorizationMode, hasCategorized, lastCategorizedMode])
+  }, [apiKey, allTransactions, overrides, categorizationMode, hasCategorized, lastCategorizedMode])
 
   const handleCancel = useCallback(() => {
     abortRef.current?.abort()
@@ -247,6 +346,9 @@ export function useCategorization(apiKey: string): CategorizationState {
     appState,
     progress,
     overrides,
+    correctionInfo: info,
+    correctionCount: correctionCount(corrections),
+    correctionsKept: keepCorrections && storageWorks,
     categorizationMode,
     setCategorizationMode,
     lastCategorizedMode,
@@ -260,6 +362,10 @@ export function useCategorization(apiKey: string): CategorizationState {
     handleRemove,
     handleClearAll,
     handleOverride,
+    handleRemember,
+    handleUndo,
+    handleForget,
+    handleForgetAll,
     handleCategorize,
     handleCancel,
   }

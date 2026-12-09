@@ -2,7 +2,7 @@
  * Offline-first classification tests for useCategorization.handleFiles
  * (docs/classification-improvement-fable.md §2.C, docs/product-review-fable.md §5 PR-2).
  */
-import { describe, it, expect, vi } from 'vitest'
+import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest'
 import { act, renderHook } from '@testing-library/react'
 import { readFileSync } from 'fs'
 import { resolve } from 'path'
@@ -28,6 +28,36 @@ function bankCategoryOnlyFile(): File {
 function debitCreditFile(name: string, rows: string[]): File {
   return new File([['Date,Description,Debit,Credit', ...rows].join('\n')], name, { type: 'text/csv' })
 }
+
+// Node's experimental webstorage shadows jsdom's localStorage with a non-functional stub, and on
+// Node 22 jsdom's storage carries corrections from one test to the next: every test gets a fresh
+// working one (as App.test.tsx does)
+function memoryStorage(): Storage {
+  let store: Record<string, string> = {}
+  return {
+    get length() {
+      return Object.keys(store).length
+    },
+    clear: () => {
+      store = {}
+    },
+    getItem: (key: string) => store[key] ?? null,
+    key: (index: number) => Object.keys(store)[index] ?? null,
+    removeItem: (key: string) => {
+      delete store[key]
+    },
+    setItem: (key: string, value: string) => {
+      store[key] = value
+    },
+  }
+}
+
+beforeEach(() => {
+  vi.stubGlobal('localStorage', memoryStorage())
+})
+afterEach(() => {
+  vi.unstubAllGlobals()
+})
 
 describe('useCategorization — overlapping exports and same-named files', () => {
   it('counts the overlap of two exports of one account once, and again when one is removed', async () => {
@@ -490,6 +520,195 @@ describe('useCategorization — offline-first classification', () => {
       })
       expect(result.current.allTransactions.find((tx) => tx.description === 'NORTHWIND TRNSFR')?.category).toBe('Transfer')
       expect(result.current.hasCategorized).toBe(true)
+    } finally {
+      vi.doUnmock('../lib/categorize')
+    }
+  })
+})
+
+describe('useCategorization — corrections kept between visits', () => {
+  const checking = () => debitCreditFile('checking.csv', ['01/05/2024,CORNER GROCER,80.00,', '01/09/2024,CORNER GROCER,12.00,', '01/12/2024,FUEL STOP,41.20,'])
+  const byAmount = (txs: { id: string; amount: number }[], amount: number) => txs.find((tx) => tx.amount === amount)!.id
+
+  it("keeps a row's correction for the same row in a later visit", async () => {
+    const first = renderHook(() => useCategorization(''))
+    await act(async () => {
+      await first.result.current.handleFiles([checking()])
+    })
+    const id = byAmount(first.result.current.allTransactions, 80)
+    act(() => first.result.current.handleOverride(id, 'Dining'))
+    expect(first.result.current.correctionCount).toBe(1)
+    act(() => first.result.current.handleClearAll())
+    expect(first.result.current.correctionCount).toBe(1)
+    first.unmount()
+
+    const later = renderHook(() => useCategorization(''))
+    await act(async () => {
+      await later.result.current.handleFiles([checking()])
+    })
+    const again = byAmount(later.result.current.allTransactions, 80)
+    expect(again).not.toBe(id)
+    expect(later.result.current.overrides).toEqual({ [again]: 'Dining' })
+  })
+
+  it("undoes a row's correction when its original category is chosen again", async () => {
+    const { result } = renderHook(() => useCategorization(''))
+    await act(async () => {
+      await result.current.handleFiles([debitCreditFile('coffee.csv', ['01/05/2024,STARBUCKS STORE 01234,6.50,'])])
+    })
+    // A row a classifier has filed (an untouched one shows Uncategorized: Other for it is a choice)
+    const filed = result.current.allTransactions.find((tx) => tx.subcategory !== '')!
+    const [id, original] = [filed.id, filed.category]
+    act(() => result.current.handleOverride(id, original === 'Dining' ? 'Travel' : 'Dining'))
+    expect(result.current.correctionCount).toBe(1)
+    act(() => result.current.handleOverride(id, original))
+    expect(result.current.correctionCount).toBe(0)
+    expect(result.current.overrides).toEqual({})
+    expect(localStorage.getItem('whoatemypaycheck:corrections')).toBeNull()
+  })
+
+  it("doesn't keep corrections made to sample data, and takes up the kept ones after", async () => {
+    localStorage.setItem('whoatemypaycheck:corrections', JSON.stringify({ v: 1, rows: {}, merchants: { kept: 'Travel' } }))
+    const { result, rerender } = renderHook(({ keep }) => useCategorization('', keep), { initialProps: { keep: false } })
+    await act(async () => {
+      await result.current.handleFiles([checking()])
+    })
+    act(() => result.current.handleOverride(byAmount(result.current.allTransactions, 80), 'Dining'))
+    // Sample data starts with none of the kept corrections
+    expect(result.current.correctionCount).toBe(1)
+    expect(result.current.correctionsKept).toBe(false)
+    expect(JSON.parse(localStorage.getItem('whoatemypaycheck:corrections')!).rows).toEqual({})
+    act(() => result.current.handleClearAll())
+    rerender({ keep: true })
+    expect(result.current.correctionCount).toBe(1)
+    expect(result.current.correctionsKept).toBe(true)
+  })
+
+  it("sets the kept corrections aside for sample data, so Forget all there doesn't seem to drop them", async () => {
+    localStorage.setItem('whoatemypaycheck:corrections', JSON.stringify({ v: 1, rows: {}, merchants: { kept: 'Travel' } }))
+    const { result, rerender } = renderHook(({ keep }) => useCategorization('', keep), { initialProps: { keep: true } })
+    expect(result.current.correctionCount).toBe(1)
+    rerender({ keep: false })
+    expect(result.current.correctionCount).toBe(0)
+    act(() => result.current.handleForgetAll())
+    rerender({ keep: true })
+    expect(result.current.correctionCount).toBe(1)
+  })
+
+  it('files a row no classifier has touched as Other when asked, and undoes it on request', async () => {
+    const { result } = renderHook(() => useCategorization(''))
+    await act(async () => {
+      await result.current.handleFiles([debitCreditFile('odd.csv', ['01/05/2024,GADGET NOOK LLC,45.00,'])])
+    })
+    const id = byAmount(result.current.allTransactions, 45)
+    act(() => result.current.handleOverride(id, 'Dining'))
+    act(() => result.current.handleOverride(id, 'Other'))
+    expect(result.current.overrides).toEqual({ [id]: 'Other' })
+    expect(result.current.uncategorizedCount).toBe(0)
+    act(() => result.current.handleUndo(id))
+    expect(result.current.overrides).toEqual({})
+    expect(result.current.uncategorizedCount).toBe(1)
+  })
+
+  it("leaves storage alone on loading, and takes up another tab's change", async () => {
+    const other = JSON.stringify({ v: 2, everything: 'else' })
+    localStorage.setItem('whoatemypaycheck:corrections', other)
+    const { result } = renderHook(() => useCategorization(''))
+    await act(async () => {
+      await result.current.handleFiles([checking()])
+    })
+    expect(localStorage.getItem('whoatemypaycheck:corrections')).toBe(other)
+
+    const id = byAmount(result.current.allTransactions, 80)
+    act(() => result.current.handleOverride(id, 'Dining'))
+    const stored = JSON.parse(localStorage.getItem('whoatemypaycheck:corrections')!)
+    // Another tab adds a merchant correction; this tab's next change keeps it
+    localStorage.setItem('whoatemypaycheck:corrections', JSON.stringify({ ...stored, merchants: { fromTab: 'Travel' } }))
+    act(() => {
+      window.dispatchEvent(new StorageEvent('storage', { key: 'whoatemypaycheck:corrections' }))
+    })
+    expect(result.current.correctionCount).toBe(2)
+    act(() => result.current.handleOverride(byAmount(result.current.allTransactions, 12), 'Dining'))
+    expect(JSON.parse(localStorage.getItem('whoatemypaycheck:corrections')!).merchants).toEqual({ fromTab: 'Travel' })
+  })
+
+  it("gives a merchant's other rows a correction on request, in later visits too, until it is forgotten", async () => {
+    const first = renderHook(() => useCategorization(''))
+    await act(async () => {
+      await first.result.current.handleFiles([checking()])
+    })
+    const [big, small] = [80, 12].map((amount) => byAmount(first.result.current.allTransactions, amount))
+    act(() => first.result.current.handleOverride(big, 'Dining'))
+    expect(first.result.current.correctionInfo[big]).toMatchObject({ others: 1, source: 'row' })
+    expect(first.result.current.overrides[small]).toBeUndefined()
+    act(() => first.result.current.handleRemember(big))
+    expect(first.result.current.overrides[small]).toBe('Dining')
+    expect(first.result.current.correctionInfo[small]).toMatchObject({ source: 'merchant' })
+    first.unmount()
+
+    const later = renderHook(() => useCategorization(''))
+    await act(async () => {
+      await later.result.current.handleFiles([checking()])
+    })
+    const [big2, small2, fuel] = [80, 12, 41.2].map((amount) => byAmount(later.result.current.allTransactions, amount))
+    expect(later.result.current.overrides).toEqual({ [big2]: 'Dining', [small2]: 'Dining' })
+    act(() => later.result.current.handleForget(small2))
+    expect(later.result.current.overrides).toEqual({ [big2]: 'Dining' })
+    expect(later.result.current.overrides[fuel]).toBeUndefined()
+    act(() => later.result.current.handleForgetAll())
+    expect(later.result.current.overrides).toEqual({})
+    expect(localStorage.getItem('whoatemypaycheck:corrections')).toBeNull()
+  })
+
+  it('has no mode change to act on when every row left is one the user has corrected', async () => {
+    vi.doMock('../lib/categorize', () => ({
+      categorizeTransactions: vi.fn(async (transactions: { id: string }[]) =>
+        transactions.map((tx) => ({ id: tx.id, category: 'Shopping', subcategory: 'Online shopping' })),
+      ),
+    }))
+    try {
+      const { result } = renderHook(() => useCategorization('sk-ant-test-key'))
+      await act(async () => {
+        await result.current.handleFiles([debitCreditFile('odd.csv', ['01/05/2024,GADGET NOOK LLC,45.00,'])])
+      })
+      await act(async () => {
+        await result.current.handleCategorize()
+      })
+      act(() => result.current.handleOverride(byAmount(result.current.allTransactions, 45), 'Dining'))
+      act(() => result.current.setCategorizationMode('detailed'))
+      // Nothing to ask about: no "Mode changed" banner, no "classify 0 transactions" button
+      expect(result.current.modeChanged).toBe(false)
+      expect(result.current.showCategorizeBtn).toBe(false)
+      await act(async () => {
+        await result.current.handleCategorize()
+      })
+      expect(result.current.modeChanged).toBe(false)
+      expect(result.current.showCategorizeBtn).toBe(false)
+    } finally {
+      vi.doUnmock('../lib/categorize')
+    }
+  })
+
+  it("doesn't ask Claude about a row the user has corrected", async () => {
+    const asked: string[] = []
+    vi.doMock('../lib/categorize', () => ({
+      categorizeTransactions: vi.fn(async (transactions: { id: string; description: string }[]) => {
+        asked.push(...transactions.map((tx) => tx.description))
+        return transactions.map((tx) => ({ id: tx.id, category: 'Shopping', subcategory: 'Online shopping' }))
+      }),
+    }))
+    try {
+      const { result } = renderHook(() => useCategorization('sk-ant-test-key'))
+      await act(async () => {
+        await result.current.handleFiles([debitCreditFile('odd.csv', ['01/05/2024,GADGET NOOK LLC,45.00,', '01/07/2024,ZORVANTA QUILLWORKS,12.00,'])])
+      })
+      expect(result.current.uncategorizedCount).toBe(2)
+      act(() => result.current.handleOverride(byAmount(result.current.allTransactions, 45), 'Shopping'))
+      expect(result.current.uncategorizedCount).toBe(1)
+      await act(async () => {
+        await result.current.handleCategorize()
+      })
+      expect(asked).toEqual(['ZORVANTA QUILLWORKS'])
     } finally {
       vi.doUnmock('../lib/categorize')
     }

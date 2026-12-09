@@ -673,6 +673,29 @@ body {
   opacity: 1;
 }
 
+/* A text button beside a row's category or the table's correction count */
+.tx-correction-btn {
+  background: none;
+  border: none;
+  padding: 0;
+  color: inherit;
+  font: inherit;
+  font-size: 0.7rem;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+  opacity: 0.8;
+}
+
+.tx-correction-btn:hover {
+  opacity: 1;
+}
+
+.tx-subcategory + .tx-correction-btn,
+.tx-table-count .tx-correction-btn {
+  margin-left: 6px;
+}
+
 .tx-source {
   color: #718096;
   font-size: 0.75rem;

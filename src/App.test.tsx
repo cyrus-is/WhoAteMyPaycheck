@@ -293,6 +293,18 @@ describe('App — demo mode', () => {
     expect(screen.queryByText(/No income or expenses to display/)).not.toBeInTheDocument()
   })
 
+  it("doesn't keep a correction made to the sample data", async () => {
+    render(<App />)
+    fireEvent.click(screen.getByRole('button', { name: 'Try with sample data' }))
+    await waitFor(() => {
+      expect(screen.getByText(/Viewing sample data/)).toBeInTheDocument()
+    })
+    const select = document.querySelector<HTMLSelectElement>('.tx-category-select')!
+    fireEvent.change(select, { target: { value: select.value === 'Travel' ? 'Health' : 'Travel' } })
+    expect(screen.getByText(/1 correction for this visit only/)).toBeInTheDocument()
+    expect(localStorage.getItem('whoatemypaycheck:corrections')).toBeNull()
+  })
+
   it('hides "Generate Budget" while demo data is active, so a fictional budget can never be saved', async () => {
     render(<App />)
 

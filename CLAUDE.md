@@ -91,7 +91,7 @@ CSV File
 ### State management
 
 State is lifted into `App.tsx` and three custom hooks:
-- **`useCategorization`** — file loading, CSV parsing, Claude categorization, progress, overrides
+- **`useCategorization`** — file loading, CSV parsing, Claude categorization, progress, corrections (kept in `localStorage` via `lib/corrections.ts`; `overrides` is derived from them)
 - **`useTaxLens`** — tax lens API calls, tax overrides, progress
 - **`useBudget`** — budget generate/import/export, comparison, localStorage persistence
 
@@ -101,6 +101,7 @@ What lives where:
 - Tax cache → `sessionStorage` (keyed by description+amount)
 - API key → `sessionStorage` by default; `localStorage` when "Remember my key" is checked
 - Hidden categories → `localStorage`
+- Category corrections → `localStorage` (`lib/corrections.ts`): by row and by merchant, under hashed keys so no bank data is stored readable; transactions themselves are never persisted
 - How-it-works seen flag → `localStorage`
 
 ### Lenses
@@ -151,7 +152,7 @@ Lenses live in `src/lib/lenses/`. Each lens remaps category strings for the Sank
 
 ### Data flow rules
 - CSV parsing: `lib/parser.ts`
-- Categorization: `lib/categorize.ts` (Claude API) + `lib/merchantLookup.ts` (offline pre-classification)
+- Categorization: `lib/categorize.ts` (Claude API) + `lib/merchantLookup.ts` (offline pre-classification) + `lib/corrections.ts` (the user's corrections, by row and merchant)
 - Budget: `lib/budget.ts` (generation) + `lib/budget-csv.ts` (export/import) + `lib/budgetStorage.ts` (persistence)
 - Sankey: `lib/sankey.ts`
 - Normalization: `lib/normalize.ts` (shared between sankey, budget, recurring detection)

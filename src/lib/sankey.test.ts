@@ -50,6 +50,14 @@ describe('buildSankeyData — simple mode (default)', () => {
 })
 
 describe('buildSankeyData — detailed mode', () => {
+  it("drops a corrected row's subcategory, which belonged to the app's category", () => {
+    const txns = [INCOME_TX, makeTx({ id: 'tx-1', category: 'Dining', subcategory: 'Coffee', amount: 40 })]
+    const ids = buildSankeyData(txns, { 'tx-1': 'Groceries' }, 0.02, {}, 'detailed').nodes.map((n) => n.id)
+    expect(ids).toContain('cat:Groceries')
+    expect(ids).not.toContain('sub:Groceries/Coffee')
+    expect(buildSankeyData(txns, { 'tx-1': 'Dining' }, 0.02, {}, 'detailed').nodes.map((n) => n.id)).toContain('sub:Dining/Coffee')
+  })
+
   it('emits sub: nodes in detailed mode', () => {
     const txns = [
       INCOME_TX,
