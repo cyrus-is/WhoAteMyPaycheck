@@ -554,10 +554,11 @@ describe('useCategorization — corrections kept between visits', () => {
   it("undoes a row's correction when its original category is chosen again", async () => {
     const { result } = renderHook(() => useCategorization(''))
     await act(async () => {
-      await result.current.handleFiles([checking()])
+      await result.current.handleFiles([debitCreditFile('coffee.csv', ['01/05/2024,STARBUCKS STORE 01234,6.50,'])])
     })
-    const id = byAmount(result.current.allTransactions, 41.2)
-    const original = result.current.allTransactions.find((tx) => tx.id === id)!.category
+    // A row a classifier has filed (an untouched one shows Uncategorized: Other for it is a choice)
+    const filed = result.current.allTransactions.find((tx) => tx.subcategory !== '')!
+    const [id, original] = [filed.id, filed.category]
     act(() => result.current.handleOverride(id, original === 'Dining' ? 'Travel' : 'Dining'))
     expect(result.current.correctionCount).toBe(1)
     act(() => result.current.handleOverride(id, original))
@@ -573,13 +574,40 @@ describe('useCategorization — corrections kept between visits', () => {
       await result.current.handleFiles([checking()])
     })
     act(() => result.current.handleOverride(byAmount(result.current.allTransactions, 80), 'Dining'))
-    expect(result.current.correctionCount).toBe(2)
+    // Sample data starts with none of the kept corrections
+    expect(result.current.correctionCount).toBe(1)
     expect(result.current.correctionsKept).toBe(false)
     expect(JSON.parse(localStorage.getItem('whoatemypaycheck:corrections')!).rows).toEqual({})
     act(() => result.current.handleClearAll())
     rerender({ keep: true })
     expect(result.current.correctionCount).toBe(1)
     expect(result.current.correctionsKept).toBe(true)
+  })
+
+  it("sets the kept corrections aside for sample data, so Forget all there doesn't seem to drop them", async () => {
+    localStorage.setItem('whoatemypaycheck:corrections', JSON.stringify({ v: 1, rows: {}, merchants: { kept: 'Travel' } }))
+    const { result, rerender } = renderHook(({ keep }) => useCategorization('', keep), { initialProps: { keep: true } })
+    expect(result.current.correctionCount).toBe(1)
+    rerender({ keep: false })
+    expect(result.current.correctionCount).toBe(0)
+    act(() => result.current.handleForgetAll())
+    rerender({ keep: true })
+    expect(result.current.correctionCount).toBe(1)
+  })
+
+  it('files a row no classifier has touched as Other when asked, and undoes it on request', async () => {
+    const { result } = renderHook(() => useCategorization(''))
+    await act(async () => {
+      await result.current.handleFiles([debitCreditFile('odd.csv', ['01/05/2024,GADGET NOOK LLC,45.00,'])])
+    })
+    const id = byAmount(result.current.allTransactions, 45)
+    act(() => result.current.handleOverride(id, 'Dining'))
+    act(() => result.current.handleOverride(id, 'Other'))
+    expect(result.current.overrides).toEqual({ [id]: 'Other' })
+    expect(result.current.uncategorizedCount).toBe(0)
+    act(() => result.current.handleUndo(id))
+    expect(result.current.overrides).toEqual({})
+    expect(result.current.uncategorizedCount).toBe(1)
   })
 
   it("leaves storage alone on loading, and takes up another tab's change", async () => {
@@ -632,7 +660,7 @@ describe('useCategorization — corrections kept between visits', () => {
     expect(localStorage.getItem('whoatemypaycheck:corrections')).toBeNull()
   })
 
-  it('settles a mode change when every row left is one the user has corrected', async () => {
+  it('has no mode change to act on when every row left is one the user has corrected', async () => {
     vi.doMock('../lib/categorize', () => ({
       categorizeTransactions: vi.fn(async (transactions: { id: string }[]) =>
         transactions.map((tx) => ({ id: tx.id, category: 'Shopping', subcategory: 'Online shopping' })),
@@ -648,8 +676,8 @@ describe('useCategorization — corrections kept between visits', () => {
       })
       act(() => result.current.handleOverride(byAmount(result.current.allTransactions, 45), 'Dining'))
       act(() => result.current.setCategorizationMode('detailed'))
-      expect(result.current.modeChanged).toBe(true)
-      // Nothing to ask about: no "classify 0 transactions" button
+      // Nothing to ask about: no "Mode changed" banner, no "classify 0 transactions" button
+      expect(result.current.modeChanged).toBe(false)
       expect(result.current.showCategorizeBtn).toBe(false)
       await act(async () => {
         await result.current.handleCategorize()

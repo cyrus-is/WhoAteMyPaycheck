@@ -568,6 +568,7 @@ export function App() {
             correctionsKept={cat.correctionsKept}
             onOverride={cat.handleOverride}
             onRemember={cat.handleRemember}
+            onUndo={cat.handleUndo}
             onForget={cat.handleForget}
             onForgetAll={cat.handleForgetAll}
           />

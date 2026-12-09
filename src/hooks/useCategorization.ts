@@ -52,6 +52,8 @@ export interface CategorizationState {
   handleOverride: (id: string, category: string) => void
   /** Give every transaction of this one's merchant its category, now and in later visits */
   handleRemember: (id: string) => void
+  /** Drop this transaction's own correction */
+  handleUndo: (id: string) => void
   /** Drop the correction for this transaction's merchant */
   handleForget: (id: string) => void
   /** Drop every correction this browser keeps */
@@ -69,7 +71,7 @@ export function useCategorization(apiKey: string, keepCorrections = true): Categ
   const [error, setError] = useState<string | null>(null)
   const [appState, setAppState] = useState<AppState>('idle')
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null)
-  const [corrections, setCorrections] = useState<Corrections>(() => loadCorrections())
+  const [corrections, setCorrections] = useState<Corrections>(() => (keepCorrections ? loadCorrections() : NO_CORRECTIONS))
   const [storageWorks, setStorageWorks] = useState(true)
   // The corrections as of the latest change, for a change made before the state catches up
   const latest = useRef(corrections)
@@ -106,10 +108,12 @@ export function useCategorization(apiKey: string, keepCorrections = true): Categ
     take(next)
     if (keepCorrections) setStorageWorks(saveCorrections(next))
   }, [keepCorrections, take])
-  // Leaving sample data drops the corrections made to it and takes up the kept ones again
+  // Sample data starts with no corrections: the kept ones are for the user's own rows, and a
+  // Forget all there would seem to drop them while they stay kept. Leaving it drops the corrections
+  // made to it and takes up the kept ones again.
   const wasKeeping = useRef(keepCorrections)
   useEffect(() => {
-    if (keepCorrections && !wasKeeping.current) take(loadCorrections())
+    if (keepCorrections !== wasKeeping.current) take(keepCorrections ? loadCorrections() : NO_CORRECTIONS)
     wasKeeping.current = keepCorrections
   }, [keepCorrections, take])
   // Another tab's change: taken up, so this tab's next change doesn't write over it
@@ -127,13 +131,14 @@ export function useCategorization(apiKey: string, keepCorrections = true): Categ
     (f) => f.parseError !== undefined || ((f.rawRows?.length ?? 0) > 0 && f.transactions.length === 0),
   )
 
-  const modeChanged =
-    hasCategorized && lastCategorizedMode !== null && lastCategorizedMode !== categorizationMode
-
   const nonTransferCount = allTransactions.filter((tx) => tx.category !== 'Transfer').length
 
   // A row the user has corrected is decided: Claude isn't asked about it
   const undecided = allTransactions.filter((tx) => tx.category !== 'Transfer' && overrides[tx.id] === undefined)
+  // A mode change matters only while some row is left to ask about: with every row decided there is
+  // nothing to re-categorize, and a correction undone later brings it back
+  const modeChanged =
+    hasCategorized && lastCategorizedMode !== null && lastCategorizedMode !== categorizationMode && undecided.length > 0
   const actualUncategorizedCount = undecided.filter((tx) => tx.subcategory === '').length
 
   const uncategorizedCount = modeChanged ? undecided.length : actualUncategorizedCount
@@ -244,7 +249,8 @@ export function useCategorization(apiKey: string, keepCorrections = true): Categ
     if (!tx) return
     change((prev) => {
       const rows = { ...prev.rows }
-      // Back to the category it would show anyway: the correction is undone, not pinned
+      // Back to the category it would show anyway: the correction is undone, not pinned. A row no
+      // classifier has touched shows Uncategorized, so Other (or Income) for it is a choice
       if (category === uncorrectedCategory(tx, prev)) delete rows[rowHash(tx)]
       else rows[rowHash(tx)] = category
       return { ...prev, rows }
@@ -257,6 +263,16 @@ export function useCategorization(apiKey: string, keepCorrections = true): Categ
     const category = overrides[id] ?? tx.category
     change((prev) => ({ ...prev, merchants: { ...prev.merchants, [merchantHash(tx)]: category } }))
   }, [findTransaction, overrides, change])
+
+  const handleUndo = useCallback((id: string) => {
+    const tx = findTransaction(id)
+    if (!tx) return
+    change((prev) => {
+      const rows = { ...prev.rows }
+      delete rows[rowHash(tx)]
+      return { ...prev, rows }
+    })
+  }, [findTransaction, change])
 
   const handleForget = useCallback((id: string) => {
     const tx = findTransaction(id)
@@ -347,6 +363,7 @@ export function useCategorization(apiKey: string, keepCorrections = true): Categ
     handleClearAll,
     handleOverride,
     handleRemember,
+    handleUndo,
     handleForget,
     handleForgetAll,
     handleCategorize,

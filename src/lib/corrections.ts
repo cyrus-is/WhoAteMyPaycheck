@@ -2,6 +2,7 @@ import type { Transaction } from './types'
 import { CATEGORIES } from './types'
 import { baseKey } from './dedupe'
 import { normalizeMerchant } from './merchant'
+import { isUnclassifiedDefault } from './classification'
 
 /**
  * The user's category corrections, kept in this browser between visits.
@@ -77,9 +78,12 @@ function merchantCategory(tx: Transaction, corrections: Corrections): string | u
   return category !== undefined && merchantApplies(tx, category) ? category : undefined
 }
 
-/** The category a transaction shows without its own correction: its merchant's, else the app's. */
-export function uncorrectedCategory(tx: Transaction, corrections: Corrections): string {
-  return merchantCategory(tx, corrections) ?? tx.category
+/**
+ * The category a transaction shows without its own correction: its merchant's, else the app's;
+ * none for a row no classifier has touched, which shows as Uncategorized.
+ */
+export function uncorrectedCategory(tx: Transaction, corrections: Corrections): string | undefined {
+  return merchantCategory(tx, corrections) ?? (isUnclassifiedDefault(tx) ? undefined : tx.category)
 }
 
 /** The category each corrected transaction takes, by id: its own correction, else its merchant's. */
@@ -106,19 +110,34 @@ export interface CorrectionInfo {
 /** For each transaction, by id: its merchant, how many others its category would change, and its correction's source. */
 export function correctionInfo(transactions: Transaction[], corrections: Corrections): Record<string, CorrectionInfo> {
   const shown = correctedCategories(transactions, corrections)
-  const byMerchant = new Map<string, Transaction[]>()
-  for (const tx of transactions) byMerchant.set(merchantHash(tx), [...(byMerchant.get(merchantHash(tx)) ?? []), tx])
+  // Per merchant, the rows a merchant's correction can reach (no own correction, not a transfer),
+  // counted by the category they show, all and money in only: each row's count is then a lookup
+  interface Reach { all: number; credit: number; byCategory: Map<string, number>; creditByCategory: Map<string, number> }
+  const reach = new Map<string, Reach>()
+  const keys = new Map<string, { merchant: string; row: string }>()
+  for (const tx of transactions) {
+    const key = { merchant: merchantHash(tx), row: rowHash(tx) }
+    keys.set(tx.id, key)
+    let r = reach.get(key.merchant)
+    if (!r) reach.set(key.merchant, (r = { all: 0, credit: 0, byCategory: new Map(), creditByCategory: new Map() }))
+    if (corrections.rows[key.row] !== undefined || tx.category === 'Transfer') continue
+    const category = shown[tx.id] ?? tx.category
+    r.all++
+    r.byCategory.set(category, (r.byCategory.get(category) ?? 0) + 1)
+    if (tx.type === 'credit') {
+      r.credit++
+      r.creditByCategory.set(category, (r.creditByCategory.get(category) ?? 0) + 1)
+    }
+  }
   const info: Record<string, CorrectionInfo> = {}
   for (const tx of transactions) {
+    const { merchant, row } = keys.get(tx.id)!
     const category = shown[tx.id] ?? tx.category
-    // The rows a correction for the merchant would change: not those with their own correction,
-    // those it doesn't apply to, or those showing the category already
-    const others = (byMerchant.get(merchantHash(tx)) ?? []).filter((other) =>
-      other !== tx && corrections.rows[rowHash(other)] === undefined && merchantApplies(other, category) &&
-      (shown[other.id] ?? other.category) !== category,
-    ).length
+    const r = reach.get(merchant)!
+    // Rows showing the category already don't change; the row itself shows it
+    const others = category === 'Income' ? r.credit - (r.creditByCategory.get(category) ?? 0) : r.all - (r.byCategory.get(category) ?? 0)
     const rule = merchantCategory(tx, corrections)
-    const source = corrections.rows[rowHash(tx)] !== undefined ? 'row' : rule !== undefined ? 'merchant' : undefined
+    const source = corrections.rows[row] !== undefined ? 'row' : rule !== undefined ? 'merchant' : undefined
     info[tx.id] = {
       merchant: merchantName(tx),
       others,

@@ -87,6 +87,14 @@ describe('corrections', () => {
     expect(correctionInfo(mixed, { rows: { [rowHash(mixed[0])]: 'Dining' }, merchants: {} })['tx-1'].others).toBe(2)
   })
 
+  it('counts in one pass over a merchant with thousands of rows', () => {
+    const many = Array.from({ length: 6000 }, (_, i) => tx(`tx-${i}`, 'CORNER GROCER', 1 + i / 100, 'debit', 1 + (i % 28)))
+    const started = performance.now()
+    const info = correctionInfo(many, { rows: { [rowHash(many[0])]: 'Dining' }, merchants: {} })
+    expect(info['tx-0'].others).toBe(5999)
+    expect(performance.now() - started).toBeLessThan(3000)
+  })
+
   it('keeps corrections in storage with no readable bank data, and reads back only what it wrote', () => {
     const storage = memoryStorage()
     const row = tx('tx-1', 'CORNER GROCER', 82.15)

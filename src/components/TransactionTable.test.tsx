@@ -15,7 +15,7 @@ describe('TransactionTable corrections', () => {
   })
 
   function renderTable(overrides: Record<string, string>, info: Parameters<typeof TransactionTable>[0]['correctionInfo'], count: number, kept = true) {
-    const handlers = { onOverride: vi.fn(), onRemember: vi.fn(), onForget: vi.fn(), onForgetAll: vi.fn() }
+    const handlers = { onOverride: vi.fn(), onRemember: vi.fn(), onUndo: vi.fn(), onForget: vi.fn(), onForgetAll: vi.fn() }
     render(<TransactionTable transactions={rows} overrides={overrides} correctionInfo={info} correctionCount={count} correctionsKept={kept} {...handlers} />)
     return handlers
   }
@@ -28,6 +28,8 @@ describe('TransactionTable corrections', () => {
     }, 1)
     fireEvent.click(screen.getByRole('button', { name: 'Apply to 1 more from CORNER GROCER' }))
     expect(handlers.onRemember).toHaveBeenCalledWith('tx-1')
+    fireEvent.click(screen.getByRole('button', { name: 'Undo the correction to Dining' }))
+    expect(handlers.onUndo).toHaveBeenCalledWith('tx-1')
     expect(screen.getAllByText('Report misclassification')).toHaveLength(1)
     expect(screen.getByText(/1 correction kept in this browser/)).toBeTruthy()
     // The corrected row's subcategory was the app's: it goes; the others keep theirs

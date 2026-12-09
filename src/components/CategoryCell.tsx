@@ -10,6 +10,7 @@ interface CategoryCellProps {
   info: CorrectionInfo | undefined
   onOverride: (id: string, category: string) => void
   onRemember: (id: string) => void
+  onUndo: (id: string) => void
   onForget: (id: string) => void
 }
 
@@ -27,7 +28,7 @@ function buildReportUrl(tx: Transaction, originalCategory: string, correctedCate
   return `https://github.com/cyrus-is/spending-sankey/issues/new?title=${title}&body=${body}&labels=misclassification`
 }
 
-export function CategoryCell({ tx, override, info, onOverride, onRemember, onForget }: CategoryCellProps) {
+export function CategoryCell({ tx, override, info, onOverride, onRemember, onUndo, onForget }: CategoryCellProps) {
   const category = override ?? tx.category
   const ownCorrection = info?.source === 'row'
   const isCorrected = ownCorrection && override !== tx.category
@@ -55,6 +56,13 @@ export function CategoryCell({ tx, override, info, onOverride, onRemember, onFor
             aria-label={`Forget the correction for ${info.merchant}`}
           >
             Forget
+          </button>
+        </span>
+      )}
+      {ownCorrection && (
+        <span className="tx-report-wrap">
+          <button type="button" className="tx-correction-btn" onClick={() => onUndo(tx.id)} aria-label={`Undo the correction to ${category}`}>
+            Undo
           </button>
         </span>
       )}

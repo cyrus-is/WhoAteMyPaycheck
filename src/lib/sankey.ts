@@ -77,7 +77,8 @@ export function buildSankeyData(
   // the pre-existing `tx.subcategory || tx.category` detailed-mode fallback had.
   const txns = transactions.map((tx) => {
     const overrideCategory = overrides[tx.id]
-    if (overrideCategory !== undefined) return { ...tx, category: overrideCategory }
+    // A subcategory belongs to the app's category (as in CategoryCell): a corrected row no longer has it
+    if (overrideCategory !== undefined) return { ...tx, category: overrideCategory, subcategory: overrideCategory === tx.category ? tx.subcategory : '' }
     if (isUnclassifiedDefault(tx)) return { ...tx, category: 'Uncategorized' }
     return tx
   })

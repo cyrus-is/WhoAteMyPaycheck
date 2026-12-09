@@ -12,12 +12,13 @@ interface TransactionTableProps {
   correctionsKept: boolean
   onOverride: (id: string, category: string) => void
   onRemember: (id: string) => void
+  onUndo: (id: string) => void
   onForget: (id: string) => void
   onForgetAll: () => void
 }
 
 export function TransactionTable({
-  transactions, overrides, correctionInfo, correctionCount, correctionsKept, onOverride, onRemember, onForget, onForgetAll,
+  transactions, overrides, correctionInfo, correctionCount, correctionsKept, onOverride, onRemember, onUndo, onForget, onForgetAll,
 }: TransactionTableProps) {
   const corrections = `${correctionCount} ${correctionCount === 1 ? 'correction' : 'corrections'}`
   const forgetAll = () => {
@@ -66,6 +67,7 @@ export function TransactionTable({
                   info={correctionInfo[tx.id]}
                   onOverride={onOverride}
                   onRemember={onRemember}
+                  onUndo={onUndo}
                   onForget={onForget}
                 />
                 <td className="tx-source">{tx.sourceFile}</td>
