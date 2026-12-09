@@ -20,7 +20,7 @@ export async function readCsvFile(file: File): Promise<CsvReadResult> {
   try {
     return parseCsvText(decodeCsv(await readBytes(file)))
   } catch (err) {
-    throw new Error(`Failed to parse ${file.name}: ${err instanceof Error ? err.message : String(err)}`)
+    throw new Error(`Failed to parse ${file.name}: ${err instanceof Error ? err.message : String(err)}`, { cause: err })
   }
 }
 

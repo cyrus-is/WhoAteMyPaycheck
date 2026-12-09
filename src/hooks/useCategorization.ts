@@ -164,10 +164,11 @@ export function useCategorization(apiKey: string, keepCorrections = true, saved:
   const showCategorizeBtn = uncategorizedCount > 0 && !!apiKey && appState !== 'categorizing'
 
   // Reset to idle when files change
-  useEffect(() => {
+  const [fileCount, setFileCount] = useState(files.length)
+  if (files.length !== fileCount) {
+    setFileCount(files.length)
     if (appState === 'done') setAppState('idle')
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [files.length])
+  }
 
   const handleFiles = useCallback(async (newFiles: File[]) => {
     setError(null)
