@@ -195,7 +195,8 @@ export function SankeyChart({ data, mergeThreshold, onMergeThresholdChange, widt
         if (budgetOverlay && d.id.startsWith('cat:')) {
           const category = d.id.slice(4)
           const budgeted = budgetOverlay[category]
-          if (budgeted !== undefined && (d.value ?? 0) > budgeted) return '#c53030'
+          // Over by more than half a cent: summing cents in floating point leaves noise
+          if (budgeted !== undefined && (d.value ?? 0) - budgeted > 0.005) return '#c53030'
         }
         return d.color
       })

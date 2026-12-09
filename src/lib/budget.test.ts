@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { generateBudget, compareBudgetToActual, countMonths, budgetSource, budgetOverlay } from './budget'
+import { generateBudget, compareBudgetToActual, countMonths, budgetSource, budgetOverlay, dataRange, monthsSpanned } from './budget'
 import type { Transaction } from './types'
 
 let idSeq = 0
@@ -42,6 +42,12 @@ describe('countMonths', () => {
 
   it('returns minimum of 1 for very short ranges', () => {
     expect(countMonths('2024-01-01', '2024-01-05')).toBe(1)
+  })
+
+  it('counts the end day, so whole months come out whole', () => {
+    expect(countMonths('2024-04-01', '2024-06-30')).toBe(3)
+    expect(countMonths('2024-01-01', '2024-12-31')).toBe(12)
+    expect(countMonths('2024-01-15', '2024-02-14')).toBe(1)
   })
 })
 
@@ -357,8 +363,10 @@ describe('budget math: refunds, overrides, unclassified spending', () => {
 
   it('gives income lines their historical average, by source', () => {
     const all = [
-      makeTx({ description: 'ACME CORP PAYROLL', amount: 4000, type: 'credit', category: 'Income', subcategory: 'Salary', date: new Date('2024-01-15') }),
-      makeTx({ description: 'ACME CORP PAYROLL', amount: 4000, type: 'credit', category: 'Income', subcategory: 'Salary', date: new Date('2024-02-15') }),
+      makeTx({ description: 'STORE', amount: 10, category: 'Groceries', date: new Date(2024, 0, 1) }),
+      makeTx({ description: 'ACME CORP PAYROLL', amount: 4000, type: 'credit', category: 'Income', subcategory: 'Salary', date: new Date(2024, 0, 15) }),
+      makeTx({ description: 'ACME CORP PAYROLL', amount: 4000, type: 'credit', category: 'Income', subcategory: 'Salary', date: new Date(2024, 1, 15) }),
+      makeTx({ description: 'STORE', amount: 10, category: 'Groceries', date: new Date(2024, 1, 29) }),
     ]
     const range = { start: '2024-01-01', end: '2024-02-29' }
     const result = compareBudgetToActual(generateBudget(all, range), all, {}, range, all)
@@ -372,6 +380,9 @@ describe('budget math: refunds, overrides, unclassified spending', () => {
       makeTx({ description: 'STORE', amount: 100, category: 'Groceries', date: new Date('2024-02-10') }),
       makeTx({ description: 'STORE REFUND', amount: 40, type: 'credit', category: 'Groceries', date: new Date('2024-02-12') }),
       makeTx({ description: 'ACME CORP PAYROLL', amount: 4000, type: 'credit', category: 'Income', subcategory: 'Salary', date: new Date('2024-02-15') }),
+      // The history runs January 1 to February 29: two months
+      makeTx({ description: 'INTEREST PAYMENT', amount: 1, type: 'credit', category: 'Income', subcategory: 'Interest', date: new Date(2024, 0, 1) }),
+      makeTx({ description: 'INTEREST PAYMENT', amount: 1, type: 'credit', category: 'Income', subcategory: 'Interest', date: new Date(2024, 1, 29) }),
     ]
     const result = compareBudgetToActual(generateBudget([], jan), all, {}, jan, all)
     expect(result.lines.find((l) => l.category === 'Groceries')!.avgPerMonth).toBeCloseTo(80, 2)
@@ -387,14 +398,40 @@ describe('budget math: refunds, overrides, unclassified spending', () => {
     expect(budget.expenses.find((l) => l.category === 'Shopping' && l.type === 'variable-discretionary')!.amount).toBeCloseTo(80, 2)
   })
 
-  it('budgets a fixed bill at its last-observed amount', () => {
-    const bills = [
-      ...series({ description: 'NETFLIX', amount: 15.49, category: 'Subscriptions', date: new Date('2024-01-05') }, 10),
-      makeTx({ description: 'NETFLIX', amount: 16.49, category: 'Subscriptions', date: new Date('2024-11-05') }),
+  it('leaves a month holding only a refund out of the category median', () => {
+    const txns = [
+      makeTx({ description: 'SOFA WORLD', amount: 300, category: 'Shopping', date: new Date(2024, 0, 10) }),
+      makeTx({ description: 'SOFA WORLD RETURN', amount: 20, type: 'credit', category: 'Shopping', date: new Date(2024, 2, 10) }),
     ]
-    const line = generateBudget(bills, { start: '2024-01-01', end: '2024-11-30' }).expenses.find((l) => l.merchant !== undefined)!
-    expect(line.type).toBe('fixed')
-    expect(line.amount).toBe(16.49)
+    const budget = generateBudget(txns, { start: '2024-01-01', end: '2024-03-31' })
+    expect(budget.expenses.filter((l) => l.type === 'one-time')).toEqual([])
+    expect(budget.expenses.find((l) => l.category === 'Shopping')!.amount).toBe(300)
+  })
+
+  it('still calls a big purchase one-time when it has partial refunds', () => {
+    const txns = [
+      ...[0, 1, 2].map((m) => makeTx({ description: `STORE ${m}`, amount: 100, category: 'Shopping', date: new Date(2024, m, 5) })),
+      makeTx({ description: 'BIG TV', amount: 2000, category: 'Shopping', date: new Date(2024, 1, 10) }),
+      makeTx({ description: 'BIG TV', amount: 100, type: 'credit', category: 'Shopping', date: new Date(2024, 1, 20) }),
+      makeTx({ description: 'BIG TV', amount: 100, type: 'credit', category: 'Shopping', date: new Date(2024, 2, 20) }),
+    ]
+    const budget = generateBudget(txns, { start: '2024-01-01', end: '2024-03-31' })
+    expect(budget.expenses.filter((l) => l.type === 'one-time').map((l) => l.merchant)).toHaveLength(1)
+  })
+
+  it('averages history over the months it spans, as the actuals are', () => {
+    // An export from Sep 9 to Dec 8, viewed whole: the average and the actual are the same rate
+    const all = [8, 9, 10, 11].map((m) =>
+      makeTx({ description: 'STORE', amount: 100, category: 'Groceries', date: new Date(2024, m, m === 8 ? 9 : 8) }))
+    const range = { start: '2024-09-09', end: '2024-12-08' }
+    const groceries = compareBudgetToActual(generateBudget([], range), all, {}, range, all).lines.find((l) => l.category === 'Groceries')!
+    expect(groceries.avgPerMonth).toBeCloseTo(groceries.actual, 2)
+  })
+
+  it('shows no row for a category with nothing budgeted and only refunds in the range', () => {
+    const txns = [makeTx({ description: 'STORE REFUND', amount: 30, type: 'credit', category: 'Shopping', date: new Date('2024-01-10') })]
+    const result = compareBudgetToActual(generateBudget([], jan), txns, {}, jan)
+    expect(result.lines.find((l) => l.category === 'Shopping')).toBeUndefined()
   })
 
   it("generates from the user's categories, leaving out debits still unclassified", () => {
@@ -423,13 +460,20 @@ describe('budget math: refunds, overrides, unclassified spending', () => {
     expect(income[0].actual).toBeGreaterThan(0)
   })
 
-  it('scales the Sankey overlay to the months viewed', () => {
+  it('scales the Sankey overlay to the months viewed, a part-month included', () => {
     const budget = generateBudget([], jan)
     budget.expenses = [
       { category: 'Groceries', type: 'variable-discretionary', amount: 100, notes: '' },
       { category: 'Groceries', merchant: 'BIG TV', type: 'one-time', amount: 0, notes: '' },
     ]
-    expect(budgetOverlay(budget, { start: '2024-01-01', end: '2024-03-31' })).toEqual({ Groceries: 300 })
-    expect(budgetOverlay(budget, { start: '', end: '' })).toEqual({ Groceries: 100 })
+    expect(budgetOverlay(budget, monthsSpanned('2024-01-01', '2024-03-31'))).toEqual({ Groceries: 300 })
+    expect(budgetOverlay(budget, monthsSpanned('2024-01-01', '2024-01-15')).Groceries).toBeCloseTo(50, 6)
+  })
+
+  it('clips the viewed range to the loaded data', () => {
+    expect(dataRange({ start: '2023-12-01', end: '2024-11-30' }, '2024-09-09', '2024-12-08')).toEqual({ start: '2024-09-09', end: '2024-11-30' })
+    expect(dataRange({ start: '', end: '' }, '2024-09-09', '2024-12-08')).toEqual({ start: '2024-09-09', end: '2024-12-08' })
+    expect(dataRange({ start: '2025-01-01', end: '2025-01-31' }, '2024-09-09', '2024-12-08')).toBeNull()
+    expect(dataRange({ start: '2024-10-01', end: '2024-10-31' }, '', '')).toBeNull()
   })
 })

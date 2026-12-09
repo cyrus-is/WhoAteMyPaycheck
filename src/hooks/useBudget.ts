@@ -2,7 +2,7 @@ import { useCallback, useMemo, useState } from 'react'
 import type { Transaction } from '../lib/types'
 import type { Budget } from '../lib/budget-types'
 import type { DateRange } from '../components/DateFilter'
-import { generateBudget, compareBudgetToActual, countMonths, budgetSource, budgetOverlay } from '../lib/budget'
+import { generateBudget, compareBudgetToActual, countMonths, budgetSource, budgetOverlay, dataRange, monthsSpanned } from '../lib/budget'
 import type { BudgetComparisonResult } from '../lib/budget-types'
 import { saveBudget, loadBudget, clearBudget } from '../lib/budgetStorage'
 
@@ -36,22 +36,25 @@ export function useBudget(
   const [budget, setBudget] = useState<Budget | null>(() => loadBudget())
   const [showBudgetOverlay, setShowBudgetOverlay] = useState(false)
 
+  // The viewed range, clipped to the loaded data, so per-month rates don't count months with no data
+  const viewRange = useMemo(() => dataRange(dateRange, minDate, maxDate), [dateRange, minDate, maxDate])
+
   const budgetComparison = useMemo(() => {
     if (!budget || !hasCategorized || filteredTransactions.length === 0) return null
-    if (!dateRange.start || !dateRange.end) return null
-    return compareBudgetToActual(budget, filteredTransactions, overrides, dateRange, allTransactions)
-  }, [budget, hasCategorized, filteredTransactions, overrides, dateRange, allTransactions])
+    if (!dateRange.start || !dateRange.end || !viewRange) return null
+    return compareBudgetToActual(budget, filteredTransactions, overrides, viewRange, allTransactions)
+  }, [budget, hasCategorized, filteredTransactions, overrides, dateRange, viewRange, allTransactions])
 
   const hasEnoughHistory = useMemo(() => {
     if (!minDate || !maxDate) return false
     return countMonths(minDate, maxDate) >= 3
   }, [minDate, maxDate])
 
-  // Scaled to the viewed range's months: the Sankey's nodes are totals over that range
+  // Scaled to the viewed range's months of data: the Sankey's nodes are totals over that range
   const budgetOverlayMap = useMemo(() => {
-    if (!budget || !showBudgetOverlay || activeLens !== 'spending') return undefined
-    return budgetOverlay(budget, dateRange)
-  }, [budget, showBudgetOverlay, activeLens, dateRange])
+    if (!budget || !showBudgetOverlay || activeLens !== 'spending' || !viewRange) return undefined
+    return budgetOverlay(budget, monthsSpanned(viewRange.start, viewRange.end))
+  }, [budget, showBudgetOverlay, activeLens, viewRange])
 
   const handleGenerateBudget = useCallback(() => {
     if (!hasCategorized || allTransactions.length === 0) return
