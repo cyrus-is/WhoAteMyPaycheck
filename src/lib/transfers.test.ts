@@ -1130,6 +1130,19 @@ describe('detectTransfers — peer payments', () => {
       ])
       expect(netted.has('back')).toBe(false)
     })
+    it('nets a top-up with its refund when the nearby payment is a transfer between two other files', () => {
+      const netted = detectTransfers([
+        row('up', 'debit', 1, 'VENMO TOP UP'),
+        row('back', 'credit', 5, 'VENMO REFUND'),
+        row('out', 'debit', 10, 'VENMO TO ALEX DOE', { sourceFile: 'card.csv' }),
+        row('in', 'credit', 11, 'VENMO FROM ALEX DOE', { sourceFile: 'sav.csv' }),
+      ])
+      expect(netted).toEqual(new Set(['up', 'back', 'out', 'in']))
+    })
+    it('sends a top-up back once', () => {
+      const netted = detectTransfers([row('up', 'debit', 1, 'VENMO TOP UP'), row('a', 'credit', 5, 'VENMO REFUND'), row('b', 'credit', 6, 'VENMO REFUND')])
+      expect([netted.has('a'), netted.has('b')].filter(Boolean)).toHaveLength(1)
+    })
     it('does not net a top-up with a return from someone', () => {
       expect(detectTransfers([row('up', 'debit', 5, 'VENMO TOP UP'), row('back', 'credit', 6, 'VENMO RETURNED FROM JANE DOE')]).has('back')).toBe(false)
       expect(detectTransfers([row('up', 'debit', 5, 'VENMO TOP UP'), row('back', 'credit', 6, 'VENMO RETURNED TO AL')]).has('back')).toBe(false)
@@ -1159,6 +1172,7 @@ describe('detectTransfers — peer payments', () => {
       expect(isPeerReturned('POS REFUND VENMO* NY', 'credit')).toBe(true)
       // Two letters that aren't a state are initials.
       expect(isPeerReturned('CASH APP*REFUND JD', 'credit')).toBe(false)
+      expect(isPeerReturned('VENMO *REFUND PR', 'credit')).toBe(true)
     })
     it('reads a cancelled nameless cash-out sent back', () => {
       expect(detectTransfers([makeTx({ id: 'x', type: 'debit', amount: 5, description: 'CANCEL CASH APP*CASH OUT' })]).has('x')).toBe(true)

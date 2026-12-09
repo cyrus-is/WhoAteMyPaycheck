@@ -177,6 +177,8 @@ const counterparty = (description: string): Counterparty => {
   const plainHeading = heading !== undefined && nameTokens(heading).length === 0 && !FIELD_WORD.test(heading)
   return nameIn(plainHeading ? whole.slice(heading.length) : whole, false)
 }
+/** A state's or territory's code, as a card-rail line ends with one. */
+const PLACE_CODES = new Set([...US_STATE_CODES, 'PR', 'GU', 'VI', 'AS', 'MP'])
 /**
  * Any letters after TO, FROM, "*" or ";": a payee, if only initials ("FROM J", "CASH APP*AL
  * REFUND"). Not a card-rail line's trailing state ("VENMO *REFUND NY").
@@ -190,7 +192,7 @@ const writesPayee = (description: string): boolean => {
   const star = /[*;]\s*(.*)$/.exec(line)?.[1]
   if (star === undefined) return false
   const state = /(?:^|\s)([a-z]{2})\s*$/i.exec(star)
-  const payee = state && US_STATE_CODES.has(state[1].toUpperCase()) ? star.slice(0, state.index) : star
+  const payee = state && PLACE_CODES.has(state[1].toUpperCase()) ? star.slice(0, state.index) : star
   return nameIn(payee, true).letters !== ''
 }
 /** A bank field's label: what follows it may be the holder's own name or an ID, not the payee. */
@@ -691,7 +693,7 @@ function pairStrength(debit: Transaction, credit: Transaction): number {
  */
 export function detectTransfers(transactions: Transaction[]): Set<string> {
   const transferIds = new Set<string>()
-  const netted = nettedPeerPairs(transactions)
+  const { netted, topUps } = nettedPeerPairs(transactions)
 
   for (const tx of transactions) {
     if (netted.has(tx.id)) {
@@ -710,11 +712,15 @@ export function detectTransfers(transactions: Transaction[]): Set<string> {
     }
   }
 
+  const paired = new Set(netted)
   for (const [debitId, creditId] of pairAcrossFiles(transactions.filter((tx) => !netted.has(tx.id)))) {
     transferIds.add(debitId)
     transferIds.add(creditId)
+    paired.add(debitId)
+    paired.add(creditId)
   }
 
+  for (const id of topUps(transferIds, paired)) transferIds.add(id)
   return transferIds
 }
 
@@ -748,7 +754,7 @@ interface NetRow {
  * - A bill or card payment ("ACH DEBIT", "CARD PMT"): the same text, amount the other way.
  * Each row nets once, with the closest earlier row.
  */
-function nettedPeerPairs(transactions: Transaction[]): Set<string> {
+function nettedPeerPairs(transactions: Transaction[]): { netted: Set<string>; topUps: (hidden: Set<string>, paired: Set<string>) => string[] } {
   const netted = new Set<string>()
   const groups = new Map<string, { kind: string; rows: NetRow[] }>()
   // Peer debits by app and amount, in every file, for the top-up pass.
@@ -802,33 +808,39 @@ function nettedPeerPairs(transactions: Transaction[]): Set<string> {
     pass((row) => row.returned, (a, b) => samePayee(a, b, true))
     pass(() => true, (a, b) => samePayee(a, b, false))
   }
-  // Last, once every file has netted, a return that names nobody may be the app sending back a
-  // top-up in its file ("VENMO TOP UP", then "VENMO REFUND"), whose words aren't a payee's: only
-  // when no payment it could undo is left in the window in any file, since a return worded unlike
-  // its payment fails samePayee.
-  for (const { kind, rows } of groups.values()) {
-    if (kind === 'bill') continue
-    for (let i = 0; i < rows.length; i++) {
-      const back = rows[i]
-      if (netted.has(back.tx.id) || !back.returned || back.tx.type !== 'credit' || namesSomeone(back.party) || writesPayee(back.tx.description)) continue
-      if (paymentNear(debitsByApp.get(`${kind}|${toCents(back.tx.amount)}`) ?? [], back.day, netted)) continue
-      for (let k = i - 1; k >= Math.max(0, i - NET_SCAN_LIMIT); k--) {
-        const up = rows[k]
-        if (back.day - up.day > RETURN_WINDOW_DAYS) break
-        if (netted.has(up.tx.id) || !up.topUp) continue
-        netted.add(up.tx.id)
-        netted.add(back.tx.id)
-        break
+  // Last, once every row's fate is known (`hidden`: held as a transfer; `paired`: netted or paired
+  // across files), a return that names nobody may be the app sending back a top-up in its file
+  // ("VENMO TOP UP", then "VENMO REFUND"), whose words aren't a payee's: only when no payment it
+  // could undo is still counted in the window in any file, since a return worded unlike its
+  // payment fails samePayee. Each top-up is sent back once.
+  const topUps = (hidden: Set<string>, paired: Set<string>): string[] => {
+    const ids: string[] = []
+    const used = new Set<string>()
+    for (const { kind, rows } of groups.values()) {
+      if (kind === 'bill') continue
+      for (let i = 0; i < rows.length; i++) {
+        const back = rows[i]
+        if (hidden.has(back.tx.id) || !back.returned || back.tx.type !== 'credit' || namesSomeone(back.party) || writesPayee(back.tx.description)) continue
+        if (paymentNear(debitsByApp.get(`${kind}|${toCents(back.tx.amount)}`) ?? [], back.day, hidden)) continue
+        for (let k = i - 1; k >= Math.max(0, i - NET_SCAN_LIMIT); k--) {
+          const up = rows[k]
+          if (back.day - up.day > RETURN_WINDOW_DAYS) break
+          if (!up.topUp || paired.has(up.tx.id) || used.has(up.tx.id)) continue
+          used.add(up.tx.id)
+          ids.push(up.tx.id, back.tx.id)
+          break
+        }
       }
     }
+    return ids
   }
-  return netted
+  return { netted, topUps }
 }
 /**
- * An unnetted peer debit other than a top-up within RETURN_WINDOW_DAYS of `day`, in debits sorted
- * by day. Past NET_SCAN_LIMIT rows in the window, assume one is.
+ * A peer debit still counted (not in `hidden`), other than a top-up, within RETURN_WINDOW_DAYS of
+ * `day`, in debits sorted by day. Past NET_SCAN_LIMIT rows in the window, assume one is.
  */
-function paymentNear(debits: NetRow[], day: number, netted: Set<string>): boolean {
+function paymentNear(debits: NetRow[], day: number, hidden: Set<string>): boolean {
   let lo = 0
   let hi = debits.length
   while (lo < hi) {
@@ -838,7 +850,7 @@ function paymentNear(debits: NetRow[], day: number, netted: Set<string>): boolea
   }
   for (let k = lo, seen = 0; k < debits.length && debits[k].day <= day + RETURN_WINDOW_DAYS; k++, seen++) {
     if (seen >= NET_SCAN_LIMIT) return true
-    if (!debits[k].topUp && !netted.has(debits[k].tx.id)) return true
+    if (!debits[k].topUp && !hidden.has(debits[k].tx.id)) return true
   }
   return false
 }
