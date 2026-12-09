@@ -1,0 +1,23 @@
+# Weekly version updates. Each new release waits a week before it is
+# proposed (two weeks for a major version), so a bad release has time
+# to be caught and pulled first.
+#
+# Security updates are not held back: cooldown applies only to version
+# updates. No `groups` here: a grouped update can carry along a package
+# that is still inside its cooldown.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+      semver-major-days: 14
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
