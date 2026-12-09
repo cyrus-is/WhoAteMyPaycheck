@@ -17,6 +17,9 @@ export interface Transaction {
    *  reference number, the card or account); a value is blank where the row has none (a pending
    *  row's balance). See parser.ts IDENTITY_PATTERNS and lib/dedupe.ts. */
   identity?: string[]
+  /** The running balance after this row, in cents, when the export has one and the row shows it;
+   *  lib/dedupe.ts uses it to tell whether two exports are of one account */
+  balanceCents?: number
   /** A brokerage trade (a row with a quantity): money moved between cash and holdings, a transfer */
   trade?: true
   /** Set when this transaction's category/subcategory was assigned by the bank-category

@@ -226,6 +226,10 @@ describe('layouts the first version misread (review findings)', () => {
       row('01/15/2024', 'SIDE JOB', 300, 'MISC')
       expect(read('chk.csv', lines.join('\n')).mapping.positiveIsCredit).toBe(true)
     }
+    // A savings export of deposits, one typed as a credit: money in, as the parser always read it
+    const savings = ['Date,Description,Amount,Type', '01/02/2024,TRANSFER FROM CHECKING,200.00,ACH CREDIT']
+    for (let d = 3; d < 8; d++) savings.push(`01/0${d}/2024,TRANSFER ${d},${d}0.19,TRANSFER`)
+    expect(read('sav.csv', savings.join('\n')).mapping.positiveIsCredit).toBe(true)
   })
 
   it("reads a short checking file's sign from its running balance, oldest or newest first", () => {
@@ -349,11 +353,28 @@ describe('layouts the first version misread (review findings)', () => {
     expect(findDuplicates([a.file, b.file]).duplicates.size).toBe(0)
   })
 
+  it("doesn't join two accounts on pending rows when their balances don't connect, newest rows or not", () => {
+    const header = 'Date,Description,Amount,Check Number,Balance'
+    const a = read('a.csv', [header, '01/02/2024,ACME PAYROLL,2500.00,,3500.00', '01/04/2024,CORNER GROCER,-82.15,,3417.85',
+      '01/09/2024,CORNER CAFE,-4.50,,3413.35', '01/09/2024,BOOK NOOK,-12.00,,3401.35'].join('\n'))
+    const b = read('b.csv', [header, '01/03/2024,FUEL STOP,-41.20,,646.80', '01/05/2024,MOBILE DEPOSIT,150.00,,796.80',
+      '01/09/2024,CORNER CAFE,-4.50,,', '01/09/2024,BOOK NOOK,-12.00,,'].join('\n'))
+    expect(findDuplicates([a.file, b.file]).duplicates.size).toBe(0)
+    expect(findDuplicates([b.file, a.file]).duplicates.size).toBe(0)
+  })
+
   it('merges downloads that share only rows pending at the end of the earlier one', () => {
     const header = 'Date,Description,Amount,Running Bal.'
     const a = read('a.csv', [header, '01/02/2024,ACME PAYROLL,2500.00,3500.00', '01/04/2024,CORNER GROCER,-82.15,3417.85',
       '01/09/2024,CORNER CAFE,-4.50,', '01/09/2024,BOOK NOOK,-43.45,'].join('\n'))
     const b = read('b.csv', [header, '01/09/2024,CORNER CAFE,-4.50,3413.35', '01/09/2024,BOOK NOOK,-43.45,3369.90', '01/12/2024,FUEL STOP,-41.20,3328.70'].join('\n'))
     expect(findDuplicates([a.file, b.file]).duplicates.size).toBe(2)
+    // A card's balance owed, which a charge raises
+    const cardHeader = 'Date,Description,Amount,Balance'
+    const c1 = read('c1.csv', [cardHeader, '01/02/2024,STREAMFLIX.COM,15.49,15.49', '01/03/2024,PAYMENT - THANK YOU,-15.49,0.00',
+      '01/04/2024,CORNER GROCER,82.15,82.15', '01/09/2024,CORNER CAFE,4.50,', '01/09/2024,BOOK NOOK,43.45,'].join('\n'))
+    const c2 = read('c2.csv', [cardHeader, '01/09/2024,CORNER CAFE,4.50,86.65', '01/09/2024,BOOK NOOK,43.45,130.10',
+      '01/10/2024,PAYMENT - THANK YOU,-100.00,30.10', '01/12/2024,FUEL STOP,41.20,71.30'].join('\n'))
+    expect(findDuplicates([c1.file, c2.file]).duplicates.size).toBe(2)
   })
 })

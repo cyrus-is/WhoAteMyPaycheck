@@ -3,8 +3,8 @@ import { localIso } from './spending'
 
 /**
  * Two files are exports of the same account when they share a header row and, where their dates
- * overlap, the rows match: at least MIN_MATCHED of them with equal identity values or through a
- * pending row's blank (one newer than its file's posted rows), at least this share of the smaller side's
+ * overlap, the rows match: at least MIN_MATCHED of them with equal identity values (or agreeing
+ * through a pending row's blank, when the files' running balances connect), at least this share of the smaller side's
  * rows, and at least LARGER_SHARE of the larger side's. A join hides the later file's matching
  * rows, so one matching row is not proof: it may be the one real row that would be hidden. Two
  * cards from the same bank share a header row but few identical rows.
@@ -82,8 +82,10 @@ interface FileRows {
   rows: Row[]
   first: string
   last: string
-  /** Whether a row lacks an identity value other rows of its file have, newer than every row that has them all: pending */
-  pending: (row: Row) => boolean
+  /** Running balances the file shows, in cents (zero left out: any account can be empty) */
+  balances: Set<number>
+  /** Each shown balance, and the balance before its row either way (a balance owed runs backwards) */
+  chain: Set<number>
 }
 
 function fileRows(file: LoadedFile): FileRows {
@@ -94,11 +96,20 @@ function fileRows(file: LoadedFile): FileRows {
     if (day < first) first = day
     if (day > last) last = day
   }
-  const width = Math.max(0, ...rows.map((r) => r.identity.length))
-  const partial = (r: Row) => [...Array(width).keys()].some((i) => !r.identity[i])
-  const lastFull = rows.reduce((at, r) => (!partial(r) && r.day > at ? r.day : at), '')
-  const pending = (r: Row) => width > 0 && partial(r) && r.day >= lastFull
-  return { file, headers: file.rawHeaders.join('\u0000'), rows, first, last, pending }
+  const balances = new Set<number>()
+  const chain = new Set<number>()
+  for (const tx of file.transactions) {
+    if (tx.balanceCents === undefined) continue
+    const change = Math.round(tx.amount * 100) * (tx.type === 'credit' ? 1 : -1)
+    for (const cents of [tx.balanceCents, tx.balanceCents - change, tx.balanceCents + change]) if (cents !== 0) chain.add(cents)
+    if (tx.balanceCents !== 0) balances.add(tx.balanceCents)
+  }
+  return { file, headers: file.rawHeaders.join('\u0000'), rows, first, last, balances, chain }
+}
+
+/** Whether a balance one file shows is one the other file's balances pass through: one account's money. */
+function balancesConnect(a: FileRows, b: FileRows): boolean {
+  return [...a.balances].some((c) => b.chain.has(c)) || [...b.balances].some((c) => a.chain.has(c))
 }
 
 function sameAccount(a: FileRows, b: FileRows): boolean {
@@ -108,16 +119,11 @@ function sameAccount(a: FileRows, b: FileRows): boolean {
   if (from > to) return false
   const within = (rows: Row[]) => rows.filter(({ day }) => day >= from && day <= to)
   const [wa, wb] = [within(a.rows), within(b.rows)]
-  // Rows whose identity agrees only through a blank count toward the shares, but the evidence of
-  // MIN_MATCHED rows is equal values or a pending row, newer than every posted row of its file:
-  // two accounts' identical purchases, blank on one side among posted rows, don't join them
+  // Rows whose identity agrees only through a blank count toward the shares, but toward the evidence
+  // of MIN_MATCHED rows only when the balances connect: two accounts' identical purchases, pending
+  // on one side, don't join them, while a re-download whose overlap was all pending still does
   const { pairs, exact } = pairRows(wb, wa)
-  const byId = new Map([...wa, ...wb].map((r) => [r.id, r]))
-  let evidence = 0
-  for (const [id, twin] of pairs) {
-    const [later, earlier] = [byId.get(id), byId.get(twin)]
-    if (exact.has(id) || (later && b.pending(later)) || (earlier && a.pending(earlier))) evidence++
-  }
+  const evidence = exact.size + (exact.size < MIN_MATCHED && balancesConnect(a, b) ? pairs.size - exact.size : 0)
   const matched = pairs.size
   const [na, nb] = [wa.length, wb.length]
   return evidence >= MIN_MATCHED &&

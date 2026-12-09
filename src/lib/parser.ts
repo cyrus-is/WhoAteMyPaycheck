@@ -233,9 +233,11 @@ function balanceSays(values: (number | undefined)[], balances: number[], newestF
  *   no majority of either sign, but its payments say "PAYMENT THANK YOU".
  * - A running balance, which shows each row's direction. After those votes: a card's or loan's
  *   balance can be the amount owed, which runs the other way.
- * - A majority of more than 2:1 over five rows or more: negative amounts mean a charge is negative.
- * - A lone kind vote, which can be misread, so only once the rest is silent.
- * - Otherwise a short file of mostly negative amounts (more than 2:1, at least two) is spending.
+ * - The rules this parser always had, in their order: a positive row whose kind says "credit"
+ *   means a positive amount is money in; a majority of more than 2:1 over five rows or more
+ *   decides (negative amounts mean a charge is negative).
+ * - Where those are silent: a lone kind vote, which can be misread; then a short file of mostly
+ *   negative amounts (more than 2:1, at least two) is spending.
  */
 function guessPositiveIsCredit(
   rows: Record<string, string>[], amountCol: string, descCol: string, kindCols: string[],
@@ -248,6 +250,7 @@ function guessPositiveIsCredit(
   // Votes for "a positive amount is money in" (true) and against (false); payment lines apart
   const votes = { true: 0, false: 0 }
   const paymentLines = { true: 0, false: 0 }
+  let creditOnPositive = false
   let negatives = 0
   let positives = 0
   rows.forEach((row, i) => {
@@ -256,6 +259,7 @@ function guessPositiveIsCredit(
     if (value < 0) negatives++
     else positives++
     const kind = kindCols.map((col) => kindOf(row[col] ?? '')).find(Boolean)
+    if (kind === 'credit' && value > 0 && kindCols.some((col) => /credit/i.test(row[col] ?? ''))) creditOnPositive = true
     if (kind) votes[String((kind === 'credit') === (value > 0)) as 'true' | 'false']++
     else if (MONEY_IN.test(row[descCol] ?? '')) paymentLines[String(value > 0) as 'true' | 'false']++
   })
@@ -270,6 +274,7 @@ function guessPositiveIsCredit(
     const said = balanceSays(values, balances, newestFirst)
     if (said !== undefined) return said
   }
+  if (creditOnPositive) return true
   if (negatives + positives >= 5 && (negatives > 2 * positives || positives > 2 * negatives)) return negatives > positives
   if (voted !== undefined) return voted
   // Two negative rows are enough: a short file of mostly negative amounts is spending far more
@@ -469,6 +474,7 @@ export function parseTransactions(
 ): { transactions: Transaction[]; skippedRows: number } {
   const transactions: Transaction[] = []
   const dateOrder = mapping.dateOrder ?? 'mdy'
+  const balanceAt = (mapping.identity ?? []).findIndex((col) => BALANCE_HEADER.test(col.trim()))
   let skippedRows = 0
 
   for (const row of rows) {
@@ -541,6 +547,7 @@ export function parseTransactions(
 
     const bankCategory = mapping.category ? (row[mapping.category] ?? '').trim() : ''
     const identity = (mapping.identity ?? []).map((col) => identityValue(col, row[col] ?? '', dateOrder))
+    const balance = balanceAt >= 0 && /^-?\d+$/.test(identity[balanceAt]) ? Number(identity[balanceAt]) : undefined
     const quantity = mapping.quantity ? parseAmountCell(row[mapping.quantity] ?? '')?.value : undefined
 
     transactions.push({
@@ -554,6 +561,7 @@ export function parseTransactions(
       sourceFile,
       ...(bankCategory ? { bankCategory } : {}),
       ...(identity.some(Boolean) ? { identity } : {}),
+      ...(balance !== undefined ? { balanceCents: balance } : {}),
       ...(quantity ? { trade: true as const } : {}),
     })
   }
