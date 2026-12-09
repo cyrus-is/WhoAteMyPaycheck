@@ -303,4 +303,45 @@ export function buildSankeyData(
   return { nodes, links, totalIncome, totalExpenses }
 }
 
+/**
+ * The most nodes any one column of the chart holds. Columns are placed as
+ * d3-sankey's left alignment places them: a node sits one column to the right
+ * of the furthest node that flows into it.
+ */
+export function largestColumn(data: SankeyData): number {
+  const targetsOf = new Map<string, string[]>()
+  for (const link of data.links) {
+    const targets = targetsOf.get(link.source) ?? []
+    targets.push(link.target)
+    targetsOf.set(link.source, targets)
+  }
+  const column = new Map<string, number>()
+  let current = new Set(data.nodes.map((n) => n.id))
+  // Each pass moves every node reached from the last one a column right, so a
+  // node ends one column past its furthest source. A path is at most one step
+  // per node; a longer one would mean a cycle, which d3-sankey rejects too.
+  for (let depth = 0; current.size > 0 && depth <= data.nodes.length; depth++) {
+    const next = new Set<string>()
+    for (const id of current) {
+      column.set(id, depth)
+      for (const target of targetsOf.get(id) ?? []) next.add(target)
+    }
+    current = next
+  }
+  const counts = new Map<number, number>()
+  for (const depth of column.values()) counts.set(depth, (counts.get(depth) ?? 0) + 1)
+  return Math.max(0, ...counts.values())
+}
+
+/**
+ * The height to lay the chart out in: at least `minHeight`, and tall enough
+ * that the gaps between nodes take at most half of the fullest column.
+ * d3-sankey fits a column by shrinking those gaps, and the flows get what is
+ * left, so a column of many nodes in a short chart leaves the flows none.
+ */
+export function sankeyLayoutHeight(data: SankeyData, minHeight: number, nodePadding: number): number {
+  const gaps = Math.max(0, largestColumn(data) - 1) * nodePadding
+  return Math.max(minHeight, 2 * gaps)
+}
+
 // normalizeVendorName and normalizeSource are imported from ./normalize

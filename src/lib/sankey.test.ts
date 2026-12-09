@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest'
-import { buildSankeyData } from './sankey'
+import { buildSankeyData, largestColumn, sankeyLayoutHeight } from './sankey'
+import type { SankeyData } from './sankey'
 import type { Transaction } from './types'
 
 function makeTx(overrides: Partial<Transaction>): Transaction {
@@ -255,5 +256,60 @@ describe('buildSankeyData — Uncategorized sink (offline-first partial categori
     // No expense node at all — the only 'cat:' node is the unspent-income Savings node
     expect(nodeIds).not.toContain('cat:Uncategorized')
     expect(nodeIds).not.toContain('cat:Income')
+  })
+})
+
+/** Income → Spending → `categories` categories → `perCategory` subcategories under each. */
+function detailedChart(categories: number, perCategory: number): SankeyData {
+  const data: SankeyData = { nodes: [], links: [], totalIncome: 0, totalExpenses: 0 }
+  const node = (id: string) => data.nodes.push({ id, label: id, value: 0, color: '#000' })
+  node('src:Pay')
+  node('spending')
+  data.links.push({ source: 'src:Pay', target: 'spending', value: categories * perCategory * 10 })
+  for (let c = 0; c < categories; c++) {
+    node(`cat:${c}`)
+    data.links.push({ source: 'spending', target: `cat:${c}`, value: perCategory * 10 })
+    for (let s = 0; s < perCategory; s++) {
+      node(`sub:${c}:${s}`)
+      data.links.push({ source: `cat:${c}`, target: `sub:${c}:${s}`, value: 10 })
+    }
+  }
+  return data
+}
+
+describe('largestColumn', () => {
+  it('counts the nodes in the fullest column', () => {
+    expect(largestColumn(detailedChart(4, 12))).toBe(48)
+  })
+
+  it('places a node one column past its furthest source, as d3-sankey does', () => {
+    // c is reached from a directly and through b, so it sits in column 2, alone.
+    const data: SankeyData = {
+      nodes: ['a', 'b', 'c'].map((id) => ({ id, label: id, value: 0, color: '#000' })),
+      links: [
+        { source: 'a', target: 'b', value: 1 },
+        { source: 'a', target: 'c', value: 1 },
+        { source: 'b', target: 'c', value: 1 },
+      ],
+      totalIncome: 0,
+      totalExpenses: 0,
+    }
+    expect(largestColumn(data)).toBe(1)
+  })
+
+  it('is 0 for an empty chart', () => {
+    expect(largestColumn({ nodes: [], links: [], totalIncome: 0, totalExpenses: 0 })).toBe(0)
+  })
+})
+
+describe('sankeyLayoutHeight', () => {
+  it('keeps the given height when the gaps take at most half of it', () => {
+    // 10 subcategories: 9 gaps of 12px = 108px, well under half of 540.
+    expect(sankeyLayoutHeight(detailedChart(2, 5), 540, 12)).toBe(540)
+  })
+
+  it('grows so the gaps take half the fullest column and the flows the other half', () => {
+    // 48 subcategories: 47 gaps of 12px = 564px, more than the 540 given.
+    expect(sankeyLayoutHeight(detailedChart(4, 12), 540, 12)).toBe(2 * 47 * 12)
   })
 })

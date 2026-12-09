@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { select } from 'd3-selection'
 import { sankey, sankeyLinkHorizontal, sankeyLeft } from 'd3-sankey'
 import type { SankeyNodeMinimal, SankeyLinkMinimal } from 'd3-sankey'
+import { sankeyLayoutHeight } from '../lib/sankey'
 import type { SankeyData, VendorTotal } from '../lib/sankey'
 import { isOverBudget } from '../lib/budget'
 
@@ -12,7 +13,10 @@ interface SankeyChartProps {
   onMergeThresholdChange: (value: number) => void
   /** SVG width — defaults to 900. Pass 1200 for detailed (4-column) mode. */
   width?: number
-  /** SVG height — defaults to 500. Pass 560 for detailed (4-column) mode. */
+  /**
+   * Least SVG height — defaults to 500. Pass 560 for detailed (4-column) mode.
+   * The chart grows taller when a column holds more nodes than fit.
+   */
   height?: number
   /**
    * Optional budget overlay: maps category name (e.g. "Groceries") to monthly budgeted amount.
@@ -46,11 +50,14 @@ interface D3Link extends SankeyLinkMinimal<D3Node, D3Link> {
 const DEFAULT_WIDTH = 900
 const DEFAULT_HEIGHT = 500
 const MARGIN = { top: 10, right: 160, bottom: 10, left: 160 }
+const NODE_PADDING = 12
 
 export function SankeyChart({ data, mergeThreshold, onMergeThresholdChange, width = DEFAULT_WIDTH, height = DEFAULT_HEIGHT, budgetOverlay }: SankeyChartProps) {
   const svgRef = useRef<SVGSVGElement>(null)
   const tooltipRef = useRef<HTMLDivElement>(null)
   const [tooltip, setTooltip] = useState<TooltipState | null>(null)
+  const innerHeight = sankeyLayoutHeight(data, height - MARGIN.top - MARGIN.bottom, NODE_PADDING)
+  const svgHeight = innerHeight + MARGIN.top + MARGIN.bottom
 
   // After tooltip renders, clamp to viewport edges so it never clips off-screen
   useEffect(() => {
@@ -76,7 +83,6 @@ export function SankeyChart({ data, mergeThreshold, onMergeThresholdChange, widt
     svg.selectAll('*').remove()
 
     const innerWidth = width - MARGIN.left - MARGIN.right
-    const innerHeight = height - MARGIN.top - MARGIN.bottom
 
     const sankeyNodes: D3Node[] = data.nodes.map((n) => ({
       id: n.id,
@@ -97,7 +103,7 @@ export function SankeyChart({ data, mergeThreshold, onMergeThresholdChange, widt
       .nodeId((d) => d.id)
       .nodeAlign(sankeyLeft)
       .nodeWidth(16)
-      .nodePadding(12)
+      .nodePadding(NODE_PADDING)
       .extent([
         [0, 0],
         [innerWidth, innerHeight],
@@ -232,7 +238,7 @@ export function SankeyChart({ data, mergeThreshold, onMergeThresholdChange, widt
         })
         return `${d.label} ${val}`
       })
-  }, [data, width, height, budgetOverlay])
+  }, [data, width, innerHeight, budgetOverlay])
 
   if (data.nodes.length === 0) return null
 
@@ -301,9 +307,9 @@ export function SankeyChart({ data, mergeThreshold, onMergeThresholdChange, widt
       <div className="sankey-svg-wrap">
         <svg
           ref={svgRef}
-          viewBox={`0 0 ${width} ${height}`}
+          viewBox={`0 0 ${width} ${svgHeight}`}
           width="100%"
-          height={height}
+          height={svgHeight}
           style={{ display: 'block' }}
         />
         {tooltip && (
