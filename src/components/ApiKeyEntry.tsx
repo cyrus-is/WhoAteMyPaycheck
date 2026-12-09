@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import type { FormEvent } from 'react'
 import { storeApiKey, isKeyRemembered } from '../lib/apiKey'
+import { API_KEY_GUIDE_PATH } from '../lib/pages'
 
 interface ApiKeyEntryProps {
   onKey: (key: string) => void
@@ -88,6 +89,9 @@ export function ApiKeyEntry({ onKey, hasKey }: ApiKeyEntryProps) {
           (kept in this browser&apos;s localStorage until you clear it)
         </span>
       </label>
+      <a className="hiw-link api-key-form__guide" href={API_KEY_GUIDE_PATH}>
+        How to get a key, and check your data isn&apos;t used for training
+      </a>
     </form>
   )
 }

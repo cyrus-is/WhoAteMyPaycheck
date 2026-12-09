@@ -98,7 +98,7 @@ No dates. No account numbers. Claude reads the merchant name and amount and retu
 
 ## Getting started
 
-You'll need a Claude API key from [console.anthropic.com](https://console.anthropic.com). Categorization uses Claude Sonnet 5.5, at roughly $0.30–0.40 per 1,000 transactions it sees. That figure is an estimate from the prompt's size, not a measured bill. Merchants the app recognizes offline, and rows it has already categorized this session, never reach Claude. The US tax lens, if you turn it on, makes a second pass at about the same rate.
+You'll need a Claude API key from Anthropic's console at [platform.claude.com](https://platform.claude.com). [whoatemypaycheck.com/api-key](https://whoatemypaycheck.com/api-key) walks through making one, setting a spend limit, and checking that your data isn't used for training. Categorization uses Claude Sonnet 5.5, at roughly $0.30–0.40 per 1,000 transactions it sees. That figure is an estimate from the prompt's size, not a measured bill. Merchants the app recognizes offline, and rows it has already categorized this session, never reach Claude. The US tax lens, if you turn it on, makes a second pass at about the same rate.
 
 1. Open the app and paste your API key into the key field (it's only kept for the current tab session)
 2. Drag your CSV exports onto the drop zone — you can load multiple files at once
