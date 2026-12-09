@@ -1122,6 +1122,83 @@ body {
   background: #3182ce;
 }
 
+.guide-header {
+  flex-wrap: wrap;
+  row-gap: 12px;
+}
+
+.guide-header .app-header__text {
+  flex: 1 1 16rem;
+}
+
+.guide-header h1 {
+  font-size: clamp(1.5rem, 6vw, 2rem);
+}
+
+a.app-header__hiw-btn {
+  text-decoration: none;
+}
+
+.guide {
+  max-width: 46rem;
+}
+
+.guide .hiw-section {
+  margin-bottom: 32px;
+}
+
+.guide .hiw-title {
+  margin-bottom: 12px;
+}
+
+.guide .hiw-section p,
+.guide .hiw-steps,
+.guide .hiw-list {
+  font-size: 1rem;
+}
+
+.guide .hiw-section > p,
+.guide .hiw-section > ol,
+.guide .hiw-section > ul {
+  margin-top: 12px;
+}
+
+.guide .hiw-section > .hiw-title + *,
+.guide .hiw-section > :first-child {
+  margin-top: 0;
+}
+
+.guide .hiw-list li + li {
+  margin-top: 8px;
+}
+
+/* The point the page exists for */
+.guide__key-point {
+  border-left: 3px solid currentColor;
+  padding-left: 20px;
+  scroll-margin-top: 16px;
+}
+
+@media (max-width: 600px) {
+  /* Under the title once the header wraps, not alone at the far left; big enough to tap */
+  .guide-header .app-header__hiw-btn {
+    margin-left: 72px;
+    min-height: 44px;
+    display: inline-flex;
+    align-items: center;
+  }
+
+  .guide__key-point {
+    padding-left: 14px;
+  }
+}
+
+.api-key-form__guide {
+  display: inline-block;
+  margin-top: 8px;
+  font-size: 0.82rem;
+}
+
 .hiw-link {
   color: #90cdf4;
   text-decoration: underline;

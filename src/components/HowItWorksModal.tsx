@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { markHowItWorksSeen } from '../lib/howItWorksSeen'
+import { API_KEY_GUIDE_PATH } from '../lib/pages'
 
 const SLIDES = [
   {
@@ -112,9 +113,11 @@ export function HowItWorksModal({ open, onClose }: HowItWorksModalProps) {
         <section className="hiw-section">
           <h3 className="hiw-section-title">Getting an Anthropic API key</h3>
           <ol className="hiw-steps">
-            <li>Go to <strong>console.anthropic.com</strong> and create a free account.</li>
-            <li>In the sidebar, click <strong>API Keys</strong> → <strong>Create Key</strong>.</li>
-            <li>Copy the key (it starts with <code>sk-ant-</code>) and paste it into the API key field at the top of this page.</li>
+            <li>
+              Make one in Anthropic&apos;s console. <a className="hiw-link" href={API_KEY_GUIDE_PATH} target="_blank" rel="noopener">The step-by-step
+              guide</a> also shows how to set a spend limit and check your data isn&apos;t used for training.
+            </li>
+            <li>Paste the key (it starts with <code>sk-ant-</code>) into the API key field at the top of this page.</li>
             <li>The key is stored only in your browser: in session memory that disappears when you close the tab, or — if you check <strong>Remember my key</strong> — in this browser's local storage until you clear it.</li>
             <li>Save it somewhere you can find it later.</li>
           </ol>
