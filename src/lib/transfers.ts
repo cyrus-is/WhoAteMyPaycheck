@@ -58,11 +58,22 @@ const ACCOUNT_REF =
   /\b(?:sav(?:ings?)?|chk|chking|checking|acct|account|brokerage|invest\w*|(?:roth|traditional|trad)\s+ira|ira\s+(?:acct|account|contrib\w*)|401k|hsa|mmkt|money\s+(?:market|mkt)|share(?:\s+draft)?|shr|bank|fcu|credit\s+union|external|internal)(?=\b|\d)|\S\s+cu(?=\s*$|\s+[\d#*.])/i
 /**
  * An account number, masked or not, as the first thing after TO/FROM ("TO XXXXXX1234", "FROM
- * 4321 ON 01/10"), not after a name ("TO A LEE ...1234"). A mask's X ("X1234"), a credit union's
- * share ("S 0001", "#1234-S01") or a UK account's "A/C" ("A/C 12345678") may lead it; not any
- * letter, which may be a road or a school ("E-470 PUBLIC HIGHWAY", "K 12 ACADEMY").
+ * 4321 ON 01/10"), not after a name ("TO A LEE ...1234"). "#" ("#1234-S01") or a UK account's kind
+ * ("A/C 12345678") may lead it.
  */
-const ACCOUNT_NUMBER = /^(?:#|[xs][\s:-]*|(?:a\/c|c\/a|s\/a)[\s:-]*)?(?:[x*.]{2,}\s*)?\d{2,}/i
+const ACCOUNT_NUMBER = /^(?:#|(?:a\/c|c\/a|s\/a)[\s:-]*)?(?:[x*.]{2,}\s*)?\d{2,}/i
+/**
+ * An account number a single letter leads: a mask's X ("X1234"), a credit union's share or draft
+ * ("S 0001", "D 0009"), with nothing after it but dates, references and account words ("X1234 ON
+ * 03/10", "S 0001 REGULAR SHARES"). Not a name that starts so: a road, a school, a business or a
+ * person ("E-470 PUBLIC HIGHWAY", "K 12 ACADEMY", "S 76 GAS", "X 1234 ALEX DOE").
+ */
+const LETTER_ACCOUNT = /^[xscd][\s:-]*(?:[x*.]{2,}\s*)?\d{2,}(.*)$/i
+const AFTER_ACCOUNT_WORD = /^(?:on|ref|conf|id|trn|transaction|regular|shares?)$/i
+const letterAccount = (target: string): boolean => {
+  const rest = LETTER_ACCOUNT.exec(target)?.[1]
+  return rest !== undefined && (rest.match(/[a-z]{2,}/gi) ?? []).every((w) => AFTER_ACCOUNT_WORD.test(w) || ACCOUNT_REF.test(w))
+}
 /** A UK account named by its kind alone ("TRF TO C/A"). */
 const BARE_ACCOUNT = /^\W*(?:a\/c|c\/a|s\/a)\W*$/i
 /** A bank's name for a transfer it originates ("Deposit from JPMorgan Chase Ext Trnsfr"), or a brokerage sweep ("FID BKG SVC LLC MONEYLINE"). */
@@ -80,7 +91,7 @@ const NOT_OWN_ACCOUNT = /\b(?:loans?|mortgage|mtg|lending|heloc|lease)\b|\b(?:ac
  */
 const namesOwnAccount = (target: string): boolean =>
   !NOT_OWN_ACCOUNT.test(target) &&
-  (!/[a-z]/i.test(target) || ACCOUNT_REF.test(target) || ACCOUNT_NUMBER.test(target) || BARE_ACCOUNT.test(target))
+  (!/[a-z]/i.test(target) || ACCOUNT_REF.test(target) || ACCOUNT_NUMBER.test(target) || letterAccount(target) || BARE_ACCOUNT.test(target))
 /** The plain side of a one-sided transfer may name its originator instead of an account. */
 const namesOwnOriginator = (target: string): boolean => !NOT_OWN_ACCOUNT.test(target) && OWN_ORIGINATOR.test(target)
 /** No TO/FROM, or one that names the user's own account: not money to or from someone else. */

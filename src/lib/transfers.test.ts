@@ -1361,11 +1361,14 @@ describe('detectTransfers — peer payments', () => {
     expect([...pairs('TFR TO S 0001', 'DEPOSIT')].sort()).toEqual(['in', 'out'])
     expect([...pairs('TFR TO A/C 12345678', 'TFR FROM A/C 87654321')].sort()).toEqual(['in', 'out'])
     expect([...pairs('TRF TO C/A', 'TFR FROM A/C 87654321')].sort()).toEqual(['in', 'out'])
+    for (const out of ['TFR TO D 0009', 'TFR TO C 01', 'TFR TO X1234 ON 03/10', 'TFR TO S 0001 REGULAR SHARES']) {
+      expect([...pairs(out, 'DEPOSIT')].sort()).toEqual(['in', 'out'])
+    }
     // A loan's number, someone else's account, a name beside the account's kind, a road or a school: not the user's.
     for (const out of ['TFR TO L 0050', 'TFR TO A/C OF ALEX DOE', 'TFR TO ALEX DOE A/C 12345678', 'TFR TO ACME S/A', 'TFR TO C/A ALEX DOE']) {
       expect(pairs(out, 'DEPOSIT').has('out')).toBe(false)
     }
-    for (const out of ['Withdrawal to E-470 PUBLIC HIGHWAY', 'Withdrawal to K 12 ACADEMY', 'Withdrawal to I-95 EXPRESS TOLL']) {
+    for (const out of ['Withdrawal to E-470 PUBLIC HIGHWAY', 'Withdrawal to K 12 ACADEMY', 'Withdrawal to I-95 EXPRESS TOLL', 'Withdrawal to S 76 GAS', 'Withdrawal to X 1234 ALEX DOE', 'Withdrawal to C 21 BAR']) {
       expect(pairs(out, 'Deposit from X5678').has('out')).toBe(false)
     }
   })
