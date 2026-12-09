@@ -20,12 +20,14 @@ import type { OutputChunk, RollupOutput } from 'rollup'
 
 const MAX_DICT_CHUNK_GZIP_BYTES = 90 * 1024
 
-// Measured by this script on main at c09d41d (2026-12-09), via the exact same zlib.gzipSync(...)
-// call it uses below — not Vite's own CLI-reported "kB" figure, which rounds and uses decimal
-// (1000-byte) kilobytes, not binary bytes. (The first baseline, 130455, was measured before
-// PR-7; features since grew the entry past its epsilon while the gate wasn't run in CI.)
-// The epsilon absorbs small changes, so not every commit has to touch this number.
-const BASELINE_ENTRY_GZIP_BYTES = 132832
+// Measured by this script in CI (ubuntu-latest, Node 22) on main at c09d41d (2026-12-09), via
+// the exact same zlib.gzipSync(...) call it uses below — not Vite's own CLI-reported "kB" figure,
+// which rounds and uses decimal (1000-byte) kilobytes, not binary bytes. CI is the gate, so take
+// the figure from a CI run: the same chunk gzips about 340 B smaller on macOS. (The first
+// baseline, 130455, was measured before PR-7; features since grew the entry past its epsilon
+// while the gate wasn't run in CI.) The epsilon absorbs small changes, so not every commit has
+// to touch this number.
+const BASELINE_ENTRY_GZIP_BYTES = 133174
 const MAX_ENTRY_GZIP_GROWTH_BYTES = 2048
 
 function kb(bytes: number): string {
