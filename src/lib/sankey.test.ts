@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { buildSankeyData, flowLabel, largestColumn, sankeyLayoutHeight } from './sankey'
+import { buildSankeyData, flowLabel, largestColumn, rowsOf, sankeyLayoutHeight } from './sankey'
 import type { SankeyData } from './sankey'
 import type { Transaction } from './types'
 
@@ -322,13 +322,16 @@ describe('buildSankeyData — the rows behind each node and flow', () => {
     makeTx({ id: 'r1', category: 'Dining', subcategory: 'Restaurant', amount: 5, type: 'credit' }),
     makeTx({ id: 'g1', category: 'Groceries', subcategory: 'Supermarket', amount: 80 }),
     makeTx({ id: 't1', category: 'Transfer', subcategory: '', amount: 500 }),
+    // Refunded in full: not drawn
+    makeTx({ id: 'h1', category: 'Health', subcategory: 'Pharmacy', amount: 30 }),
+    makeTx({ id: 'h2', category: 'Health', subcategory: 'Pharmacy', amount: 30, type: 'credit' }),
   ]
   const nodeIds = (data: ReturnType<typeof buildSankeyData>, id: string) =>
     data.nodes.find((n) => n.id === id)?.transactionIds
   const linkIds = (data: ReturnType<typeof buildSankeyData>, source: string, target: string) =>
     data.links.find((l) => l.source === source && l.target === target)?.transactionIds
 
-  it('gives each income source and category, and the flow into it, its rows: refunds with their category, no transfers', () => {
+  it('gives each income source and category drawn, and the flow into it, its rows: refunds with their category, no transfers', () => {
     const data = buildSankeyData(rows, {})
     expect(nodeIds(data, 'income:Salary')).toEqual(['income-1'])
     expect(linkIds(data, 'income:Salary', 'spending')).toEqual(['income-1'])
@@ -336,6 +339,16 @@ describe('buildSankeyData — the rows behind each node and flow', () => {
     expect(linkIds(data, 'spending', 'cat:Dining')).toEqual(['d1', 'd2', 'r1'])
     expect([...(nodeIds(data, 'spending') ?? [])].sort()).toEqual(['d1', 'd2', 'g1', 'r1'])
     expect(nodeIds(data, 'cat:Savings')).toBeUndefined()
+  })
+
+  it("gives a node's or a flow's rows and name, or null for one the chart doesn't draw", () => {
+    const data = buildSankeyData(rows, {})
+    const dining = { label: 'Dining', transactionIds: ['d1', 'd2', 'r1'] }
+    expect(rowsOf(data, { source: 'cat:Dining' })).toEqual(dining)
+    expect(rowsOf(data, { source: 'spending', target: 'cat:Dining' })).toEqual(dining)
+    expect(rowsOf(data, { source: 'cat:Health' })).toBeNull()
+    expect(rowsOf(data, { source: 'spending', target: 'cat:Travel' })).toBeNull()
+    expect(rowsOf(data, { source: 'cat:Savings' })).toBeNull()
   })
 
   it("lists a corrected row under its new category", () => {

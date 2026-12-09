@@ -1,4 +1,4 @@
-import type { FlowSelection } from '../lib/sankey'
+import type { ChartRows } from '../lib/sankey'
 
 export interface TransactionFiltersProps {
   search: string
@@ -8,7 +8,7 @@ export interface TransactionFiltersProps {
   categories: string[]
   onCategory: (category: string) => void
   /** The chart flow or node the rows are limited to */
-  flow: FlowSelection | null
+  flow: ChartRows | null
   onClearFlow: () => void
   onClear: () => void
 }

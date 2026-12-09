@@ -3,8 +3,8 @@ import { select } from 'd3-selection'
 import type { BaseType } from 'd3-selection'
 import { sankey, sankeyLinkHorizontal, sankeyLeft } from 'd3-sankey'
 import type { SankeyNodeMinimal, SankeyLinkMinimal } from 'd3-sankey'
-import { flowLabel, sankeyLayoutHeight } from '../lib/sankey'
-import type { FlowSelection, SankeyData, VendorTotal } from '../lib/sankey'
+import { sankeyLayoutHeight } from '../lib/sankey'
+import type { ChartPick, SankeyData, VendorTotal } from '../lib/sankey'
 import { isOverBudget } from '../lib/budget'
 
 interface SankeyChartProps {
@@ -12,8 +12,8 @@ interface SankeyChartProps {
   /** 0–1 fraction. Sources below this share of total income are merged into "Other Income". */
   mergeThreshold: number
   onMergeThresholdChange: (value: number) => void
-  /** Called with a flow's or node's transactions when it is clicked */
-  onSelect?: (selection: FlowSelection) => void
+  /** Called with the flow or node clicked, to list its transactions */
+  onSelect?: (pick: ChartPick) => void
   /** SVG width — defaults to 900. Pass 1200 for detailed (4-column) mode. */
   width?: number
   /**
@@ -146,9 +146,8 @@ export function SankeyChart({ data, mergeThreshold, onMergeThresholdChange, onSe
       })
       .each(function (d) {
         if (!onSelect || !d.transactionIds?.length) return
-        const label = flowLabel(d.source as D3Node, d.target as D3Node)
         // Mouse only: each flow lists the same rows as the node it ends or starts at, which the keyboard reaches
-        makeSelectable(this, { label, transactionIds: d.transactionIds }, onSelect, false)
+        makeSelectable(this, { source: (d.source as D3Node).id, target: (d.target as D3Node).id }, onSelect)
       })
       .append('title')
       .text((d) => {
@@ -235,7 +234,9 @@ export function SankeyChart({ data, mergeThreshold, onMergeThresholdChange, onSe
       .on('mouseleave', () => setTooltip(null))
       .each(function (d) {
         if (!onSelect || !d.transactionIds?.length) return
-        makeSelectable(this, { label: d.label, transactionIds: d.transactionIds }, onSelect, true)
+        const count = d.transactionIds.length
+        const name = `List the ${count} ${count === 1 ? 'transaction' : 'transactions'} in ${d.label}`
+        makeSelectable(this, { source: d.id }, onSelect, name)
       })
 
     // Node labels
@@ -360,15 +361,14 @@ export function SankeyChart({ data, mergeThreshold, onMergeThresholdChange, onSe
   )
 }
 
-/** Lets a flow or node be clicked, and a node chosen from the keyboard, to list its transactions. */
-function makeSelectable(el: BaseType, pick: FlowSelection, onSelect: (selection: FlowSelection) => void, focusable: boolean): void {
+/** Lets a flow or node be clicked to list its transactions; given a name, also chosen from the keyboard. */
+function makeSelectable(el: BaseType, pick: ChartPick, onSelect: (pick: ChartPick) => void, name?: string): void {
   const target = select(el).style('cursor', 'pointer').on('click', () => onSelect(pick))
-  if (!focusable) return
-  const count = pick.transactionIds.length
+  if (name === undefined) return
   target
     .attr('tabindex', 0)
     .attr('role', 'button')
-    .attr('aria-label', `List the ${count} ${count === 1 ? 'transaction' : 'transactions'} in ${pick.label}`)
+    .attr('aria-label', name)
     .on('keydown', (event: KeyboardEvent) => {
       if (event.key !== 'Enter' && event.key !== ' ') return
       event.preventDefault()

@@ -171,7 +171,10 @@ export function buildSankeyData(
     label: 'Spending',
     value: Math.min(totalIncome, totalExpenses),
     color: '#4a5568',
-    transactionIds: [...expenseTransactions, ...refundTransactions].map((tx) => tx.id),
+    // The rows of the categories drawn: one refunds bring to $0 or less isn't
+    transactionIds: [...expenseByCategory]
+      .filter(([, amount]) => amount > 0)
+      .flatMap(([category]) => idsByCategory.get(category) ?? []),
   })
 
   // Income source nodes (left side)
@@ -334,10 +337,29 @@ export function buildSankeyData(
   return { nodes, links, totalIncome, totalExpenses }
 }
 
-/** A clicked flow or node: what to call it, and the transactions it is made of */
-export interface FlowSelection {
+/** A node of the chart, or the flow between two: a node has no target */
+export interface ChartPick {
+  source: string
+  target?: string
+}
+
+/** What a picked node or flow lists: its name, and the transactions it is made of */
+export interface ChartRows {
   label: string
   transactionIds: string[]
+}
+
+/** The rows of a node or flow as the chart now draws it, or null when the chart has no such node or flow */
+export function rowsOf(data: SankeyData, pick: ChartPick): ChartRows | null {
+  const source = data.nodes.find((n) => n.id === pick.source)
+  if (!source) return null
+  if (pick.target === undefined) {
+    return source.transactionIds?.length ? { label: source.label, transactionIds: source.transactionIds } : null
+  }
+  const target = data.nodes.find((n) => n.id === pick.target)
+  const link = data.links.find((l) => l.source === pick.source && l.target === pick.target)
+  if (!target || !link?.transactionIds?.length) return null
+  return { label: flowLabel(source, target), transactionIds: link.transactionIds }
 }
 
 /**

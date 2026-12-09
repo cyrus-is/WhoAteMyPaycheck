@@ -61,12 +61,12 @@ describe('SankeyChart', () => {
     )
     const flow = [...container.querySelectorAll('svg path')].find((p) => p.textContent?.startsWith('Spending → Dining'))
     fireEvent.click(flow!)
-    expect(onSelect).toHaveBeenLastCalledWith({ label: 'Dining', transactionIds: ['a', 'b'] })
+    expect(onSelect).toHaveBeenLastCalledWith({ source: 'spending', target: 'cat:Dining' })
     // The keyboard reaches the nodes; each flow's rows are its node's
     expect(flow!.getAttribute('tabindex')).toBeNull()
 
     fireEvent.keyDown(within(container).getByRole('button', { name: 'List the 1 transaction in Pay' }), { key: 'Enter' })
-    expect(onSelect).toHaveBeenLastCalledWith({ label: 'Pay', transactionIds: ['p'] })
+    expect(onSelect).toHaveBeenLastCalledWith({ source: 'income:Pay' })
     expect(container.textContent).toContain('Click a flow or a category to list its transactions.')
   })
 })

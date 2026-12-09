@@ -28,6 +28,9 @@ describe('filterTransactions', () => {
     expect(ids(filterTransactions(rows, { ...none, search: 'coffee bakery' }, {}))).toEqual(['a'])
     expect(ids(filterTransactions(rows, { ...none, search: 'checking TRANSPORT' }, {}))).toEqual(['b'])
     expect(ids(filterTransactions(rows, { ...none, search: '$321.68' }, {}))).toEqual(['c'])
+    // As the table shows amounts
+    expect(ids(filterTransactions(rows, { ...none, search: '-$321.68' }, {}))).toEqual(['c'])
+    expect(ids(filterTransactions(rows, { ...none, search: '+35.59' }, {}))).toEqual(['a'])
     expect(ids(filterTransactions(rows, { ...none, search: 'corner fuel' }, {}))).toEqual([])
   })
 
