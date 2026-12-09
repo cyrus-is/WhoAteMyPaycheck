@@ -48,7 +48,7 @@ WhoAteMyPaycheck/
 │   └── workflows/
 │       └── ci.yml              # lint → test → build on every push; main then deploys to staging
 ├── infra/
-│   └── staging.yaml            # CloudFormation for staging.whoatemypaycheck.com
+│   └── site.yaml               # CloudFormation for the site: stacks wamp-production and wamp-staging
 ├── package.json
 ├── tsconfig.json
 ├── vite.config.ts
@@ -65,7 +65,7 @@ WhoAteMyPaycheck/
 | AI | Claude API via @anthropic-ai/sdk — lazy-loaded, BYOK |
 | Styling | Plain CSS — single global stylesheet, dark theme |
 | Testing | Vitest — 17 test files, 364+ tests |
-| Hosting | Static (no backend required): S3 + CloudFront. Each push to `main` deploys to staging.whoatemypaycheck.com once CI passes; production is deployed by hand. The link previews in `index.html` name the site from `SITE_URL` (production's by default; CI builds staging's) |
+| Hosting | Static (no backend required): S3 + CloudFront. Each push to `main` deploys to staging.whoatemypaycheck.com once CI passes; production is deployed by hand with `scripts/deploy-production.sh`. The link previews in `index.html` name the site from `SITE_URL` (production's by default; CI builds staging's) |
 
 ## Commands
 
@@ -76,6 +76,7 @@ npm run build     # Production build (tsc + vite)
 npm test          # Run test suite
 npm run lint      # ESLint (--max-warnings 0)
 npm run check:bundle-size  # First-load bundle gate, also in CI; raise its baseline on purpose
+scripts/deploy-production.sh <aws-profile>  # Build and deploy whoatemypaycheck.com, by hand only
 ```
 
 ## Architecture
