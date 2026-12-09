@@ -1360,8 +1360,14 @@ describe('detectTransfers — peer payments', () => {
     expect([...pairs('TFR TO X1234', 'TFR FROM X5678')].sort()).toEqual(['in', 'out'])
     expect([...pairs('TFR TO S 0001', 'DEPOSIT')].sort()).toEqual(['in', 'out'])
     expect([...pairs('TFR TO A/C 12345678', 'TFR FROM A/C 87654321')].sort()).toEqual(['in', 'out'])
-    // A loan's number isn't an account's.
-    expect(pairs('TFR TO L 0050', 'DEPOSIT').has('in')).toBe(false)
+    expect([...pairs('TRF TO C/A', 'TFR FROM A/C 87654321')].sort()).toEqual(['in', 'out'])
+    // A loan's number, someone else's account, a name beside the account's kind, a road or a school: not the user's.
+    for (const out of ['TFR TO L 0050', 'TFR TO A/C OF ALEX DOE', 'TFR TO ALEX DOE A/C 12345678', 'TFR TO ACME S/A', 'TFR TO C/A ALEX DOE']) {
+      expect(pairs(out, 'DEPOSIT').has('out')).toBe(false)
+    }
+    for (const out of ['Withdrawal to E-470 PUBLIC HIGHWAY', 'Withdrawal to K 12 ACADEMY', 'Withdrawal to I-95 EXPRESS TOLL']) {
+      expect(pairs(out, 'Deposit from X5678').has('out')).toBe(false)
+    }
   })
 
   it("pairs a deposit naming the bank's external transfer with the other bank's transfer", () => {

@@ -55,15 +55,16 @@ const TRANSFER_WORD = /\b(?:transfer|xfer|trnsfr|trf|tfr)\b/i
  * name and at the end or before a number ("FROM NORTHWIND CU").
  */
 const ACCOUNT_REF =
-  /\b(?:sav(?:ings?)?|chk|chking|checking|acct|account|brokerage|invest\w*|(?:roth|traditional|trad)\s+ira|ira\s+(?:acct|account|contrib\w*)|401k|hsa|mmkt|money\s+(?:market|mkt)|share(?:\s+draft)?|shr|bank|fcu|credit\s+union|external|internal|a\/c|c\/a|s\/a)(?=\b|\d)|\S\s+cu(?=\s*$|\s+[\d#*.])/i
+  /\b(?:sav(?:ings?)?|chk|chking|checking|acct|account|brokerage|invest\w*|(?:roth|traditional|trad)\s+ira|ira\s+(?:acct|account|contrib\w*)|401k|hsa|mmkt|money\s+(?:market|mkt)|share(?:\s+draft)?|shr|bank|fcu|credit\s+union|external|internal)(?=\b|\d)|\S\s+cu(?=\s*$|\s+[\d#*.])/i
 /**
  * An account number, masked or not, as the first thing after TO/FROM ("TO XXXXXX1234", "FROM
- * 4321 ON 01/10"), not after a name ("TO A LEE ...1234"). A single letter or "A/C" may lead it: a
- * mask ("X1234"), a credit union's share ("S 0001", "#1234-S01"), a UK account ("A/C 12345678").
+ * 4321 ON 01/10"), not after a name ("TO A LEE ...1234"). A mask's X ("X1234"), a credit union's
+ * share ("S 0001", "#1234-S01") or a UK account's "A/C" ("A/C 12345678") may lead it; not any
+ * letter, which may be a road or a school ("E-470 PUBLIC HIGHWAY", "K 12 ACADEMY").
  */
-const ACCOUNT_NUMBER = /^(?:#|[a-z](?:\/[a-z])?[\s:-]*)?(?:[x*.]{2,}\s*)?\d{2,}/i
-/** A loan's number ("TO L 0050", "L50"), not an account's. */
-const LOAN_NUMBER = /^\W*l\W?\d/i
+const ACCOUNT_NUMBER = /^(?:#|[xs][\s:-]*|(?:a\/c|c\/a|s\/a)[\s:-]*)?(?:[x*.]{2,}\s*)?\d{2,}/i
+/** A UK account named by its kind alone ("TRF TO C/A"). */
+const BARE_ACCOUNT = /^\W*(?:a\/c|c\/a|s\/a)\W*$/i
 /** A bank's name for a transfer it originates ("Deposit from JPMorgan Chase Ext Trnsfr"), or a brokerage sweep ("FID BKG SVC LLC MONEYLINE"). */
 const OWN_ORIGINATOR = /\bext\s+(?:transfer|trnsfr|trf|tfr|xfer)\b|\bmoneylin[ek]\b|\bcitibank(?:\s+na)?\s+(?:transfer|trnsfr|xfer)\b/i
 /**
@@ -72,15 +73,14 @@ const OWN_ORIGINATOR = /\bext\s+(?:transfer|trnsfr|trf|tfr|xfer)\b|\bmoneylin[ek
  */
 const targetOf = (description: string): string | undefined => /^[\s\S]*\b(?:to|from)\s+(.*)$/i.exec(description)?.[1]
 /** A loan, or someone else's account, even where an account word appears ("NORTHWIND BANK LOAN"). */
-const NOT_OWN_ACCOUNT = /\b(?:loans?|mortgage|mtg|lending|heloc|lease)\b|\b(?:acct|account)\s+of\b/i
+const NOT_OWN_ACCOUNT = /\b(?:loans?|mortgage|mtg|lending|heloc|lease)\b|\b(?:acct|account|a\/c)\s+of\b/i
 /**
  * The text after TO/FROM names one of the user's accounts, or has no letters at all ("TO
  * ...1234"). Initials are a person ("TFR FROM J K").
  */
 const namesOwnAccount = (target: string): boolean =>
   !NOT_OWN_ACCOUNT.test(target) &&
-  !LOAN_NUMBER.test(target) &&
-  (!/[a-z]/i.test(target) || ACCOUNT_REF.test(target) || ACCOUNT_NUMBER.test(target))
+  (!/[a-z]/i.test(target) || ACCOUNT_REF.test(target) || ACCOUNT_NUMBER.test(target) || BARE_ACCOUNT.test(target))
 /** The plain side of a one-sided transfer may name its originator instead of an account. */
 const namesOwnOriginator = (target: string): boolean => !NOT_OWN_ACCOUNT.test(target) && OWN_ORIGINATOR.test(target)
 /** No TO/FROM, or one that names the user's own account: not money to or from someone else. */
