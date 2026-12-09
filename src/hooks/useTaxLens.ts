@@ -2,7 +2,7 @@ import { useCallback, useMemo, useState } from 'react'
 import type { Transaction } from '../lib/types'
 import type { TaxResult, TaxArea } from '../lib/lenses/types'
 import { TAX_AREAS } from '../lib/lenses/types'
-import { taxCategorize } from '../lib/lenses/tax-us'
+import { declinedNotice } from '../lib/claudeRequest'
 
 export interface TaxLensState {
   taxResults: TaxResult[] | null
@@ -82,6 +82,12 @@ export function useTaxLens(): TaxLensState {
     const controller = new AbortController()
     abortRef.current = controller
     try {
+      // Lazy, as in useCategorization: the tax lens and the Anthropic SDK it imports load on
+      // first use, not with the page
+      const { taxCategorize } = await import('../lib/lenses/tax-us').catch(() => {
+        // A tab opened before a redeploy asks for a chunk the host no longer serves
+        throw new Error("The tax lens couldn't load. Reload the page and try again.")
+      })
       const results = await taxCategorize(
         allTransactions,
         apiKey,
@@ -89,6 +95,8 @@ export function useTaxLens(): TaxLensState {
         controller.signal,
       )
       setTaxResults(results)
+      const declined = results.filter((r) => r.declined).length
+      if (declined > 0) setError(declinedNotice(declined, 'tax'))
       return true
     } catch (e) {
       if (!controller.signal.aborted) {

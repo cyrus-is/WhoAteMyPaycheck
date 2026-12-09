@@ -17,7 +17,7 @@
     "check:bundle-size": "vite-node scripts/check-bundle-size.ts"
   },
   "dependencies": {
-    "@anthropic-ai/sdk": "0.116.0",
+    "@anthropic-ai/sdk": "0.133.0",
     "d3": "7.9.0",
     "d3-sankey": "0.12.3",
     "papaparse": "5.5.4",

@@ -7,6 +7,7 @@ import { loadMerchantDict } from '../lib/merchantDict'
 import { classifyOffline } from '../lib/classifyOffline'
 import { sameExport, uniqueName } from '../lib/dedupe'
 import { mergeCategorization } from '../lib/mergeCategorization'
+import { declinedNotice } from '../lib/claudeRequest'
 import type { CorrectionInfo, Corrections } from '../lib/corrections'
 import {
   NO_CORRECTIONS, correctedCategories, correctionCount, correctionInfo, loadCorrections, merchantHash, rowHash, saveCorrections,
@@ -321,6 +322,10 @@ export function useCategorization(apiKey: string, keepCorrections = true): Categ
       setFiles((prev) => mergeCategorization(prev, results, { modeChangedRun, heldAtStart }))
       setLastCategorizedMode(categorizationMode)
       setAppState('done')
+      // Rows in a batch Claude declined get no answer (lib/categorize.ts)
+      const answered = new Set(results.map((r) => r.id))
+      const declined = uncategorized.filter((tx) => !answered.has(tx.id)).length
+      if (declined > 0) setError(declinedNotice(declined, 'categorize'))
     } catch (e) {
       const msg = e instanceof Error ? e.message : 'Categorization failed'
       if (!controller.signal.aborted) setError(msg)

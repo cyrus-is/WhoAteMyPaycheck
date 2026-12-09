@@ -1,4 +1,5 @@
 import Anthropic from '@anthropic-ai/sdk'
+import { CLAUDE_REQUEST, ClaudeDeclinedError, replyText } from '../claudeRequest'
 import type { Transaction } from '../types'
 import type { TaxArea, TaxResult } from './types'
 import { getTaxCached, setTaxCached } from './taxCache'
@@ -193,12 +194,19 @@ export async function taxCategorize(
     const items = batch.map((tx) => ({ id: tx.id, description: apiDescription(tx.description), amount: tx.amount }))
     const requestedIds = batch.map((tx) => tx.id)
     const response = await client.messages.create({
-      model: 'claude-sonnet-4-6',
-      max_tokens: 4096,
+      ...CLAUDE_REQUEST,
       system: SYSTEM_PROMPT,
       messages: [{ role: 'user', content: JSON.stringify(items) }],
     })
-    const text = response.content[0]?.type === 'text' ? response.content[0].text : ''
+    let text: string
+    try {
+      text = replyText(response)
+    } catch (err) {
+      // A declined batch doesn't fail the lens: its rows are flagged for review, and aren't
+      // cached, so reloading the page asks about them again
+      if (err instanceof ClaudeDeclinedError) return requestedIds.map((id) => ({ id, taxArea: 'non-deductible', ambiguous: true, declined: true }))
+      throw err
+    }
     const results = parseBatchResponse(text, requestedIds)
     // Write results to cache
     const txMap = new Map(batch.map((tx) => [tx.id, tx]))
