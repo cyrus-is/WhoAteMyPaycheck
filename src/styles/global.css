@@ -19,6 +19,8 @@ body {
 
 .app-header {
   display: flex;
+  flex-wrap: wrap;
+  row-gap: 12px;
   align-items: flex-start;
   justify-content: space-between;
   margin-bottom: 32px;
@@ -30,11 +32,12 @@ body {
 }
 
 .app-header__text {
-  flex: 1;
+  /* Beside the logo down to the narrowest phones, with the button wrapping under */
+  flex: 1 1 13rem;
 }
 
 .app-header h1 {
-  font-size: 2rem;
+  font-size: clamp(1.375rem, 6vw, 2rem);
   font-weight: 700;
   color: #f7fafc;
 }
@@ -398,6 +401,8 @@ body {
 
 .api-key-form__input {
   flex: 1;
+  /* Shrinks to fit beside its buttons on a narrow screen */
+  min-width: 0;
   background: #2d3748;
   border: 1px solid #4a5568;
   border-radius: 6px;
@@ -928,12 +933,22 @@ body {
   background: #1a202c;
   border: 1px solid #2d3748;
   border-radius: 12px;
-  padding: 32px;
   max-width: 720px;
   width: 100%;
+  /* A flex item would otherwise grow to its longest word, past a phone's edge */
+  min-width: 0;
+  overflow-wrap: anywhere;
   max-height: 90vh;
-  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
   position: relative;
+}
+
+.hiw-scroll {
+  padding: 32px;
+  overflow-y: auto;
+  min-height: 0;
 }
 
 /* Carousel */
@@ -1032,15 +1047,22 @@ body {
 
 .hiw-close {
   position: absolute;
-  top: 16px;
-  right: 16px;
-  background: transparent;
+  top: 8px;
+  right: 8px;
+  /* Above the carousel, which comes after it */
+  z-index: 1;
+  width: 44px;
+  height: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(0, 0, 0, 0.5);
   border: none;
   color: #718096;
   cursor: pointer;
   font-size: 1rem;
-  padding: 4px 8px;
-  border-radius: 4px;
+  padding: 0;
+  border-radius: 50%;
   line-height: 1;
   transition: color 0.15s;
 }
@@ -1122,19 +1144,6 @@ body {
   background: #3182ce;
 }
 
-.guide-header {
-  flex-wrap: wrap;
-  row-gap: 12px;
-}
-
-.guide-header .app-header__text {
-  flex: 1 1 16rem;
-}
-
-.guide-header h1 {
-  font-size: clamp(1.5rem, 6vw, 2rem);
-}
-
 a.app-header__hiw-btn {
   text-decoration: none;
 }
@@ -1180,14 +1189,6 @@ a.app-header__hiw-btn {
 }
 
 @media (max-width: 600px) {
-  /* Under the title once the header wraps, not alone at the far left; big enough to tap */
-  .guide-header .app-header__hiw-btn {
-    margin-left: 72px;
-    min-height: 44px;
-    display: inline-flex;
-    align-items: center;
-  }
-
   .guide__key-point {
     padding-left: 14px;
   }
@@ -2265,6 +2266,10 @@ a.app-header__hiw-btn {
   margin-left: 2px;
 }
 
+.recurring-table-scroll {
+  overflow-x: auto;
+}
+
 .recurring-table {
   width: 100%;
   border-collapse: collapse;
@@ -2310,4 +2315,103 @@ a.app-header__hiw-btn {
   font-weight: 700;
   background: #744210;
   color: #fefcbf;
+}
+
+/* ── Phones and other narrow screens ───────────────────────── */
+@media (max-width: 440px) {
+  /* The header always wraps this narrow: the button goes under the title, not alone at the far left */
+  .app-header__hiw-btn {
+    margin-left: 72px;
+  }
+}
+
+@media (max-width: 600px) {
+  .hiw-backdrop {
+    padding: 8px;
+  }
+
+  .hiw-modal {
+    max-height: 100%;
+  }
+
+  .hiw-scroll {
+    padding: 20px;
+  }
+
+  .hiw-carousel {
+    margin: -20px -20px 20px;
+  }
+
+  .recurring-panel {
+    padding: 16px;
+  }
+
+  /* The two dates side by side, sharing the width */
+  .date-filter__inputs {
+    width: 100%;
+    min-width: 0;
+  }
+
+  .date-filter__inputs > label {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+
+  .date-filter__inputs .date-filter__input {
+    width: 100%;
+    min-width: 0;
+  }
+
+  /* The checkbox and its label on one line, the note under them */
+  .api-key-form__remember {
+    flex-wrap: wrap;
+  }
+
+  .api-key-form__remember .api-key-form__hint {
+    flex-basis: 100%;
+    padding-left: 20px;
+  }
+}
+
+@media (max-width: 420px) {
+  /* Too narrow for both dates on one line at a size that's easy to read */
+  .date-filter__inputs {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .date-filter__sep {
+    display: none;
+  }
+}
+
+/* ── Touch screens ─────────────────────────────────────────── */
+@media (pointer: coarse) {
+  /* Under 16px, iPhone Safari zooms the page in when a field is tapped */
+  .app input:not([type='checkbox']):not([type='radio']):not([type='range']),
+  .app select,
+  .app textarea {
+    font-size: 16px;
+  }
+
+  /* Big enough to tap */
+  .app-header__hiw-btn,
+  .api-key-form__submit,
+  .api-key-form__toggle,
+  .api-key-status__clear,
+  .demo-banner__dismiss,
+  .file-summary__forget,
+  .lens-switcher__btn,
+  .date-filter__btn,
+  .cat-visibility__toggle,
+  .cat-visibility__show-all,
+  .tx-filters__clear,
+  .budget-action-btn {
+    min-height: 44px;
+  }
+
+  a.app-header__hiw-btn {
+    display: inline-flex;
+    align-items: center;
+  }
 }
