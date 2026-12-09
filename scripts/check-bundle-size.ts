@@ -44,7 +44,8 @@ async function main(): Promise<void> {
   // React ships its dev build (extra warnings/checks), badly inflating the measured
   // entry-chunk size relative to a real `vite build` CLI run.
   process.env.NODE_ENV = 'production'
-  const result = await build({ logLevel: 'silent', mode: 'production' })
+  // Measured in memory, not written: CI's dist/ is the build it deploys, made with its own SITE_URL
+  const result = await build({ logLevel: 'silent', mode: 'production', build: { write: false } })
   const output = (Array.isArray(result) ? result[0] : result) as Rolldown.RolldownOutput
   const chunks = output.output.filter((o): o is Rolldown.OutputChunk => o.type === 'chunk')
 
