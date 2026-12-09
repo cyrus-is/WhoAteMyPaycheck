@@ -14,13 +14,18 @@ else openApp(rootElement)
 function openGuide(root: HTMLElement): void {
   document.title = 'Get a Claude API key | WhoAteMyPaycheck'
   // Loaded on its own, so the app's first load doesn't carry it
-  void import('./components/ApiKeyGuide').then(({ ApiKeyGuide }) => {
-    createRoot(root).render(
-      <StrictMode>
-        <ApiKeyGuide />
-      </StrictMode>,
-    )
-  })
+  import('./components/ApiKeyGuide').then(
+    ({ ApiKeyGuide }) => {
+      createRoot(root).render(
+        <StrictMode>
+          <ApiKeyGuide />
+        </StrictMode>,
+      )
+    },
+    () => {
+      root.textContent = "This page didn't load. Reload to try again."
+    },
+  )
 }
 
 function openApp(root: HTMLElement): void {

@@ -114,7 +114,7 @@ export function HowItWorksModal({ open, onClose }: HowItWorksModalProps) {
           <h3 className="hiw-section-title">Getting an Anthropic API key</h3>
           <ol className="hiw-steps">
             <li>
-              Make one in Anthropic&apos;s console. <a className="hiw-link" href={API_KEY_GUIDE_PATH}>The step-by-step
+              Make one in Anthropic&apos;s console. <a className="hiw-link" href={API_KEY_GUIDE_PATH} target="_blank" rel="noopener">The step-by-step
               guide</a> also shows how to set a spend limit and check your data isn&apos;t used for training.
             </li>
             <li>Paste the key (it starts with <code>sk-ant-</code>) into the API key field at the top of this page.</li>

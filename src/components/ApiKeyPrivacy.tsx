@@ -9,14 +9,15 @@ export function ApiKeyPrivacy() {
         <p>
           <strong>With an API key, training is off already.</strong> Anthropic&apos;s policy for its
           API and its other commercial products reads: &ldquo;By default, we will not use your inputs
-          or outputs from our commercial products to train our models.&rdquo; There&apos;s no setting
-          to change.
+          or outputs from our commercial products &hellip; to train our models.&rdquo; There&apos;s no
+          setting to change.
         </p>
         <p>Three things can still put your data into training, and each is your choice:</p>
         <ul className="hiw-list">
           <li>
-            <strong>Joining the Development Partner Program.</strong> It&apos;s the console&apos;s one
-            training setting, and you&apos;re only in it if someone in your organization joined. It
+            <strong>Joining the Development Partner Program.</strong> It&apos;s the opt-in on the
+            console&apos;s Privacy page, and you&apos;re only in it if an admin of your organization
+            joined. It
             shares Claude Code sessions, not the requests WhoAteMyPaycheck makes, but there&apos;s no
             reason to join it for this. To check, open{' '}
             <a className="hiw-link" href="https://platform.claude.com/settings/privacy">Privacy</a> in the
@@ -31,7 +32,8 @@ export function ApiKeyPrivacy() {
             <strong>Using the Claude app.</strong> Chats on claude.ai and in the Claude apps follow
             different rules from the API. If you ever paste statements or transactions into a chat,
             open <a className="hiw-link" href="https://claude.ai/settings/data-privacy-controls">Privacy</a>{' '}
-            in the app&apos;s settings and turn off <strong>Model Improvement</strong>.
+            in the app&apos;s settings and turn off <strong>Help Improve our AI models</strong>. It
+            covers chats from then on, not ones already used.
           </li>
         </ul>
         <p>
@@ -48,8 +50,9 @@ export function ApiKeyPrivacy() {
           you worship, the causes you give to, and who you send money to.
         </p>
         <p>
-          Data used to train a model can&apos;t be taken back out of it, and models can sometimes
-          repeat what they were trained on. Shared data is also kept a long time: feedback for up to
+          Data used to train a model can&apos;t be taken back out of it: turning sharing off later
+          leaves it in the models already trained. And models can sometimes repeat what they were
+          trained on. Shared data is also kept a long time: feedback for up to
           5 years, and data from the Development Partner Program for up to 2 years after you leave
           it.
         </p>
@@ -62,7 +65,7 @@ export function ApiKeyPrivacy() {
           <a className="hiw-link" href={`${PRIVACY}/7996868-is-my-data-used-for-model-training`}>model training</a>,{' '}
           <a className="hiw-link" href={`${PRIVACY}/7996866-how-long-do-you-store-my-organization-s-data`}>how long data is kept</a>,{' '}
           <a className="hiw-link" href="https://support.claude.com/en/articles/11174108-about-the-development-partner-program">the Development Partner Program</a>{' '}
-          and <a className="hiw-link" href={`${PRIVACY}/10023580-is-my-data-used-for-model-training`}>the Claude app</a>.
+          and <a className="hiw-link" href={`${PRIVACY}/12109829-how-do-i-change-my-model-improvement-privacy-settings`}>the Claude app&apos;s setting</a>.
           Policies change, so these pages have the final word.
         </p>
       </section>

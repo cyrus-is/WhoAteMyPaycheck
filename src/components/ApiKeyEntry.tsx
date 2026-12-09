@@ -89,7 +89,7 @@ export function ApiKeyEntry({ onKey, hasKey }: ApiKeyEntryProps) {
           (kept in this browser&apos;s localStorage until you clear it)
         </span>
       </label>
-      <a className="hiw-link api-key-form__guide" href={API_KEY_GUIDE_PATH}>
+      <a className="hiw-link api-key-form__guide" href={API_KEY_GUIDE_PATH} target="_blank" rel="noopener">
         How to get a key, and check your data isn&apos;t used for training
       </a>
     </form>
