@@ -12,6 +12,10 @@ export interface Transaction {
    *  Monzo's "Category" column) — raw bank vocabulary, not yet mapped to our taxonomy.
    *  See lib/bankCategory.ts. */
   bankCategory?: string
+  /** The values of the export's columns that tell two otherwise identical rows apart, when it has
+   *  any (a posting date beside the transaction date, a running balance, a reference number, the
+   *  card or account): see parser.ts IDENTITY_PATTERNS and lib/dedupe.ts rowKey. */
+  identity?: string
   /** Set when this transaction's category/subcategory was assigned by the bank-category
    *  harvester (lib/bankCategory.ts) rather than the merchant dictionary, cache, or
    *  Claude — those layers don't tag a source yet. */
@@ -23,8 +27,9 @@ export interface Transaction {
    *  file from the same account. Set by lib/classifyOffline.ts; until then, sourceFile stands in. */
   account?: string
   /** Set by lib/classifyOffline.ts when an earlier-loaded export of the same account already holds
-   *  this row: it is left out of every total, and counts again if that export is removed. */
-  duplicate?: true
+   *  this row: the id of that row (its twin), whose classification it mirrors. It is left out of
+   *  every total, and counts again if that export is removed. */
+  duplicateOf?: string
 }
 
 /** A CSV file that has been loaded and parsed into raw rows */

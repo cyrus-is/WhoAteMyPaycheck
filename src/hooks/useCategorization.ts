@@ -5,7 +5,7 @@ import { readCsvFile } from '../lib/readCsv'
 import { detectFormat, parseTransactions } from '../lib/parser'
 import { loadMerchantDict } from '../lib/merchantDict'
 import { classifyOffline } from '../lib/classifyOffline'
-import { uniqueName } from '../lib/dedupe'
+import { sameExport, uniqueName } from '../lib/dedupe'
 import { mergeCategorization } from '../lib/mergeCategorization'
 
 let fileCounter = 0
@@ -53,11 +53,11 @@ export function useCategorization(apiKey: string): CategorizationState {
 
   // Rows an earlier export of the same account already holds (lib/dedupe.ts) are left out
   const allTransactions = useMemo(
-    () => files.flatMap((f) => f.transactions).filter((tx) => !tx.duplicate),
+    () => files.flatMap((f) => f.transactions).filter((tx) => !tx.duplicateOf),
     [files],
   )
   const duplicateCount = useMemo(
-    () => files.reduce((n, f) => n + f.transactions.filter((tx) => tx.duplicate).length, 0),
+    () => files.reduce((n, f) => n + f.transactions.filter((tx) => tx.duplicateOf).length, 0),
     [files],
   )
 
@@ -138,17 +138,17 @@ export function useCategorization(apiKey: string): CategorizationState {
       }
 
       setFiles((prev) => {
-        // A file named like one already loaded ("Activity.csv" from another bank) loads under a
-        // unique name, which its rows carry as sourceFile; rows another export of the same account
-        // already holds are found in classifyOffline (lib/dedupe.ts).
-        const taken = new Set(prev.map((f) => f.name))
-        const fresh = loaded.map((f) => {
-          const name = uniqueName(f.name, taken)
-          taken.add(name)
-          if (name === f.name) return f
-          return { ...f, name, transactions: f.transactions.map((tx) => ({ ...tx, sourceFile: name })) }
-        })
-        return classifyOffline([...prev, ...fresh])
+        // The same export dropped again is skipped. Another file named like one already loaded
+        // ("Activity.csv" from another bank) loads under a unique name, which its rows carry as
+        // sourceFile; rows another export of the same account already holds are found in
+        // classifyOffline (lib/dedupe.ts).
+        const kept = [...prev]
+        for (const f of loaded) {
+          if (kept.some((k) => k.name === f.name && sameExport(k, f))) continue
+          const name = uniqueName(f.name, new Set(kept.map((k) => k.name)))
+          kept.push(name === f.name ? f : { ...f, name, transactions: f.transactions.map((tx) => ({ ...tx, sourceFile: name })) })
+        }
+        return kept.length === prev.length ? prev : classifyOffline(kept)
       })
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Failed to read file')
@@ -158,8 +158,17 @@ export function useCategorization(apiKey: string): CategorizationState {
   }, [])
 
   const handleRemove = useCallback((id: string) => {
+    // A row that duplicated one in the removed export counts in its place, with its classification
+    // (mirrored already: lib/dedupe.ts) and the user's override of it
+    const removed = new Set(files.find((f) => f.id === id)?.transactions.map((tx) => tx.id) ?? [])
+    const twins = files.flatMap((f) => f.transactions).filter((tx) => tx.duplicateOf && removed.has(tx.duplicateOf))
+    setOverrides((prev) => {
+      const carried = twins.filter((tx) => prev[tx.duplicateOf!] !== undefined && prev[tx.id] === undefined)
+      if (carried.length === 0) return prev
+      return { ...prev, ...Object.fromEntries(carried.map((tx) => [tx.id, prev[tx.duplicateOf!]])) }
+    })
     setFiles((prev) => classifyOffline(prev.filter((f) => f.id !== id)))
-  }, [])
+  }, [files])
 
   const handleClearAll = useCallback(() => {
     setFiles([])

@@ -14,9 +14,7 @@ describe('fetchDemoFile', () => {
     const file = await fetchDemoFile()
 
     expect(fetchSpy).toHaveBeenCalledWith(DEMO_SAMPLE_PATH)
-    // Deliberately not "checking.csv" — that's a common real export name, and handleFiles
-    // dedupes dropped files by name, so a same-named demo file could silently swallow a
-    // real drop.
+    // Deliberately not "checking.csv", a common real export name
     expect(file.name).not.toBe('checking.csv')
     expect(file.type).toBe('text/csv')
 

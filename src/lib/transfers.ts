@@ -718,9 +718,9 @@ function pairStrength(debit: Transaction, credit: Transaction): number {
  * Phase 1 flags descriptions that are transfers on their own (TRANSFER_PATTERNS), a card
  * statement's payment line (isCardLine), and peer payments received (P2P_WORD on a credit).
  * A peer payment sent usually pays a person (a sitter, a cleaner), which is spending; one to
- * the user's own account elsewhere is caught by Phase 2 when both files are loaded.
+ * the user's own account elsewhere is caught by Phase 2 when both accounts' files are loaded.
  *
- * Phase 2 pairs a debit in one file with a credit in another: the two sides of one transfer
+ * Phase 2 pairs a debit in one account with a credit in another: the two sides of one transfer
  * or card payment. A pair needs the exact same amount to the cent, dates at most
  * PAIR_WINDOW_DAYS calendar days apart, and wording that fits (pairStrength). Pairing is
  * one-to-one, so one card payment cannot cancel several similar-sized rows. Tiers are paired
@@ -728,8 +728,9 @@ function pairStrength(debit: Transaction, credit: Transaction): number {
  * eligible as partners: that is how a checking-side card payment ("... CRD AUTOPAY") becomes a
  * transfer, by its card-side counterpart.
  *
- * Rows within one file are never paired: without account identity a same-file debit and
- * credit are as likely to be a charge and its refund as a transfer.
+ * Rows within one account are never paired: a debit and a credit in one account are as likely to
+ * be a charge and its refund as a transfer. An account is a row's `account` (lib/dedupe.ts, which
+ * joins overlapping exports of one account), or its file before that is known.
  */
 export function detectTransfers(transactions: Transaction[]): Set<string> {
   const transferIds = new Set<string>()
@@ -766,7 +767,7 @@ export function detectTransfers(transactions: Transaction[]): Set<string> {
 
 /** How long a bank can take to return a peer payment, or to take back one received. */
 const RETURN_WINDOW_DAYS = 30
-/** How many earlier rows of one file, app and amount a row is compared with: the closest ones. */
+/** How many earlier rows of one account, app and amount a row is compared with: the closest ones. */
 const NET_SCAN_LIMIT = 64
 /** A bill or card payment that a bank reverses with its own text and the other sign. */
 const REVERSIBLE_PAYMENT = /\bACH\s*(?:DEBIT|PMT|PAYMENT)\b/i
@@ -781,7 +782,7 @@ interface NetRow {
   plain: string
 }
 /**
- * A payment and the row that undoes it, in one file, both held as transfers: the two cancel.
+ * A payment and the row that undoes it, in one account, both held as transfers: the two cancel.
  * Wording can't be relied on to mark a return: a bank may post a reversal with the payment's own
  * text and the other sign, word it "EXPIRED" or "FAILED", or leave out the memo that put the
  * payment in Housing.
@@ -849,7 +850,7 @@ function nettedPeerPairs(transactions: Transaction[]): { netted: Set<string>; to
     pass(() => true, (a, b) => samePayee(a, b, false))
   }
   // Last, once every row's fate is known (`hidden`: held as a transfer; `paired`: netted or paired
-  // across files), a return that names nobody may be the app sending back a top-up in its file
+  // across accounts), a return that names nobody may be the app sending back a top-up in its account
   // ("VENMO TOP UP", then "VENMO REFUND"), whose words aren't a payee's: only when no payment it
   // could undo is still counted in the window in any file, since a return worded unlike its
   // payment fails samePayee. Each top-up is sent back once.

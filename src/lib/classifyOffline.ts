@@ -1,6 +1,6 @@
 import type { LoadedFile, Transaction } from './types'
 import { detectTransfers } from './transfers'
-import { findDuplicates } from './dedupe'
+import { findDuplicates, mirrorDuplicates } from './dedupe'
 import { classifyByMerchant } from './merchantLookup'
 import { classifyByBankCategory } from './bankCategory'
 import { classifyByDictionary } from './merchantDict'
@@ -24,11 +24,11 @@ export function classifyOffline(files: LoadedFile[]): LoadedFile[] {
   const { accountOf, duplicates } = findDuplicates(files)
   const identified = files.map((file) => ({
     ...file,
-    transactions: file.transactions.map((tx) => withIdentity(tx, accountOf.get(file.id) ?? file.name, duplicates.has(tx.id))),
+    transactions: file.transactions.map((tx) => withIdentity(tx, accountOf.get(file.id) ?? file.name, duplicates.get(tx.id))),
   }))
-  const transferIds = detectTransfers(identified.flatMap((f) => f.transactions).filter((tx) => !tx.duplicate))
+  const transferIds = detectTransfers(identified.flatMap((f) => f.transactions).filter((tx) => !tx.duplicateOf))
 
-  return identified.map((file) => ({
+  return mirrorDuplicates(identified.map((file) => ({
     ...file,
     transactions: file.transactions.map((current) => {
       if (transferIds.has(current.id)) {
@@ -38,7 +38,7 @@ export function classifyOffline(files: LoadedFile[]): LoadedFile[] {
       }
       return withOfflineAnswer(released(current))
     }),
-  }))
+  })))
 }
 
 /**
@@ -60,12 +60,12 @@ export function withOfflineAnswer(tx: Transaction): Transaction {
   return tx
 }
 
-/** The row with its account and duplicate flag as findDuplicates found them; unchanged if they are. */
-function withIdentity(tx: Transaction, account: string, duplicate: boolean): Transaction {
-  if (tx.account === account && (tx.duplicate === true) === duplicate) return tx
+/** The row with its account and twin as findDuplicates found them; unchanged if they are. */
+function withIdentity(tx: Transaction, account: string, duplicateOf: string | undefined): Transaction {
+  if (tx.account === account && tx.duplicateOf === duplicateOf) return tx
   const next: Transaction = { ...tx, account }
-  if (duplicate) next.duplicate = true
-  else delete next.duplicate
+  if (duplicateOf) next.duplicateOf = duplicateOf
+  else delete next.duplicateOf
   return next
 }
 

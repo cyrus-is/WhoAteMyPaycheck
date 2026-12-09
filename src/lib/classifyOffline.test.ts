@@ -30,6 +30,38 @@ const categoryOf = (files: LoadedFile[], id: string) =>
   files.flatMap((f) => f.transactions).find((tx) => tx.id === id)
 
 describe('classifyOffline', () => {
+  describe('one account split across two overlapping exports', () => {
+    const HEADERS = ['Date', 'Description', 'Debit', 'Credit']
+    const shared = (prefix: string) => [
+      { id: `${prefix}-g`, description: 'GROCER ONE', amount: 80, type: 'debit' as const, date: new Date(2024, 2, 2) },
+      { id: `${prefix}-f`, description: 'FUEL STOP', amount: 40, type: 'debit' as const, date: new Date(2024, 2, 5) },
+      { id: `${prefix}-p`, description: 'PHARMACY', amount: 22, type: 'debit' as const, date: new Date(2024, 2, 9) },
+    ]
+    const exportOf = (name: string, rows: Parameters<typeof loadedFile>[1]) => ({ ...loadedFile(name, rows), rawHeaders: HEADERS })
+
+    it('nets a peer payment in one export with its return only in the other', () => {
+      const a = exportOf('chk-q1.csv', [...shared('a'), { id: 'pay-a', description: 'ZELLE TO JOHN SMITH', amount: 500, type: 'debit', date: new Date(2024, 2, 28) }])
+      const b = exportOf('chk-mar-apr.csv', [...shared('b'),
+        { id: 'pay-b', description: 'ZELLE TO JOHN SMITH', amount: 500, type: 'debit', date: new Date(2024, 2, 28) },
+        { id: 'back', description: 'ZELLE RETURNED JOHN SMITH', amount: 500, type: 'credit', date: new Date(2024, 3, 3) }])
+      const result = classifyOffline([a, b])
+      expect(categoryOf(result, 'pay-b')?.duplicateOf).toBe('pay-a')
+      expect(categoryOf(result, 'pay-a')?.category).toBe('Transfer')
+      expect(categoryOf(result, 'back')?.category).toBe('Transfer')
+    })
+
+    it('nets a bill in one export with its reversal only in the other', () => {
+      const a = exportOf('chk-q1.csv', [...shared('a'), { id: 'bill-a', description: 'MR COOPER ACH DEBIT', amount: 2000, type: 'debit', date: new Date(2024, 2, 28) }])
+      const b = exportOf('chk-mar-apr.csv', [...shared('b'),
+        { id: 'bill-b', description: 'MR COOPER ACH DEBIT', amount: 2000, type: 'debit', date: new Date(2024, 2, 28) },
+        { id: 'rev', description: 'MR COOPER ACH DEBIT', amount: 2000, type: 'credit', date: new Date(2024, 3, 2) }])
+      const result = classifyOffline([a, b])
+      expect(categoryOf(result, 'bill-a')?.category).toBe('Transfer')
+      expect(categoryOf(result, 'rev')?.category).toBe('Transfer')
+      expect(categoryOf(result, 'bill-b')?.duplicateOf).toBe('bill-a')
+    })
+  })
+
   it('marks both sides of a cross-file pair as Transfer and classifies the rest', () => {
     const result = classifyOffline([checking, savings])
     expect(categoryOf(result, 'out')?.category).toBe('Transfer')

@@ -143,8 +143,7 @@ export function App() {
 
   // Routes real drops/browses through the same handleFiles pipeline as the demo button. If a
   // demo was active, the sample file is cleared first — otherwise it would merge unlabeled
-  // into the user's real data (and could silently lose the real file to the dedupe-by-name
-  // check in handleFiles if it happened to share the sample's filename).
+  // into the user's real data.
   const handleDroppedFiles = useCallback((newFiles: File[]) => {
     if (isDemoMode) resetDemoState()
     cat.handleFiles(newFiles)

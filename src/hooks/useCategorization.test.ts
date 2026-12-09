@@ -47,6 +47,37 @@ describe('useCategorization — overlapping exports and same-named files', () =>
     expect(result.current.duplicateCount).toBe(0)
   })
 
+  it('skips the same export dropped again', async () => {
+    const { result } = renderHook(() => useCategorization(''))
+    const rows = ['01/05/2024,GROCER,80.00,', '01/09/2024,FUEL,5.00,']
+    await act(async () => {
+      await result.current.handleFiles([debitCreditFile('activity.csv', rows)])
+    })
+    await act(async () => {
+      await result.current.handleFiles([debitCreditFile('activity.csv', rows)])
+    })
+    expect(result.current.files.map((f) => f.name)).toEqual(['activity.csv'])
+    expect(result.current.duplicateCount).toBe(0)
+  })
+
+  it("carries the user's override to the row that counts once its twin's export is removed", async () => {
+    const { result } = renderHook(() => useCategorization(''))
+    const shared = ['02/01/2024,RENT,1500.00,', '02/14/2024,GROCER,95.00,']
+    await act(async () => {
+      await result.current.handleFiles([
+        debitCreditFile('checking-jan-feb.csv', ['01/05/2024,GROCER,80.00,', ...shared]),
+        debitCreditFile('checking-feb-mar.csv', [...shared, '03/01/2024,RENT,1500.00,']),
+      ])
+    })
+    const groceryFeb = result.current.allTransactions.find((tx) => tx.description === 'GROCER' && tx.amount === 95)!
+    act(() => result.current.handleOverride(groceryFeb.id, 'Dining'))
+    act(() => result.current.handleRemove(result.current.files[0].id))
+
+    const promoted = result.current.allTransactions.find((tx) => tx.description === 'GROCER' && tx.amount === 95)!
+    expect(promoted.id).not.toBe(groceryFeb.id)
+    expect(result.current.overrides[promoted.id]).toBe('Dining')
+  })
+
   it('loads a second file with a name already loaded, under a unique name', async () => {
     const { result } = renderHook(() => useCategorization(''))
     await act(async () => {

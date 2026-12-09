@@ -1,6 +1,7 @@
 import type { LoadedFile, Transaction } from './types'
 import { defaultCategory, isSkippedPlaceholder } from './classification'
 import { withOfflineAnswer } from './classifyOffline'
+import { mirrorDuplicates } from './dedupe'
 
 /** One answer from a categorization run. */
 export interface CategorizationAnswer {
@@ -36,7 +37,8 @@ export function mergeCategorization(
   { modeChangedRun, heldAtStart }: MergeContext,
 ): LoadedFile[] {
   const answerOf = new Map(answers.map((a) => [a.id, a]))
-  return files.map((file) => ({
+  // A duplicate wasn't sent (it isn't counted): it takes its twin's answer (lib/dedupe.ts)
+  return mirrorDuplicates(files.map((file) => ({
     ...file,
     transactions: file.transactions.map((tx) => {
       const answer = answerOf.get(tx.id)
@@ -51,7 +53,7 @@ export function mergeCategorization(
       if (modeChangedRun && heldAtStart.has(tx.id)) return withOfflineAnswer({ ...tx, ...notAnswered })
       return tx
     }),
-  }))
+  })))
 }
 
 /**

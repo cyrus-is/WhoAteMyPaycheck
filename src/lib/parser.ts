@@ -19,6 +19,8 @@ export interface ColumnMapping {
   positiveIsCredit?: boolean
   /** Detected slash-date order for this file. 'dmy' = DD/MM/YYYY, 'mdy' = MM/DD/YYYY (default) */
   dateOrder?: 'mdy' | 'dmy'
+  /** Columns that tell two otherwise identical rows apart (IDENTITY_PATTERNS), if any */
+  identity?: string[]
 }
 
 // Common column name patterns for each field
@@ -44,6 +46,19 @@ const CREDIT_PATTERNS = [
 ]
 const CATEGORY_PATTERNS = [
   /^category$/i, /^transaction.?category$/i, /^spending.?category$/i,
+]
+/**
+ * Columns, beside the ones mapped, that tell two otherwise identical rows apart: another date (the
+ * posting date beside the transaction date), a running balance, a reference or transaction number,
+ * the card or the account. Two coffees the same day differ in balance; a ride posted the next day
+ * differs in posting date. lib/dedupe.ts keys rows on them, so overlapping exports of one account
+ * count a row once without merging two real ones.
+ */
+const IDENTITY_PATTERNS = [
+  /(^|[^p])date$/i, /balance$/i,
+  /^ref(erence)?\.?\s*(no\.?|number|#)?$/i, /^(transaction|trans|txn)\.?\s*(id|no\.?|number|#|ref(erence)?)$/i,
+  /^confirmation\s*(no\.?|number|#)?$/i, /^check\s*(no\.?|number|#)$/i,
+  /^card\s*(no\.?|number|member)$/i, /^account\s*(#|no\.?|number)?$/i,
 ]
 
 function matchesAny(col: string, patterns: RegExp[]): boolean {
@@ -125,6 +140,9 @@ export function detectFormat(
 
   const mapping: ColumnMapping = { date: dateCol, description: descCol, dateOrder }
   if (categoryCol) mapping.category = categoryCol
+  const mapped = new Set([dateCol, descCol, amountCol, debitCol, creditCol, categoryCol])
+  const identity = headers.filter((h) => !mapped.has(h) && matchesAny(h.trim(), IDENTITY_PATTERNS))
+  if (identity.length > 0) mapping.identity = identity
   // Prefer explicit debit/credit split over a single signed amount column —
   // the split is unambiguous and avoids sign-convention guessing.
   if (debitCol || creditCol) {
@@ -250,6 +268,8 @@ export function parseTransactions(
     }
 
     const bankCategory = mapping.category ? (row[mapping.category] ?? '').trim() : ''
+    const identityValues = (mapping.identity ?? []).map((col) => (row[col] ?? '').trim())
+    const identity = identityValues.some(Boolean) ? identityValues.join('|') : ''
 
     transactions.push({
       id: `tx-${++txCounter}`,
@@ -261,6 +281,7 @@ export function parseTransactions(
       subcategory: '',
       sourceFile,
       ...(bankCategory ? { bankCategory } : {}),
+      ...(identity ? { identity } : {}),
     })
   }
 
