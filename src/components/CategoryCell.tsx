@@ -31,6 +31,8 @@ export function CategoryCell({ tx, override, info, onOverride, onRemember, onFor
   const category = override ?? tx.category
   const ownCorrection = info?.source === 'row'
   const isCorrected = ownCorrection && override !== tx.category
+  // A subcategory belongs to the app's category: a corrected row no longer has it
+  const subcategory = override === undefined || override === tx.category ? tx.subcategory : ''
   return (
     <td>
       <select value={category} onChange={(e) => onOverride(tx.id, e.target.value)} className="tx-category-select">
@@ -38,20 +40,32 @@ export function CategoryCell({ tx, override, info, onOverride, onRemember, onFor
           <option key={c} value={c}>{c}</option>
         ))}
       </select>
-      {tx.subcategory ? (
-        <span className="tx-subcategory"> · {tx.subcategory}</span>
+      {subcategory ? (
+        <span className="tx-subcategory"> · {subcategory}</span>
       ) : (
         override === undefined && isUnclassifiedDefault(tx) && <span className="tx-subcategory"> · Uncategorized</span>
       )}
       {info?.source === 'merchant' && (
         <span className="tx-report-wrap">
           <span className="tx-subcategory">Remembered for {info.merchant}</span>
-          <button type="button" className="tx-correction-btn" onClick={() => onForget(tx.id)}>Forget</button>
+          <button
+            type="button"
+            className="tx-correction-btn"
+            onClick={() => onForget(tx.id)}
+            aria-label={`Forget the correction for ${info.merchant}`}
+          >
+            Forget
+          </button>
         </span>
       )}
       {ownCorrection && info && info.others > 0 && info.merchantCategory !== category && (
         <span className="tx-report-wrap">
-          <button type="button" className="tx-correction-btn" onClick={() => onRemember(tx.id)}>
+          <button
+            type="button"
+            className="tx-correction-btn"
+            onClick={() => onRemember(tx.id)}
+            title={`Also gives ${info.merchant}'s transactions in later visits this category, until you forget it`}
+          >
             Apply to {info.others} more from {info.merchant}
           </button>
         </span>

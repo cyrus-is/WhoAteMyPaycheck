@@ -1,18 +1,22 @@
-import { describe, it, expect, vi } from 'vitest'
-import { fireEvent, render, screen } from '@testing-library/react'
+import { afterEach, describe, it, expect, vi } from 'vitest'
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import type { Transaction } from '../lib/types'
 import { TransactionTable } from './TransactionTable'
 
 function tx(id: string, description: string, amount: number, day: number): Transaction {
-  return { id, date: new Date(2024, 0, day), description, amount, type: 'debit', category: 'Other', subcategory: '', sourceFile: 'a.csv' }
+  return { id, date: new Date(2024, 0, day), description, amount, type: 'debit', category: 'Other', subcategory: 'Misc', sourceFile: 'a.csv' }
 }
 
 describe('TransactionTable corrections', () => {
   const rows = [tx('tx-1', 'CORNER GROCER', 80, 5), tx('tx-2', 'CORNER GROCER', 12, 9), tx('tx-3', 'FUEL STOP', 41.2, 12)]
 
-  function renderTable(overrides: Record<string, string>, info: Parameters<typeof TransactionTable>[0]['correctionInfo'], count: number) {
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  function renderTable(overrides: Record<string, string>, info: Parameters<typeof TransactionTable>[0]['correctionInfo'], count: number, kept = true) {
     const handlers = { onOverride: vi.fn(), onRemember: vi.fn(), onForget: vi.fn(), onForgetAll: vi.fn() }
-    render(<TransactionTable transactions={rows} overrides={overrides} correctionInfo={info} correctionCount={count} {...handlers} />)
+    render(<TransactionTable transactions={rows} overrides={overrides} correctionInfo={info} correctionCount={count} correctionsKept={kept} {...handlers} />)
     return handlers
   }
 
@@ -26,6 +30,8 @@ describe('TransactionTable corrections', () => {
     expect(handlers.onRemember).toHaveBeenCalledWith('tx-1')
     expect(screen.getAllByText('Report misclassification')).toHaveLength(1)
     expect(screen.getByText(/1 correction kept in this browser/)).toBeTruthy()
+    // The corrected row's subcategory was the app's: it goes; the others keep theirs
+    expect(screen.getAllByText(/· Misc/)).toHaveLength(2)
   })
 
   it("says which rows take their merchant's correction, and forgets it or every correction on request", () => {
@@ -38,14 +44,21 @@ describe('TransactionTable corrections', () => {
     expect(screen.getByText('Remembered for CORNER GROCER')).toBeTruthy()
     // Only the row the user corrected offers a report, not the rows that follow its merchant
     expect(screen.getAllByText('Report misclassification')).toHaveLength(1)
-    fireEvent.click(screen.getByRole('button', { name: 'Forget' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Forget the correction for CORNER GROCER' }))
     expect(handlers.onForget).toHaveBeenCalledWith('tx-2')
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true)
     fireEvent.click(screen.getByRole('button', { name: 'Forget all' }))
-    expect(handlers.onForgetAll).toHaveBeenCalled()
+    expect(handlers.onForgetAll).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: 'Forget all' }))
+    expect(handlers.onForgetAll).toHaveBeenCalledTimes(1)
+    expect(confirm).toHaveBeenCalledWith(expect.stringContaining('Forget all 2 corrections?'))
   })
 
-  it('shows no correction count when none is kept', () => {
+  it('shows no correction count when there is none, and says when corrections are not kept', () => {
     renderTable({}, {}, 0)
-    expect(screen.queryByText(/kept in this browser/)).toBeNull()
+    expect(screen.queryByText(/corrections?/)).toBeNull()
+    cleanup()
+    renderTable({ 'tx-1': 'Dining' }, { 'tx-1': { merchant: 'CORNER GROCER', others: 0, source: 'row' } }, 1, false)
+    expect(screen.getByText(/1 correction for this visit only/)).toBeTruthy()
   })
 })

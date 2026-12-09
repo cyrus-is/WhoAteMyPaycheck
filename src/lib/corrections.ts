@@ -1,7 +1,7 @@
 import type { Transaction } from './types'
 import { CATEGORIES } from './types'
 import { baseKey } from './dedupe'
-import { normalizeVendorName } from './normalize'
+import { normalizeMerchant } from './merchant'
 
 /**
  * The user's category corrections, kept in this browser between visits.
@@ -9,7 +9,7 @@ import { normalizeVendorName } from './normalize'
  * Keys are hashes, so storage holds no readable bank data (CLAUDE.md: never persist raw rows,
  * account numbers or balances): a row's key hashes its date, direction, amount and description; a
  * merchant's hashes its name. The hashes keep the data from being read at a glance; they are not
- * encryption.
+ * encryption, and a guess at a name or amount can be checked against them.
  */
 export interface Corrections {
   /** One transaction's category, by its row hash (rowHash) */
@@ -45,26 +45,41 @@ export function rowHash(tx: Transaction): string {
   return hash(baseKey(tx))
 }
 
-const merchantNames = new Map<string, string>()
-
-/** The merchant a correction for every transaction of one merchant groups by, as the app names it. */
+/**
+ * The merchant a correction for every transaction of one merchant groups by: the description's
+ * merchant text in full (store numbers, card digits, dates and processor prefixes left out), not a
+ * shortened display name or a classifier's rule name, which group different merchants (every
+ * employer's "Payroll", two long names that start alike). A check keeps its number: each check
+ * has its own payee. Two spellings of one merchant are two merchants here, which is the safe way
+ * to be wrong.
+ */
 export function merchantName(tx: Transaction): string {
-  let name = merchantNames.get(tx.description)
-  if (name === undefined) {
-    name = normalizeVendorName(tx.description)
-    merchantNames.set(tx.description, name)
-  }
-  return name
+  const text = tx.description.trim().replace(/\s+/g, ' ').toUpperCase()
+  if (/^(CHECK|CHK)\b/.test(text)) return text
+  return normalizeMerchant(text).canonical || text
 }
 
 export function merchantHash(tx: Transaction): string {
-  return hash(merchantName(tx).toUpperCase())
+  return hash(merchantName(tx))
 }
 
-/** A merchant's correction for one of its transactions: none for money out when it says Income. */
+/**
+ * Whether a merchant's correction to `category` applies to this transaction: not to a row the app
+ * holds as a transfer (a card payment, money between your own accounts, a wallet cash-out), and
+ * not Income to money out.
+ */
+function merchantApplies(tx: Transaction, category: string): boolean {
+  return tx.category !== 'Transfer' && !(category === 'Income' && tx.type === 'debit')
+}
+
 function merchantCategory(tx: Transaction, corrections: Corrections): string | undefined {
   const category = corrections.merchants[merchantHash(tx)]
-  return category === 'Income' && tx.type === 'debit' ? undefined : category
+  return category !== undefined && merchantApplies(tx, category) ? category : undefined
+}
+
+/** The category a transaction shows without its own correction: its merchant's, else the app's. */
+export function uncorrectedCategory(tx: Transaction, corrections: Corrections): string {
+  return merchantCategory(tx, corrections) ?? tx.category
 }
 
 /** The category each corrected transaction takes, by id: its own correction, else its merchant's. */
@@ -78,27 +93,35 @@ export function correctedCategories(transactions: Transaction[], corrections: Co
 }
 
 export interface CorrectionInfo {
-  /** The merchant's name as the app shows it */
+  /** The merchant's name, as the correction for every transaction of the merchant groups it */
   merchant: string
-  /** How many other transactions are from the same merchant */
+  /** How many other loaded transactions of the merchant would change, given this one's category to all */
   others: number
   /** Where the transaction's correction comes from, if it has one */
   source?: 'row' | 'merchant'
-  /** The merchant's correction, if it has one */
+  /** The merchant's correction, if it has one and it applies to this transaction */
   merchantCategory?: string
 }
 
-/** For each transaction, by id: its merchant, how many others share it, and its correction's source. */
+/** For each transaction, by id: its merchant, how many others its category would change, and its correction's source. */
 export function correctionInfo(transactions: Transaction[], corrections: Corrections): Record<string, CorrectionInfo> {
-  const counts = new Map<string, number>()
-  for (const tx of transactions) counts.set(merchantHash(tx), (counts.get(merchantHash(tx)) ?? 0) + 1)
+  const shown = correctedCategories(transactions, corrections)
+  const byMerchant = new Map<string, Transaction[]>()
+  for (const tx of transactions) byMerchant.set(merchantHash(tx), [...(byMerchant.get(merchantHash(tx)) ?? []), tx])
   const info: Record<string, CorrectionInfo> = {}
   for (const tx of transactions) {
+    const category = shown[tx.id] ?? tx.category
+    // The rows a correction for the merchant would change: not those with their own correction,
+    // those it doesn't apply to, or those showing the category already
+    const others = (byMerchant.get(merchantHash(tx)) ?? []).filter((other) =>
+      other !== tx && corrections.rows[rowHash(other)] === undefined && merchantApplies(other, category) &&
+      (shown[other.id] ?? other.category) !== category,
+    ).length
     const rule = merchantCategory(tx, corrections)
     const source = corrections.rows[rowHash(tx)] !== undefined ? 'row' : rule !== undefined ? 'merchant' : undefined
     info[tx.id] = {
       merchant: merchantName(tx),
-      others: (counts.get(merchantHash(tx)) ?? 1) - 1,
+      others,
       ...(source ? { source } : {}),
       ...(rule !== undefined ? { merchantCategory: rule } : {}),
     }
@@ -119,9 +142,9 @@ function categoryEntries(value: unknown): Record<string, string> {
 }
 
 /** The corrections kept in this browser; none if storage is unavailable or holds something else. */
-export function loadCorrections(storage: Storage | undefined = globalThis.localStorage): Corrections {
+export function loadCorrections(storage?: Storage): Corrections {
   try {
-    const stored: unknown = JSON.parse(storage?.getItem(STORAGE_KEY) ?? 'null')
+    const stored: unknown = JSON.parse((storage ?? globalThis.localStorage)?.getItem(STORAGE_KEY) ?? 'null')
     if (typeof stored !== 'object' || stored === null || (stored as { v?: unknown }).v !== VERSION) return NO_CORRECTIONS
     const { rows, merchants } = stored as { rows?: unknown; merchants?: unknown }
     return { rows: categoryEntries(rows), merchants: categoryEntries(merchants) }
@@ -130,12 +153,28 @@ export function loadCorrections(storage: Storage | undefined = globalThis.localS
   }
 }
 
-/** Keep the corrections in this browser; none kept is no entry. Unavailable storage keeps nothing. */
-export function saveCorrections(corrections: Corrections, storage: Storage | undefined = globalThis.localStorage): void {
+/**
+ * Keep the corrections in this browser; none kept is no entry. Whether they were kept: storage
+ * that is full or blocked (site data off, private browsing) keeps nothing.
+ */
+export function saveCorrections(corrections: Corrections, storage?: Storage): boolean {
   try {
-    if (correctionCount(corrections) === 0) storage?.removeItem(STORAGE_KEY)
-    else storage?.setItem(STORAGE_KEY, JSON.stringify({ v: VERSION, ...corrections }))
+    const target = storage ?? globalThis.localStorage
+    if (!target) return false
+    if (correctionCount(corrections) === 0) target.removeItem(STORAGE_KEY)
+    else target.setItem(STORAGE_KEY, JSON.stringify({ v: VERSION, ...corrections }))
+    return true
   } catch {
-    // Storage full or blocked (private browsing): corrections last until the page closes
+    return false
   }
+}
+
+/** Call `onChange` with the kept corrections whenever another tab changes them. Returns the unsubscribe. */
+export function watchCorrections(onChange: (corrections: Corrections) => void): () => void {
+  if (typeof window === 'undefined') return () => {}
+  const listener = (event: StorageEvent) => {
+    if (event.key === STORAGE_KEY || event.key === null) onChange(loadCorrections())
+  }
+  window.addEventListener('storage', listener)
+  return () => window.removeEventListener('storage', listener)
 }

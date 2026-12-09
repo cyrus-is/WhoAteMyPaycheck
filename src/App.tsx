@@ -53,7 +53,8 @@ export function App() {
     } catch { /* ignore */ }
   }, [])
 
-  const cat = useCategorization(apiKey)
+  // Corrections to the sample data aren't kept: they'd apply to the user's own rows later
+  const cat = useCategorization(apiKey, !isDemoMode)
   const tax = useTaxLens()
 
   // Date bounds across all transactions
@@ -564,6 +565,7 @@ export function App() {
             overrides={cat.overrides}
             correctionInfo={cat.correctionInfo}
             correctionCount={cat.correctionCount}
+            correctionsKept={cat.correctionsKept}
             onOverride={cat.handleOverride}
             onRemember={cat.handleRemember}
             onForget={cat.handleForget}

@@ -6,8 +6,10 @@ interface TransactionTableProps {
   transactions: Transaction[]
   overrides: Record<string, string>
   correctionInfo: Record<string, CorrectionInfo>
-  /** How many corrections this browser keeps */
+  /** How many corrections there are */
   correctionCount: number
+  /** Whether they are kept between visits */
+  correctionsKept: boolean
   onOverride: (id: string, category: string) => void
   onRemember: (id: string) => void
   onForget: (id: string) => void
@@ -15,8 +17,12 @@ interface TransactionTableProps {
 }
 
 export function TransactionTable({
-  transactions, overrides, correctionInfo, correctionCount, onOverride, onRemember, onForget, onForgetAll,
+  transactions, overrides, correctionInfo, correctionCount, correctionsKept, onOverride, onRemember, onForget, onForgetAll,
 }: TransactionTableProps) {
+  const corrections = `${correctionCount} ${correctionCount === 1 ? 'correction' : 'corrections'}`
+  const forgetAll = () => {
+    if (window.confirm(`Forget all ${corrections}? Every corrected transaction goes back to the app's category.`)) onForgetAll()
+  }
   if (transactions.length === 0) return null
 
   const sorted = [...transactions].sort((a, b) => b.date.getTime() - a.date.getTime())
@@ -28,8 +34,8 @@ export function TransactionTable({
         <span className="tx-table-count">{transactions.length} transactions</span>
         {correctionCount > 0 && (
           <span className="tx-table-count">
-            {correctionCount} {correctionCount === 1 ? 'correction' : 'corrections'} kept in this browser
-            <button type="button" className="tx-correction-btn" onClick={onForgetAll}>Forget all</button>
+            {corrections} {correctionsKept ? 'kept in this browser' : 'for this visit only'}
+            <button type="button" className="tx-correction-btn" onClick={forgetAll}>Forget all</button>
           </span>
         )}
       </div>
