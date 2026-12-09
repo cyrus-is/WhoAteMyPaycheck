@@ -1,8 +1,9 @@
-import { useCallback, useMemo, useState } from 'react'
+import { useCallback, useMemo, useRef, useState } from 'react'
 import type { Transaction } from '../lib/types'
 import type { TaxResult, TaxArea } from '../lib/lenses/types'
 import { TAX_AREAS } from '../lib/lenses/types'
 import { declinedNotice } from '../lib/claudeRequest'
+import type { SavedVisit } from '../lib/savedVisit'
 
 export interface TaxLensState {
   taxResults: TaxResult[] | null
@@ -11,6 +12,8 @@ export interface TaxLensState {
   taxColors: Record<string, string>
   taxCategoryMap: Record<string, string>
   handleTaxOverride: (id: string, taxArea: TaxArea) => void
+  /** Drops the answers and picks, for a visit forgotten or sample data put away */
+  reset: () => void
   /** Call when switching to tax-us lens to trigger fetch if needed. Returns true if fetch succeeded. */
   fetchTaxResults: (
     allTransactions: Transaction[],
@@ -26,10 +29,13 @@ export interface TaxLensState {
   ) => Record<string, string>
 }
 
-export function useTaxLens(): TaxLensState {
-  const [taxResults, setTaxResults] = useState<TaxResult[] | null>(null)
-  const [taxOverrides, setTaxOverrides] = useState<Record<string, TaxArea>>({})
+/** `saved` is the visit the page loaded with, whose answers and picks it starts from */
+export function useTaxLens(saved: Pick<SavedVisit, 'taxResults' | 'taxOverrides'> | null = null): TaxLensState {
+  const [taxResults, setTaxResults] = useState<TaxResult[] | null>(saved?.taxResults ?? null)
+  const [taxOverrides, setTaxOverrides] = useState<Record<string, TaxArea>>(saved?.taxOverrides ?? {})
   const [taxProgress, setTaxProgress] = useState<{ done: number; total: number } | null>(null)
+  // Counts resets, so answers to a run started before one are dropped
+  const resets = useRef(0)
 
   const taxColors = useMemo(
     () => Object.fromEntries(TAX_AREAS.map((a) => [a.id, a.color])),
@@ -68,6 +74,12 @@ export function useTaxLens(): TaxLensState {
     setTaxOverrides((prev) => ({ ...prev, [id]: taxArea }))
   }, [])
 
+  const reset = useCallback(() => {
+    resets.current++
+    setTaxResults(null)
+    setTaxOverrides({})
+  }, [])
+
   const fetchTaxResults = useCallback(async (
     allTransactions: Transaction[],
     apiKey: string,
@@ -81,6 +93,7 @@ export function useTaxLens(): TaxLensState {
     setTaxProgress({ done: 0, total: allTransactions.length })
     const controller = new AbortController()
     abortRef.current = controller
+    const resetsAtStart = resets.current
     try {
       // Lazy, as in useCategorization: the tax lens and the Anthropic SDK it imports load on
       // first use, not with the page
@@ -94,6 +107,8 @@ export function useTaxLens(): TaxLensState {
         (done, total) => setTaxProgress({ done, total }),
         controller.signal,
       )
+      // A run cancelled during its last batches still answers: not for a visit forgotten meanwhile
+      if (resets.current !== resetsAtStart) return false
       setTaxResults(results)
       const declined = results.filter((r) => r.declined).length
       if (declined > 0) setError(declinedNotice(declined, 'tax'))
@@ -117,6 +132,7 @@ export function useTaxLens(): TaxLensState {
     taxColors,
     taxCategoryMap,
     handleTaxOverride,
+    reset,
     fetchTaxResults,
     filteredTaxCategoryMap,
   }

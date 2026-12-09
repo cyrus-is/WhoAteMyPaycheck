@@ -15,6 +15,8 @@ import { classifyByMerchant } from './lib/merchantLookup'
 import { classifyByDictionary, loadMerchantDict } from './lib/merchantDict'
 import { storeApiKey } from './lib/apiKey'
 import { DEMO_SAMPLE_PATH } from './lib/demoData'
+import 'fake-indexeddb/auto'
+import { savedVisits } from './lib/savedVisit'
 
 // These tests render the whole app (the demo dataset, the Sankey), which can take seconds on a
 // busy machine: the 1 s default wait made them fail on timing alone.
@@ -388,5 +390,90 @@ describe('App — demo mode', () => {
     })
     expect(screen.queryByText(/Viewing sample data/)).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Try with sample data' })).toBeInTheDocument()
+  })
+})
+
+describe('App — saving between visits', () => {
+  let fetchSpy: ReturnType<typeof vi.fn>
+  const demoCsv = readFileSync(resolve(__dirname, '../public/samples/sfbay-mid-career-tech-couple/checking.csv'), 'utf8')
+  const summary = (container: HTMLElement) => container.querySelector('.file-summary')?.textContent ?? null
+  const kept = async () => (await savedVisits.load()).visit
+
+  beforeEach(async () => {
+    vi.stubGlobal('localStorage', createMemoryStorage())
+    vi.stubGlobal('sessionStorage', createMemoryStorage())
+    localStorage.setItem('whoatemypaycheck:how-it-works-seen', '1')
+    fetchSpy = vi.fn((url: string) => {
+      if (url === DEMO_SAMPLE_PATH) return Promise.resolve(new Response(demoCsv))
+      return Promise.reject(new Error('unexpected network request in test'))
+    })
+    vi.stubGlobal('fetch', fetchSpy)
+    await savedVisits.forget()
+  })
+
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    vi.restoreAllMocks()
+  })
+
+  it('opens the next visit on the files and names kept, until the visit is forgotten', async () => {
+    const first = render(<App saved={await savedVisits.load()} />)
+    await dropFile(first.container, loadSampleFile('amex-gold.csv'))
+    await dropFile(first.container, loadSampleFile('chase-checking.csv'))
+    await waitFor(() => expect(screen.getByText('Whose accounts are these?')).toBeInTheDocument())
+    const checking = screen.getByText(/^chase-checking\.csv · /).closest('label')!.querySelector('input')!
+    fireEvent.change(checking, { target: { value: 'John Doe' } })
+    fireEvent.blur(checking)
+    expect(screen.getByText('Saved in this browser for your next visit')).toBeInTheDocument()
+    await waitFor(async () => expect(Object.values((await kept())?.names ?? {})).toContain('John Doe'))
+    const before = summary(first.container)
+    first.unmount()
+    // As a visit that used the tax lens keeps them
+    const visit = (await kept())!
+    const id = visit.files[0].transactions[0].id
+    await savedVisits.save({ ...visit, taxResults: [{ id, taxArea: 'schedule-a', ambiguous: false }], taxOverrides: { [id]: 'schedule-c' } })
+
+    const next = render(<App saved={await savedVisits.load()} />)
+    expect(summary(next.container)).toBe(before)
+    // Two people named, the card member and John Doe: there is a choice between them again
+    expect(screen.getByRole('combobox', { name: 'Whose spending' })).toBeInTheDocument()
+
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true)
+    fireEvent.click(screen.getByRole('button', { name: 'Forget this visit' }))
+    expect(summary(next.container)).toBe(before)
+    fireEvent.click(screen.getByRole('button', { name: 'Forget this visit' }))
+    expect(confirm).toHaveBeenLastCalledWith(expect.stringContaining('Forget this visit?'))
+    expect(summary(next.container)).toBeNull()
+    expect(screen.queryByRole('combobox', { name: 'Whose spending' })).not.toBeInTheDocument()
+    expect(await kept()).toBeNull()
+
+    // Nothing of the forgotten visit is kept with the next file dropped
+    await dropFile(next.container, loadSampleFile('bofa-credit-card.csv'))
+    await waitFor(async () => expect((await kept())?.files.map((f) => f.name)).toEqual(['bofa-credit-card.csv']))
+    expect(await kept()).toMatchObject({ names: {}, taxResults: null, taxOverrides: {} })
+    next.unmount()
+    await savedVisits.forget()
+
+    // Forgotten for good: the next page opens empty
+    const after = render(<App saved={await savedVisits.load()} />)
+    expect(summary(after.container)).toBeNull()
+    expect(screen.getByRole('button', { name: 'Try with sample data' })).toBeInTheDocument()
+  })
+
+  it('never keeps the sample data', async () => {
+    render(<App saved={await savedVisits.load()} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Try with sample data' }))
+    await waitFor(() => expect(screen.getByText(/Viewing sample data/)).toBeInTheDocument())
+    expect(screen.queryByText('Saved in this browser for your next visit')).not.toBeInTheDocument()
+    await new Promise((resolve) => setTimeout(resolve, 600))
+    expect(await kept()).toBeNull()
+  })
+
+  it("says when this browser can't keep the visit", async () => {
+    const { container } = render(<App saved={{ visit: null, canSave: false }} />)
+    await dropFile(container, loadSampleFile('bofa-credit-card.csv'))
+    await waitFor(() => expect(screen.getByText("Not saved: this browser can't keep it")).toBeInTheDocument())
+    await new Promise((resolve) => setTimeout(resolve, 600))
+    expect(await kept()).toBeNull()
   })
 })

@@ -37,7 +37,7 @@ Corrections are kept in this browser: the same row gets your category again when
 
 ### Whose spending
 
-With more than one account or card loaded, **Whose accounts are these?** lets you name the person each one is for, or Shared for a joint account. An export that names its card member, such as an authorized user's charges on the primary's card statement, starts with that name on each card. Once two people are named, **Whose spending** shows one person's rows in every view: the Sankey, the transaction table, insights, recurring subscriptions and the tax lens. The budget covers everyone, so it's hidden while one person is shown. Names last until you close the page.
+With more than one account or card loaded, **Whose accounts are these?** lets you name the person each one is for, or Shared for a joint account. An export that names its card member, such as an authorized user's charges on the primary's card statement, starts with that name on each card. Once two people are named, **Whose spending** shows one person's rows in every view: the Sankey, the transaction table, insights, recurring subscriptions and the tax lens. The budget covers everyone, so it's hidden while one person is shown. Names are kept with your visit.
 
 ### Budget vs actual
 
@@ -73,7 +73,8 @@ The tax lens flags transactions that could fit multiple IRS categories for your 
 - The only outbound network call is to the Claude API for transaction categorization
 - That call sends merchant names and amounts only — **account numbers and cardholder names are never sent**
 - Your Claude API key is stored only in your browser — in `sessionStorage` by default (cleared when you close the tab), or in `localStorage` if you check "Remember my key" (kept on this device until you clear it). It is never sent anywhere except Anthropic's API
-- Your category corrections are kept in this browser's `localStorage` under hashed keys, so no description, amount or date is stored readable. **Forget all** in the transaction table clears them. Your transactions themselves aren't kept: reload the CSVs on your next visit
+- Your category corrections are kept in this browser's `localStorage` under hashed keys, so no description, amount or date is stored readable. **Forget all** in the transaction table clears them
+- Your visit is kept in this browser's IndexedDB, on this device, so the page opens on it next time: the files you loaded, their transactions as read, their categories, the names you gave accounts and cards, and the tax lens's answers. The transactions include any balances, account or card numbers and card member names the export has, which the app uses to recognize the same rows in a later export. None of it is sent anywhere. Raw CSV rows, files that couldn't be read and the sample data aren't kept. **Forget this visit**, beside the file count, clears it, as does clearing this site's data in your browser. On a shared computer, forget the visit before you leave
 - No analytics, no telemetry, no server of any kind
 
 This is the core design constraint, not an afterthought. The reason the app exists is that connecting real bank credentials to a third party is a significant trust ask. CSV export sidesteps that entirely.
@@ -101,6 +102,7 @@ You'll need a Claude API key from [console.anthropic.com](https://console.anthro
 2. Drag your CSV exports onto the drop zone — you can load multiple files at once
 3. Click **Categorize with Claude**
 4. Use the date range buttons to filter by period; hover expense nodes for vendor breakdowns
+5. Come back later: the page opens on what you loaded, kept in this browser. **Forget this visit** clears it
 
 ### Supported CSV formats
 

@@ -3,13 +3,16 @@ import type { LoadedFile, Transaction } from '../lib/types'
 import type { Holder, Names } from '../lib/people'
 import { fold, hasUnnamed, holderKey, holdersNamed, holdersOf, peopleIn, resolveNames, settleNames, withName } from '../lib/people'
 
+const NO_NAMES: Names = {}
+
 /**
  * Whose rows are shown: the names the user gives accounts and cards, and the person chosen. Names
- * last until the page closes. The choice applies only while two or more people are named, which is
- * when the app offers it; one that names no one any more shows everyone.
+ * are kept with the visit (lib/savedVisit.ts): `saved` is those the page loaded with. The choice
+ * applies only while two or more people are named, which is when the app offers it; one that names
+ * no one any more shows everyone.
  */
-export function usePeople(transactions: Transaction[], files: LoadedFile[]) {
-  const [typed, setNames] = useState<Names>({})
+export function usePeople(transactions: Transaction[], files: LoadedFile[], saved: Names = NO_NAMES) {
+  const [typed, setNames] = useState<Names>(saved)
   const [chosen, choose] = useState<string | null>(null)
 
   // Every loaded row, duplicates included, so each account lists all of its exports
@@ -46,6 +49,8 @@ export function usePeople(transactions: Transaction[], files: LoadedFile[]) {
   }, [])
 
   return {
+    /** The names as typed, by file and holder: what a saved visit keeps */
+    typed,
     /** Every account and card loaded */
     holders,
     /** The names as they apply now, by holder key */

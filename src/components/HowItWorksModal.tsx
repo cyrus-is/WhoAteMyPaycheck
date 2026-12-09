@@ -99,7 +99,9 @@ export function HowItWorksModal({ open, onClose }: HowItWorksModalProps) {
             This is a fully client-side app. Your CSV files are parsed locally in your browser — no
             upload, no server, no account. The only outbound request is to Anthropic's Claude API
             for categorization, and even then we only send merchant names and amounts (never account
-            numbers, balances, or personal details).
+            numbers, balances, or personal details). What you load is kept in this browser, on this
+            device, for your next visit; <strong>Forget this visit</strong>, beside the file count,
+            clears it.
           </p>
         </section>
 

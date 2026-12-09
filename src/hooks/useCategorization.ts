@@ -3,18 +3,18 @@ import type { LoadedFile } from '../lib/types'
 import type { CategorizationMode } from '../components/CategorizationModeSelector'
 import { readCsvFile } from '../lib/readCsv'
 import { detectFormat, parseTransactions } from '../lib/parser'
+import { continueIdsPast, newFileId } from '../lib/ids'
 import { loadMerchantDict } from '../lib/merchantDict'
 import { classifyOffline } from '../lib/classifyOffline'
 import { sameExport, uniqueName } from '../lib/dedupe'
 import { mergeCategorization } from '../lib/mergeCategorization'
+import type { SavedVisit } from '../lib/savedVisit'
 import { declinedNotice } from '../lib/claudeRequest'
 import type { CorrectionInfo, Corrections } from '../lib/corrections'
 import {
   NO_CORRECTIONS, correctedCategories, correctionCount, correctionInfo, loadCorrections, merchantHash, rowHash, saveCorrections,
   uncorrectedCategory, watchCorrections,
 } from '../lib/corrections'
-
-let fileCounter = 0
 
 type AppState = 'idle' | 'loading' | 'categorizing' | 'done'
 
@@ -65,10 +65,15 @@ export interface CategorizationState {
 
 /**
  * `keepCorrections` false (sample data) applies corrections without keeping them; turning it back
- * on drops those and takes up the kept ones again.
+ * on drops those and takes up the kept ones again. `saved` is the visit the page loaded with, whose
+ * files and categorization modes it starts from.
  */
-export function useCategorization(apiKey: string, keepCorrections = true): CategorizationState {
-  const [files, setFiles] = useState<LoadedFile[]>([])
+export function useCategorization(apiKey: string, keepCorrections = true, saved: SavedVisit | null = null): CategorizationState {
+  const [files, setFiles] = useState<LoadedFile[]>(() => {
+    // Files dropped later get ids the restored ones don't have
+    if (saved) continueIdsPast(saved.files)
+    return saved?.files ?? []
+  })
   const [error, setError] = useState<string | null>(null)
   const [appState, setAppState] = useState<AppState>('idle')
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null)
@@ -76,8 +81,8 @@ export function useCategorization(apiKey: string, keepCorrections = true): Categ
   const [storageWorks, setStorageWorks] = useState(true)
   // The corrections as of the latest change, for a change made before the state catches up
   const latest = useRef(corrections)
-  const [categorizationMode, setCategorizationMode] = useState<CategorizationMode>('simple')
-  const [lastCategorizedMode, setLastCategorizedMode] = useState<CategorizationMode | null>(null)
+  const [categorizationMode, setCategorizationMode] = useState<CategorizationMode>(saved?.categorizationMode ?? 'simple')
+  const [lastCategorizedMode, setLastCategorizedMode] = useState<CategorizationMode | null>(saved?.lastCategorizedMode ?? null)
   const abortRef = useRef<AbortController | null>(null)
 
   // Rows an earlier export of the same account already holds (lib/dedupe.ts) are left out
@@ -170,7 +175,7 @@ export function useCategorization(apiKey: string, keepCorrections = true): Categ
         newFiles.map(async (f): Promise<LoadedFile> => {
           const { headers, rows, noHeaderRow } = await readCsvFile(f)
           const failed = (parseError: string): LoadedFile => ({
-            id: `file-${++fileCounter}`,
+            id: newFileId(),
             name: f.name,
             rawHeaders: headers,
             rawRows: rows,
@@ -188,7 +193,7 @@ export function useCategorization(apiKey: string, keepCorrections = true): Categ
               )
             }
             return {
-              id: `file-${++fileCounter}`,
+              id: newFileId(),
               name: f.name,
               rawHeaders: headers,
               transactions,

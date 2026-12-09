@@ -7,6 +7,9 @@ import { act, renderHook } from '@testing-library/react'
 import { readFileSync } from 'fs'
 import { resolve } from 'path'
 import { useCategorization } from './useCategorization'
+import { newFileId, newTransactionId } from '../lib/ids'
+import type { SavedVisit } from '../lib/savedVisit'
+import type { Transaction } from '../lib/types'
 
 function loadSampleFile(filename: string): File {
   const content = readFileSync(resolve(__dirname, '../../sample-data', filename), 'utf8')
@@ -783,5 +786,39 @@ describe('useCategorization — corrections kept between visits', () => {
     } finally {
       vi.doUnmock('../lib/categorize')
     }
+  })
+})
+
+describe('useCategorization — a saved visit', () => {
+  it('starts from the files and modes kept, and gives files dropped later ids of their own', async () => {
+    // Kept with the ids this page would give next, as a fresh page's would be: a file dropped now
+    // would share them unless the ids continue past the kept ones
+    const file = Number(newFileId().split('-')[1]) + 1
+    const first = Number(newTransactionId().split('-')[1]) + 1
+    const row = (n: number): Transaction => ({
+      id: `tx-${n}`, date: new Date(2024, 0, n), description: 'CORNER GROCER', amount: 80, type: 'debit',
+      category: 'Groceries', subcategory: 'Supermarket', sourceFile: 'checking.csv',
+    })
+    const saved: SavedVisit = {
+      files: [{ id: `file-${file}`, name: 'checking.csv', rawHeaders: ['Date', 'Description', 'Debit', 'Credit'], transactions: [row(first), row(first + 1)] }],
+      categorizationMode: 'detailed',
+      lastCategorizedMode: 'detailed',
+      names: {},
+      taxResults: null,
+      taxOverrides: {},
+    }
+
+    const { result } = renderHook(() => useCategorization('', true, saved))
+    expect(result.current.files).toEqual(saved.files)
+    expect(result.current.categorizationMode).toBe('detailed')
+    expect(result.current.lastCategorizedMode).toBe('detailed')
+    expect(result.current.hasCategorized).toBe(true)
+
+    await act(async () => {
+      await result.current.handleFiles([debitCreditFile('savings.csv', ['03/01/2024,ZQXV KIOSK,4.00,', '03/02/2024,ZQXV KIOSK,5.00,'])])
+    })
+    expect(result.current.files).toHaveLength(2)
+    const ids = result.current.files.flatMap((f) => [f.id, ...f.transactions.map((t) => t.id)])
+    expect(new Set(ids).size).toBe(ids.length)
   })
 })
