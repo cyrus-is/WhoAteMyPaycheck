@@ -66,7 +66,7 @@ export function useCategorization(apiKey: string): CategorizationState {
   const hasCategorized = allTransactions.some((tx) => (tx.beforeTransfer ?? tx).subcategory !== '')
 
   const parseFailedFiles = files.filter(
-    (f) => (f.rawRows?.length ?? 0) > 0 && f.transactions.length === 0,
+    (f) => f.parseError !== undefined || ((f.rawRows?.length ?? 0) > 0 && f.transactions.length === 0),
   )
 
   const modeChanged =
@@ -103,10 +103,25 @@ export function useCategorization(apiKey: string): CategorizationState {
     try {
       const loaded = await Promise.all(
         newFiles.map(async (f): Promise<LoadedFile> => {
-          const { headers, rows } = await readCsvFile(f)
+          const { headers, rows, noHeaderRow } = await readCsvFile(f)
+          const failed = (parseError: string): LoadedFile => ({
+            id: `file-${++fileCounter}`,
+            name: f.name,
+            rawHeaders: headers,
+            rawRows: rows,
+            transactions: [],
+            parseError,
+          })
           try {
             const mapping = detectFormat(headers, rows)
             const { transactions, skippedRows } = parseTransactions(f.name, rows, mapping)
+            if (transactions.length === 0) {
+              return failed(
+                skippedRows > 0
+                  ? `no row could be read: ${skippedRows} had an unreadable date or amount, or no description`
+                  : 'no transaction rows',
+              )
+            }
             return {
               id: `file-${++fileCounter}`,
               name: f.name,
@@ -114,14 +129,9 @@ export function useCategorization(apiKey: string): CategorizationState {
               transactions,
               ...(skippedRows > 0 ? { skippedRows } : {}),
             }
-          } catch {
-            return {
-              id: `file-${++fileCounter}`,
-              name: f.name,
-              rawHeaders: headers,
-              rawRows: rows,
-              transactions: [],
-            }
+          } catch (err) {
+            if (noHeaderRow) return failed("no header row naming its columns, and they couldn't be told apart by what they hold")
+            return failed(err instanceof Error ? err.message : String(err))
           }
         }),
       )

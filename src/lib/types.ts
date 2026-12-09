@@ -12,10 +12,16 @@ export interface Transaction {
    *  Monzo's "Category" column) — raw bank vocabulary, not yet mapped to our taxonomy.
    *  See lib/bankCategory.ts. */
   bankCategory?: string
-  /** The values of the export's columns that tell two otherwise identical rows apart, when it has
-   *  any (a posting date beside the transaction date, a running balance, a reference number, the
-   *  card or account): see parser.ts IDENTITY_PATTERNS and lib/dedupe.ts rowKey. */
-  identity?: string
+  /** The values of the export's columns that tell two otherwise identical rows apart, in column
+   *  order, when it has any (a posting date beside the transaction date, a running balance, a
+   *  reference number, the card or account); a value is blank where the row has none (a pending
+   *  row's balance). See parser.ts IDENTITY_PATTERNS and lib/dedupe.ts. */
+  identity?: string[]
+  /** The running balance after this row, in cents, when the export has one and the row shows it;
+   *  lib/dedupe.ts uses it to tell whether two exports are of one account */
+  balanceCents?: number
+  /** A brokerage trade (a row with a quantity): money moved between cash and holdings, a transfer */
+  trade?: true
   /** Set when this transaction's category/subcategory was assigned by the bank-category
    *  harvester (lib/bankCategory.ts) rather than the merchant dictionary, cache, or
    *  Claude — those layers don't tag a source yet. */
@@ -40,8 +46,10 @@ export interface LoadedFile {
   /** Present only when format detection failed (shown in RawTable). Dropped after successful parse. */
   rawRows?: Record<string, string>[]
   transactions: Transaction[]
-  /** Number of rows skipped due to unparseable dates */
+  /** Number of rows skipped: their date or amount couldn't be read, or a row with an amount had no description */
   skippedRows?: number
+  /** Why the file couldn't be read (no date, description or amount column; no rows), when it couldn't */
+  parseError?: string
 }
 
 export type Category =

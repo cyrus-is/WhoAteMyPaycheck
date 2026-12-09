@@ -1,0 +1,6 @@
+Posting Date,Transaction Date,Amount,Credit Debit Indicator,type,Category,Description
+01/03/2024,01/02/2024,82.15,Debit,Debit Card,Groceries,CORNER GROCER ANYTOWN
+01/05/2024,01/05/2024,2500.00,Credit,ACH,Paycheck,ACME CORP PAYROLL
+01/09/2024,01/08/2024,41.20,Debit,Debit Card,Gas,FUEL STOP 4411
+01/12/2024,01/12/2024,120.40,Debit,ACH,Utilities,CITY POWER UTILITY
+01/16/2024,01/16/2024,12.00,Credit,Debit Card,Refunds,CORNER GROCER RETURN

@@ -747,14 +747,15 @@ export function detectTransfers(transactions: Transaction[]): Set<string> {
     // payment sent coming back isn't one, a payment received taken back is.
     const flagged = isPeerPayment(tx.description)
       ? (tx.type === 'credit') !== isPeerReturned(tx.description, tx.type) || isAppTopUp(tx.description)
-      : isCardLine(tx) || TRANSFER_PATTERNS.some((p) => p.test(tx.description))
+      : tx.trade === true || isCardLine(tx) || TRANSFER_PATTERNS.some((p) => p.test(tx.description))
     if (flagged) {
       transferIds.add(tx.id)
     }
   }
 
   const paired = new Set(netted)
-  for (const [debitId, creditId] of pairAcrossFiles(transactions.filter((tx) => !netted.has(tx.id)))) {
+  // A trade is the user's own money moving within one account: never another account's partner
+  for (const [debitId, creditId] of pairAcrossFiles(transactions.filter((tx) => !netted.has(tx.id) && !tx.trade))) {
     transferIds.add(debitId)
     transferIds.add(creditId)
     paired.add(debitId)

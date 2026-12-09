@@ -18,6 +18,10 @@ Test CSVs covering the main parsing edge cases. Drop any of these into the app t
 - **amex-gold** — parenthetical negative amounts `(NNN)` = expense; positive = payment; `AUTOPAY PAYMENT` should be detected as transfer
 - **monzo-uk** — DD/MM/YYYY dates trigger auto-detection; `Name` column for description; `Paid out (GBP)` / `Paid in (GBP)` for amounts; lots of irrelevant columns
 
+## `formats/` — export layouts
+
+Synthetic rows in layouts modeled on published bank exports, each read through the real path (bytes → text → header row → mapping → transactions) by `src/lib/formats.test.ts`: a checking export whose first column is `Details`, one with a summary block above the header, a credit union's with account lines above it and an unsigned amount beside a `Debit`/`Credit` column, a brokerage cash account's, cards with `Trans. Date` and with a `Merchant` column, a UK counter-party layout, rows with declined and reverted states, a file with no header row, a lightly used card, `CR`/`DR` amounts, Windows-1252 and UTF-8 with a byte-order mark. They are not part of the golden corpus below.
+
 ## Multi-file test
 
 Load `chase-checking.csv` + `credit-union-checking.csv` together. The `TRANSFER TO SAVINGS` (Chase) and `TRANSFER TO SAVINGS` (credit union) entries on the same dates with $500 should be matched as cross-file transfers by the amount-matching heuristic.
