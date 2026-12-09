@@ -16,7 +16,7 @@
  */
 import { build } from 'vite'
 import { gzipSync } from 'node:zlib'
-import type { OutputChunk, RollupOutput } from 'rollup'
+import type { Rolldown } from 'vite'
 
 const MAX_DICT_CHUNK_GZIP_BYTES = 90 * 1024
 
@@ -45,8 +45,8 @@ async function main(): Promise<void> {
   // entry-chunk size relative to a real `vite build` CLI run.
   process.env.NODE_ENV = 'production'
   const result = await build({ logLevel: 'silent', mode: 'production' })
-  const output = (Array.isArray(result) ? result[0] : result) as RollupOutput
-  const chunks = output.output.filter((o): o is OutputChunk => o.type === 'chunk')
+  const output = (Array.isArray(result) ? result[0] : result) as Rolldown.RolldownOutput
+  const chunks = output.output.filter((o): o is Rolldown.OutputChunk => o.type === 'chunk')
 
   const dictChunk = chunks.find((c) => c.moduleIds.some((id) => id.includes('merchantDict.generated.json')))
   if (!dictChunk) {
