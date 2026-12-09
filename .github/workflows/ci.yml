@@ -6,6 +6,9 @@ on:
   pull_request:
     branches: [main]
 
+permissions:
+  contents: read
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -23,3 +26,64 @@ jobs:
       - run: npm test -- --run
       - run: npm run build
       - run: npm run check:bundle-size
+
+      - if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/upload-artifact@v7
+        with:
+          name: dist
+          path: dist/
+          retention-days: 7
+
+  # Every push to main that passes the checks above goes to staging, the same
+  # build the checks ran on. infra/staging.yaml says how staging is set up.
+  deploy-staging:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: staging
+      url: https://staging.whoatemypaycheck.com
+    concurrency:
+      group: deploy-staging
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      id-token: write
+
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: dist
+          path: dist
+
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: us-east-1
+          mask-aws-account-id: true
+
+      - name: Find the bucket and distribution
+        id: stack
+        run: |
+          aws cloudformation describe-stacks --stack-name wamp-staging \
+            --query 'Stacks[0].Outputs[?OutputKey==`BucketName` || OutputKey==`DistributionId`].[OutputKey,OutputValue]' \
+            --output text | while read -r key value; do echo "$key=$value" >> "$GITHUB_OUTPUT"; done
+
+      # Hashed files never change, so browsers may keep them; every other file
+      # is checked on each visit. They go up first, so the new index.html never
+      # names a file that isn't there yet. Nothing is deleted, so a page opened
+      # before this deploy can still load the chunks it asks for later.
+      - name: Upload the build
+        env:
+          BUCKET: ${{ steps.stack.outputs.BucketName }}
+        run: |
+          : "${BUCKET:?the stack has no BucketName output}"
+          aws s3 sync dist/assets "s3://$BUCKET/assets" --cache-control 'public, max-age=31536000, immutable'
+          aws s3 cp dist "s3://$BUCKET" --recursive --exclude 'assets/*' --cache-control 'public, max-age=0, must-revalidate'
+
+      - name: Refresh CloudFront
+        env:
+          DISTRIBUTION_ID: ${{ steps.stack.outputs.DistributionId }}
+        run: |
+          : "${DISTRIBUTION_ID:?the stack has no DistributionId output}"
+          aws cloudfront create-invalidation --distribution-id "$DISTRIBUTION_ID" --paths '/*'

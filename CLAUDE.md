@@ -43,7 +43,9 @@ WhoAteMyPaycheck/
 │   └── commands/               # Claude Code slash commands
 ├── .github/
 │   └── workflows/
-│       └── ci.yml              # lint → test → build on every push
+│       └── ci.yml              # lint → test → build on every push; main then deploys to staging
+├── infra/
+│   └── staging.yaml            # CloudFormation for staging.whoatemypaycheck.com
 ├── package.json
 ├── tsconfig.json
 ├── vite.config.ts
@@ -60,7 +62,7 @@ WhoAteMyPaycheck/
 | AI | Claude API via @anthropic-ai/sdk — lazy-loaded, BYOK |
 | Styling | Plain CSS — single global stylesheet, dark theme |
 | Testing | Vitest — 17 test files, 364+ tests |
-| Hosting | Static (no backend required) |
+| Hosting | Static (no backend required): S3 + CloudFront. Each push to `main` deploys to staging.whoatemypaycheck.com once CI passes; production is deployed by hand |
 
 ## Commands
 
