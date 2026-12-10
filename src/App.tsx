@@ -32,7 +32,6 @@ import { clearTaxCache } from './lib/lenses/taxCache'
 import { PeoplePanel } from './components/PeoplePanel'
 import type { Transaction } from './lib/types'
 import { HowItWorksModal } from './components/HowItWorksModal'
-import { getHowItWorksSeen } from './lib/howItWorksSeen'
 import { AnomalyInsights } from './components/AnomalyInsights'
 import { detectAnomalies } from './lib/anomaly'
 import { RecurringPanel } from './components/RecurringPanel'
@@ -54,7 +53,7 @@ export function App({ saved = NOTHING_KEPT }: AppProps) {
   const [dateRange, setDateRange] = useState<DateRange>({ start: '', end: '' })
   const [mergeThreshold, setMergeThreshold] = useState(0.02)
   const [activeLens, setActiveLens] = useState<LensId>('spending')
-  const [showHowItWorks, setShowHowItWorks] = useState<boolean>(() => !getHowItWorksSeen())
+  const [showHowItWorks, setShowHowItWorks] = useState(false)
   const [isDemoMode, setIsDemoMode] = useState(false)
   const [demoLoading, setDemoLoading] = useState(false)
   const [hiddenCategories, setHiddenCategories] = useState<Set<string>>(() => {

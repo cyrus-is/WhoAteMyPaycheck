@@ -1,5 +1,4 @@
 import { useEffect, useState } from 'react'
-import { markHowItWorksSeen } from '../lib/howItWorksSeen'
 import { API_KEY_GUIDE_PATH } from '../lib/pages'
 
 const SLIDES = [
@@ -58,15 +57,10 @@ export function HowItWorksModal({ open, onClose }: HowItWorksModalProps) {
   const prev = () => setSlide((s) => (s - 1 + SLIDES.length) % SLIDES.length)
   const next = () => setSlide((s) => (s + 1) % SLIDES.length)
 
-  const handleClose = () => {
-    markHowItWorksSeen()
-    onClose()
-  }
-
   return (
-    <div className="hiw-backdrop" onClick={handleClose} role="dialog" aria-modal="true" aria-label="How WhoAteMyPaycheck works">
+    <div className="hiw-backdrop" onClick={onClose} role="dialog" aria-modal="true" aria-label="How WhoAteMyPaycheck works">
       <div className="hiw-modal" onClick={(e) => e.stopPropagation()}>
-        <button className="hiw-close" onClick={handleClose} aria-label="Close">✕</button>
+        <button className="hiw-close" onClick={onClose} aria-label="Close">✕</button>
 
         {/* Scrolls under the close button, which stays in the corner */}
         <div className="hiw-scroll">
@@ -170,7 +164,7 @@ export function HowItWorksModal({ open, onClose }: HowItWorksModalProps) {
             </ol>
           </section>
 
-          <button className="hiw-cta" onClick={handleClose}>Got it</button>
+          <button className="hiw-cta" onClick={onClose}>Got it</button>
         </div>
       </div>
     </div>
