@@ -85,7 +85,6 @@ describe('App — offline-first categorization', () => {
   beforeEach(() => {
     vi.stubGlobal('localStorage', createMemoryStorage())
     vi.stubGlobal('sessionStorage', createMemoryStorage())
-    localStorage.setItem('whoatemypaycheck:how-it-works-seen', '1')
     fetchSpy = vi.fn(() => Promise.reject(new Error('unexpected network request in test')))
     vi.stubGlobal('fetch', fetchSpy)
   })
@@ -252,7 +251,6 @@ describe('App — demo mode', () => {
   beforeEach(() => {
     vi.stubGlobal('localStorage', createMemoryStorage())
     vi.stubGlobal('sessionStorage', createMemoryStorage())
-    localStorage.setItem('whoatemypaycheck:how-it-works-seen', '1')
     fetchSpy = vi.fn((url: string) => {
       if (url === DEMO_SAMPLE_PATH) return Promise.resolve(new Response(demoCsv))
       return Promise.reject(new Error('unexpected network request in test'))
@@ -289,6 +287,17 @@ describe('App — demo mode', () => {
     expect(screen.queryByText(/Viewing sample data/)).not.toBeInTheDocument()
     expect(screen.queryByText('Transactions')).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Try with sample data' })).toBeInTheDocument()
+  })
+
+  it('opens a first visit on the page, not on How it works, and shows How it works when asked', () => {
+    render(<App />)
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Try with sample data' })).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'How it works' }))
+    expect(screen.getByRole('dialog', { name: 'How WhoAteMyPaycheck works' })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }))
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   })
 
   it('clears the demo transactions (not just the label) once the user drops their own file', async () => {
@@ -414,7 +423,6 @@ describe('App — saving between visits', () => {
   beforeEach(async () => {
     vi.stubGlobal('localStorage', createMemoryStorage())
     vi.stubGlobal('sessionStorage', createMemoryStorage())
-    localStorage.setItem('whoatemypaycheck:how-it-works-seen', '1')
     fetchSpy = vi.fn((url: string) => {
       if (url === DEMO_SAMPLE_PATH) return Promise.resolve(new Response(demoCsv))
       return Promise.reject(new Error('unexpected network request in test'))
