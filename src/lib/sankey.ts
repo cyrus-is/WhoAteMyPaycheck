@@ -381,9 +381,10 @@ function pushId(map: Map<string, string[]>, key: string, id: string): void {
 /**
  * The most nodes any one column of the chart holds. Columns are placed as
  * d3-sankey's left alignment places them: a node sits one column to the right
- * of the furthest node that flows into it.
+ * of the furthest node that flows into it. With `sinksLast`, as its justified
+ * alignment places them: a node no flow leaves goes in the last column.
  */
-export function largestColumn(data: SankeyData): number {
+export function largestColumn(data: SankeyData, sinksLast = false): number {
   const targetsOf = new Map<string, string[]>()
   for (const link of data.links) {
     const targets = targetsOf.get(link.source) ?? []
@@ -403,6 +404,11 @@ export function largestColumn(data: SankeyData): number {
     }
     current = next
   }
+  if (sinksLast) {
+    // As d3-sankey's sankeyJustify draws them: a node no flow leaves goes in the last column
+    const last = Math.max(0, ...column.values())
+    for (const id of column.keys()) if (!targetsOf.has(id)) column.set(id, last)
+  }
   const counts = new Map<number, number>()
   for (const depth of column.values()) counts.set(depth, (counts.get(depth) ?? 0) + 1)
   return Math.max(0, ...counts.values())
@@ -410,12 +416,13 @@ export function largestColumn(data: SankeyData): number {
 
 /**
  * The height to lay the chart out in: at least `minHeight`, and tall enough
- * that the gaps between nodes take at most half of the fullest column.
+ * that the gaps between nodes take at most half of the fullest column, with
+ * columns placed as {@link largestColumn} places them.
  * d3-sankey fits a column by shrinking those gaps, and the flows get what is
  * left, so a column of many nodes in a short chart leaves the flows none.
  */
-export function sankeyLayoutHeight(data: SankeyData, minHeight: number, nodePadding: number): number {
-  const gaps = Math.max(0, largestColumn(data) - 1) * nodePadding
+export function sankeyLayoutHeight(data: SankeyData, minHeight: number, nodePadding: number, sinksLast = false): number {
+  const gaps = Math.max(0, largestColumn(data, sinksLast) - 1) * nodePadding
   return Math.max(minHeight, 2 * gaps)
 }
 

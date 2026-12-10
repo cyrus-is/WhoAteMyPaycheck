@@ -34,6 +34,7 @@ describe('SankeyChart', () => {
         disconnect() {}
       },
     )
+    const original = Object.getOwnPropertyDescriptor(SVGElement.prototype, 'getComputedTextLength')
     Object.defineProperty(SVGElement.prototype, 'getComputedTextLength', {
       configurable: true,
       value: () => 50,
@@ -48,7 +49,8 @@ describe('SankeyChart', () => {
       expect([...sizes]).toEqual(['12px'])
     } finally {
       vi.unstubAllGlobals()
-      delete (SVGElement.prototype as { getComputedTextLength?: unknown }).getComputedTextLength
+      if (original) Object.defineProperty(SVGElement.prototype, 'getComputedTextLength', original)
+      else delete (SVGElement.prototype as { getComputedTextLength?: unknown }).getComputedTextLength
     }
   })
 

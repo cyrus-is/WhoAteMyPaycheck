@@ -60,4 +60,11 @@ describe('placeCompactLabel', () => {
     const short = place({ label: 'Spending', value: 5, x0: 100, x1: 116, y0: 0, y1: 20 }, columns)
     expect(short.isConnected || short.parentNode !== null).toBe(false)
   })
+
+  it("runs the first column's label up its node in a chart of two columns, leaving the gap to the last's", () => {
+    const first = place({ label: 'Spending', value: 5, x0: 0, x1: 16, y0: 0, y1: 200 }, [0, 284])
+    expect(first.getAttribute('transform')).toBe('rotate(-90 8 100)')
+    const last = place({ label: 'Rent', value: 900, x0: 284, x1: 300, y0: 10, y1: 30 }, [0, 284])
+    expect(last.getAttribute('text-anchor')).toBe('end')
+  })
 })

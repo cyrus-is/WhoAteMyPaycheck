@@ -51,6 +51,12 @@ describe('spreadColumns', () => {
     expect(xs(list)).toEqual([0, 16 + first, 16 + first + 16 + MIDDLE_GAP, 284])
   })
 
+  it('leaves the columns where they are when there is no room for the gaps between them', () => {
+    const list = nodes([0, [50]], [20, [0]], [40, [0]], [60, [50]])
+    spreadColumns(list, 76, (d) => d.width)
+    expect(xs(list)).toEqual([0, 20, 40, 60])
+  })
+
   it('leaves fewer than three columns where they are', () => {
     const list = nodes([0, [50]], [284, [50]])
     spreadColumns(list, 300, (d) => d.width)

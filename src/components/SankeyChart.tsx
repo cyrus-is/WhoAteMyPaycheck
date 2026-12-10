@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { select } from 'd3-selection'
 import type { BaseType } from 'd3-selection'
-import { sankey, sankeyLinkHorizontal, sankeyLeft } from 'd3-sankey'
+import { sankey, sankeyLinkHorizontal, sankeyLeft, sankeyJustify } from 'd3-sankey'
 import type { SankeyNodeMinimal, SankeyLinkMinimal } from 'd3-sankey'
 import { sankeyLayoutHeight } from '../lib/sankey'
 import { spreadColumns } from '../lib/sankeyColumns'
@@ -69,15 +69,17 @@ const COMPACT_NODE_PADDING = 20
 
 export function SankeyChart({ data, mergeThreshold, onMergeThresholdChange, onSelect, width = DEFAULT_WIDTH, height = DEFAULT_HEIGHT, budgetOverlay }: SankeyChartProps) {
   const svgRef = useRef<SVGSVGElement>(null)
-  const wrapRef = useRef<HTMLDivElement>(null)
+  const [wrap, setWrap] = useState<HTMLDivElement | null>(null)
   const tooltipRef = useRef<HTMLDivElement>(null)
   const [tooltip, setTooltip] = useState<TooltipState | null>(null)
-  const available = useElementWidth(wrapRef)
+  const available = useElementWidth(wrap)
   const compact = available !== null && available > 0 && available < COMPACT_BELOW
   const drawWidth = compact ? available : width
   const margin = compact ? COMPACT_MARGIN : MARGIN
   const nodePadding = compact ? COMPACT_NODE_PADDING : NODE_PADDING
-  const innerHeight = sankeyLayoutHeight(data, height - margin.top - margin.bottom, nodePadding)
+  // On a phone every node no flow leaves, such as Savings, goes in the last column, where there's
+  // room for its label beside it; a middle column has only enough to run a label up its node
+  const innerHeight = sankeyLayoutHeight(data, height - margin.top - margin.bottom, nodePadding, compact)
   const svgHeight = innerHeight + margin.top + margin.bottom
 
   // After tooltip renders, clamp to viewport edges so it never clips off-screen
@@ -124,7 +126,7 @@ export function SankeyChart({ data, mergeThreshold, onMergeThresholdChange, onSe
 
     const sankeyLayout = sankey<D3Node, D3Link>()
       .nodeId((d) => d.id)
-      .nodeAlign(sankeyLeft)
+      .nodeAlign(compact ? sankeyJustify : sankeyLeft)
       .nodeWidth(16)
       .nodePadding(nodePadding)
       .extent([
@@ -194,9 +196,9 @@ export function SankeyChart({ data, mergeThreshold, onMergeThresholdChange, onSe
         const totalVal = scaleNodes.reduce((s, d) => s + (d.value ?? 0), 0)
         const globalScale = totalVal > 0 ? totalPx / totalVal : 0
 
-        if (globalScale === 0) return
+        // With no scale there's no overlay, but the nodes and labels below are still drawn
         const overlayGroup = g.append('g').attr('class', 'budget-overlay')
-        expenseNodes.forEach((d) => {
+        if (globalScale > 0) expenseNodes.forEach((d) => {
           const category = d.id.slice(4)
           const budgeted = budgetOverlay[category]
           if (budgeted === undefined || budgeted <= 0) return
@@ -345,7 +347,7 @@ export function SankeyChart({ data, mergeThreshold, onMergeThresholdChange, onSe
           />
         </div>
       </div>
-      <div className="sankey-svg-wrap" ref={wrapRef}>
+      <div className="sankey-svg-wrap" ref={setWrap}>
         <svg
           ref={svgRef}
           viewBox={`0 0 ${drawWidth} ${svgHeight}`}

@@ -1,4 +1,4 @@
-/** A laid-out chart node, as d3-sankey leaves it: its left and right edges, and what its label says */
+/** A laid-out chart node, as d3-sankey leaves it: its left and right edges */
 export interface ColumnNode {
   x0?: number
   x1?: number
@@ -16,7 +16,8 @@ export const LABEL_PADDING = 10
  * column's in the gap before it. When both fit, each gap gets its labels' width and the rest is
  * shared. Otherwise the side that needs less gets what it needs, up to 60%, and the other side the
  * rest, so one long name on one side can't take the room from all the names on the other. Gaps
- * between middle columns get {@link MIDDLE_GAP}. Fewer than three columns are left alone.
+ * between middle columns get {@link MIDDLE_GAP}. Fewer than three columns, or too little room for
+ * those gaps, are left alone.
  *
  * @param labelWidth how wide a node's label is, in the units of the layout
  */
@@ -28,6 +29,7 @@ export function spreadColumns<T extends ColumnNode>(nodes: T[], innerWidth: numb
   const left = need(columns[0])
   const right = need(columns[columns.length - 1])
   const room = innerWidth - columns.length * nodeWidth - (columns.length - 3) * MIDDLE_GAP
+  if (room <= 0) return
   const firstGap = left + right <= room ? left + (room - left - right) / 2 : shareRoom(left, right, room)
   const last = columns.length - 1
   const xs = columns.map((_, i) =>
