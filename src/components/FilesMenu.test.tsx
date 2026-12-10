@@ -5,6 +5,7 @@ import { FilesMenu } from './FilesMenu'
 import type { FileSummary } from '../lib/fileSummary'
 import type { CardGap } from '../lib/fileCoverage'
 import type { Holder } from '../lib/people'
+import type { KeptKey } from './ForgetKey'
 import type { BarStatus } from './saveStatus'
 
 const checking: FileSummary = { id: 'f1', name: 'checking.csv', count: 104, duplicates: 0, skipped: 0, first: '2026-01-01', last: '2026-03-31' }
@@ -16,11 +17,13 @@ const holders: Holder[] = [
   { key: 'card.csv\u0000', account: 'card.csv', files: ['card.csv'], rows: 41 },
 ]
 
-function show(files: FileSummary[], status: BarStatus = 'saved', busy = false, gaps: CardGap[] = []) {
+function show(files: FileSummary[], status: BarStatus = 'saved', busy = false, gaps: CardGap[] = [], kept: KeptKey | null = null) {
   const on = { onRemove: vi.fn(), onAdd: vi.fn(), onForget: vi.fn(), onPutAway: vi.fn(), onDelete: vi.fn(() => Promise.resolve()) }
   const naming = { holders, names: { 'card.csv\u0000': 'Sam' }, people: ['Sam'], name: vi.fn() }
-  render(<FilesMenu files={files} status={status} busy={busy} naming={naming} gaps={gaps} {...on} />)
-  return { ...on, name: naming.name }
+  const view = render(<FilesMenu files={files} status={status} busy={busy} naming={naming} gaps={gaps} kept={kept} {...on} />)
+  const rerender = (keptNow: KeptKey | null) =>
+    view.rerender(<FilesMenu files={files} status={status} busy={busy} naming={naming} gaps={gaps} kept={keptNow} {...on} />)
+  return { ...on, name: naming.name, rerender }
 }
 
 const row = (name: string) => screen.getByText(name).closest('li')!
@@ -180,5 +183,32 @@ describe('FilesMenu', () => {
   it('offers Delete my data with the example too, for what an earlier visit kept', () => {
     show([checking], 'example')
     expect(screen.getByRole('button', { name: 'Delete my data' })).toBeInTheDocument()
+  })
+
+  it('offers to forget the Claude key only with one kept, saying whether it is remembered or for this tab', () => {
+    const { rerender } = show([checking])
+    expect(screen.queryByRole('button', { name: 'Forget my key' })).not.toBeInTheDocument()
+    expect(screen.queryByText(/Your Claude key/)).not.toBeInTheDocument()
+
+    rerender({ remembered: true, forget: vi.fn() })
+    expect(screen.getByText('Your Claude key is kept in this browser.')).toBeInTheDocument()
+    rerender({ remembered: false, forget: vi.fn() })
+    expect(screen.getByText('Your Claude key is kept in this browser for this tab.')).toBeInTheDocument()
+  })
+
+  it('forgets only the key, and says so in its place', () => {
+    const forget = vi.fn()
+    const { rerender, onForget, onDelete } = show([checking], 'saved', false, [], { remembered: true, forget })
+    fireEvent.click(screen.getByRole('button', { name: 'Forget my key' }))
+    expect(forget).toHaveBeenCalledTimes(1)
+    rerender(null)
+    expect(screen.queryByRole('button', { name: 'Forget my key' })).not.toBeInTheDocument()
+    expect(screen.getByRole('status')).toHaveTextContent('Your Claude key is forgotten.')
+    expect(screen.getByRole('status')).toHaveFocus()
+    expect(onForget).not.toHaveBeenCalled()
+    expect(onDelete).not.toHaveBeenCalled()
+    // A key given again is offered again
+    rerender({ remembered: false, forget })
+    expect(screen.getByRole('button', { name: 'Forget my key' })).toBeInTheDocument()
   })
 })

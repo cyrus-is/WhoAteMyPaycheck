@@ -39,8 +39,13 @@ const MAX_DICT_CHUNK_GZIP_BYTES = 90 * 1024
 // that each stayed within the epsilon. 144818 is CI's measurement of that change (#86). Raised
 // from 144818 for opening a category in the chart: the subcategory list (lib/taxonomy.ts) loads
 // with the chart that opens a category into it, with the chart's code to open and close one,
-// adding about 1.2 KB. Measured on macOS on top of #86 (145718 B), plus the 340 B above.
-const BASELINE_ENTRY_GZIP_BYTES = 146058
+// adding about 1.2 KB. Measured on macOS on top of #86 (145718 B), plus the 340 B above. Raised
+// from 146058 for the files menu's checks and Delete my data: lib/fileCoverage.ts (the months an
+// account misses, the cards it pays that aren't loaded) counts toward the files button's "N to
+// check", and hooks/useDeleteData.ts listens in every tab for another tab deleting, so both load
+// with the page, adding about 1 KB; the menu itself now loads on its first click. Measured on
+// macOS on top of #89 (148275 B), plus the 340 B above.
+const BASELINE_ENTRY_GZIP_BYTES = 148615
 const MAX_ENTRY_GZIP_GROWTH_BYTES = 2048
 
 function kb(bytes: number): string {

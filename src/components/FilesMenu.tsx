@@ -10,6 +10,8 @@ import { FileRow } from './FileRow'
 import { FileWhose } from './FileWhose'
 import type { Naming } from './FileWhose'
 import { DeleteData } from './DeleteData'
+import { ForgetKey } from './ForgetKey'
+import type { KeptKey } from './ForgetKey'
 import type { BarStatus } from './saveStatus'
 import { NOT_SAVED } from './saveStatus'
 
@@ -27,6 +29,8 @@ interface FilesMenuProps {
   onAdd: (files: File[]) => void
   onForget: () => void
   onPutAway: () => void
+  /** The Claude API key kept in this browser, to forget on its own. Null with none */
+  kept: KeptKey | null
   /** Delete my data: everything the app keeps in this browser (hooks/useDeleteData.ts) */
   onDelete: () => Promise<void>
 }
@@ -35,9 +39,9 @@ interface FilesMenuProps {
  * The files loaded, opened from the top bar's files button: each with its rows, days, what there
  * is to say of it, whose it is, and Remove. Then the cards they pay that aren't loaded, Add more
  * files and the guide to downloading them; Forget this visit, or for the example, Put the example
- * away; and Delete my data
+ * away; Forget my key, with one kept; and Delete my data
  */
-export function FilesMenu({ files, status, busy, naming, gaps, onRemove, onAdd, onForget, onPutAway, onDelete }: FilesMenuProps) {
+export function FilesMenu({ files, status, busy, naming, gaps, onRemove, onAdd, onForget, onPutAway, kept, onDelete }: FilesMenuProps) {
   const heading = useRef<HTMLHeadingElement>(null)
   const example = status === 'example'
   const span = filesSpan(files)
@@ -105,6 +109,7 @@ export function FilesMenu({ files, status, busy, naming, gaps, onRemove, onAdd, 
             <button type="button" className="files-menu__forget" onClick={forget}>Forget this visit</button>
           </>
         )}
+        <ForgetKey kept={kept} />
         <DeleteData onDelete={onDelete} />
       </div>
     </>

@@ -112,6 +112,8 @@ const filesName = (files: number) => new RegExp(`^${files} files?, \\d+ transact
 const filesButton = (files: number) => screen.getByRole('button', { name: filesName(files) })
 const findFilesButton = (files: number) => screen.findByRole('button', { name: filesName(files) })
 const anyFilesButton = () => screen.queryByRole('button', { name: /^\d+ files?, / })
+/** The files menu the top bar's files button opens */
+const menu = () => document.getElementById(anyFilesButton()!.getAttribute('aria-controls')!)!
 /** Opens the files menu from the top bar, once its code has loaded: it loads on the first click */
 async function openFilesMenu() {
   fireEvent.click(screen.getByRole('button', { name: /^\d+ files?, / }))
@@ -703,7 +705,6 @@ describe('App — the welcome screen', () => {
 
 describe('App — the top bar and the files menu', () => {
   const demoCsv = readFileSync(resolve(__dirname, '../public/samples/sfbay-mid-career-tech-couple/checking.csv'), 'utf8')
-  const menu = () => document.getElementById(anyFilesButton()!.getAttribute('aria-controls')!)!
 
   beforeEach(async () => {
     vi.stubGlobal('localStorage', createMemoryStorage())
@@ -1178,6 +1179,28 @@ describe('App — saving between visits', () => {
     await openFilesMenu()
     expect(screen.getByRole('combobox', { name: 'Whose: amex-gold.csv' })).toHaveDisplayValue('Jane')
     expect(screen.getByRole('combobox', { name: 'Whose: chase-checking.csv' })).toHaveDisplayValue('Shared')
+  })
+
+  it.each([true, false])('forgets the Claude key from the files menu, and nothing else (remembered: %s)', async (remember) => {
+    const saved = await keptVisitOf(['amex-gold.csv', 'chase-checking.csv'])
+    storeApiKey('sk-ant-test-key', remember)
+    saveBudget({
+      id: 'budget-1', name: '2024 Budget', generatedAt: '2025-01-01T00:00:00.000Z', sourceRange: { start: '2024-01-01', end: '2024-12-31' },
+      income: [], expenses: [], totalIncome: 0, totalExpenses: 0,
+    })
+    render(<App saved={saved} />)
+    await openFilesMenu()
+    expect(within(menu()).getByText(remember ? 'Your Claude key is kept in this browser.' : 'Your Claude key is kept in this browser for this tab.'))
+      .toBeInTheDocument()
+    fireEvent.click(within(menu()).getByRole('button', { name: 'Forget my key' }))
+    expect(getStoredApiKey()).toBe('')
+    expect(within(menu()).getByText('Your Claude key is forgotten.')).toBeInTheDocument()
+    expect(loadBudget()).not.toBeNull()
+    expect(await kept()).not.toBeNull()
+    // Without a key, the menu offers none to forget
+    fireEvent.keyDown(document.body, { key: 'Escape' })
+    await openFilesMenu()
+    expect(within(menu()).queryByRole('button', { name: 'Forget my key' })).not.toBeInTheDocument()
   })
 
   it('deletes everything this browser keeps from the files menu, and reloads, saving nothing more first', async () => {

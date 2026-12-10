@@ -813,6 +813,11 @@ body {
   color: var(--orange-400);
 }
 
+/* Forget my key's line, set apart from Forget this visit above it (ForgetKey.tsx) */
+.files-menu__key {
+  margin-top: 8px;
+}
+
 .files-menu__forget,
 .files-menu__away {
   min-height: 40px;

@@ -103,8 +103,9 @@ export function HowItWorksModal({ open, onClose }: HowItWorksModalProps) {
               money went in or out (never account numbers, balances, or personal details). What you load is
               kept in this browser, on this device, for your next visit. In the files menu at the top,{' '}
               <strong>Forget this visit</strong> clears it, and keeps your corrections and budget;{' '}
-              <strong>Delete my data</strong> deletes everything the app keeps in this browser, your
-              corrections, budget and API key included.
+              <strong>Forget my key</strong> forgets only your API key; <strong>Delete my data</strong>{' '}
+              deletes everything the app keeps in this browser, your corrections, budget and API key
+              included.
             </p>
           </section>
 

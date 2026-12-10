@@ -112,7 +112,7 @@ What lives where:
 - Budget → `localStorage` (survives page refresh)
 - Categorization cache → `sessionStorage` (keyed by the prompt, type and description)
 - Tax cache → `sessionStorage` (keyed by description+amount+type)
-- API key → `sessionStorage` by default; `localStorage` when "Remember my key" is checked
+- API key → `sessionStorage` by default; `localStorage` when "Remember my key" is checked. Forgotten on Claude's cards or with the files menu's **Forget my key** (`components/ForgetKey.tsx`, given the key by `useSorting`)
 - Hidden categories → `localStorage`
 - Category corrections → `localStorage` (`lib/corrections.ts`): by row and by merchant, under hashed keys so no bank data is stored readable; transactions themselves are kept only with the visit (below)
 - Names of accounts and cards (whose spending, set in the files menu's Whose) → kept with the visit

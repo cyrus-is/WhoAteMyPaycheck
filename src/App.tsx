@@ -186,7 +186,7 @@ export function App({ saved = NOTHING_KEPT }: AppProps) {
         menu={<LazyPart>
           <FilesMenu files={files} status={status} busy={busy} naming={people} gaps={gaps} onRemove={actions.handleRemove}
             onAdd={actions.handleDroppedFiles} onForget={actions.handleForgetVisit} onPutAway={actions.handleDismissDemo}
-            onDelete={deleteData} />
+            kept={sorting.key} onDelete={deleteData} />
         </LazyPart>} />
 
       {/* Hidden, not gone, while the Sort screen shows: the table and chart stay as they were left */}
