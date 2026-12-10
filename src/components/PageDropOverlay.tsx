@@ -10,7 +10,7 @@ export function PageDropOverlay({ shown }: PageDropOverlayProps) {
   if (!shown) return null
   return (
     <div className="page-drop" aria-hidden="true">
-      <div className="page-drop__frame">
+      <div className="page-drop__box">
         <p className="page-drop__text">Drop to add these files</p>
       </div>
     </div>

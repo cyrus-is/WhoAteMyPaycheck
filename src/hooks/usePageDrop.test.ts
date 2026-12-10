@@ -1,6 +1,6 @@
 import { afterEach, describe, it, expect, vi } from 'vitest'
-import { fireEvent, renderHook } from '@testing-library/react'
-import { usePageDrop } from './usePageDrop'
+import { act, fireEvent, renderHook } from '@testing-library/react'
+import { QUIET_MS, usePageDrop } from './usePageDrop'
 
 const csv = new File(['Date,Description,Amount\n'], 'checking.csv', { type: 'text/csv' })
 
@@ -11,8 +11,9 @@ const text = () => ({ dataTransfer: { types: ['text/plain'], files: [], dropEffe
 
 function renderDrop(accepting = true) {
   const onFiles = vi.fn()
-  const hook = renderHook(({ accepting }) => usePageDrop(onFiles, accepting), { initialProps: { accepting } })
-  return { onFiles, ...hook }
+  const onBusy = vi.fn()
+  const hook = renderHook(({ accepting }) => usePageDrop(onFiles, accepting, onBusy), { initialProps: { accepting } })
+  return { onFiles, onBusy, ...hook }
 }
 
 /** Nested elements on the page, as the drag moves over them */
@@ -26,6 +27,7 @@ function nested() {
 
 afterEach(() => {
   document.body.innerHTML = ''
+  vi.useRealTimers()
 })
 
 describe('usePageDrop', () => {
@@ -98,18 +100,74 @@ describe('usePageDrop', () => {
     expect(result.current.dragging).toBe(false)
   })
 
-  it("keeps a drop from the browser while files are read or Claude works, but doesn't take its files", () => {
-    const { onFiles, result, rerender } = renderDrop(false)
+  it("says no to a drop while files are read or Claude works, and tells of one the browser makes anyway, without taking its files", () => {
+    const { onFiles, onBusy, result, rerender } = renderDrop(false)
 
     fireEvent.dragEnter(document.body, dragging())
     expect(result.current.dragging).toBe(false)
-    expect(fireEvent.dragOver(document.body, dragging())).toBe(false)
+    const over = dragging()
+    // Still prevented, so the browser doesn't open the file: the drop effect is what says no
+    expect(fireEvent.dragOver(document.body, over)).toBe(false)
+    expect(over.dataTransfer.dropEffect).toBe('none')
     expect(fireEvent.drop(document.body, dropping([csv]))).toBe(false)
     expect(onFiles).not.toHaveBeenCalled()
+    expect(onBusy).toHaveBeenCalledTimes(1)
 
-    // Done during a drag: the overlay comes up, and the drop is taken
+    // Done during a drag: the overlay comes up, the cursor offers a copy, and the drop is taken
     fireEvent.dragEnter(document.body, dragging())
     rerender({ accepting: true })
+    expect(result.current.dragging).toBe(true)
+    const again = dragging()
+    fireEvent.dragOver(document.body, again)
+    expect(again.dataTransfer.dropEffect).toBe('copy')
+    fireEvent.drop(document.body, dropping([csv]))
+    expect(onFiles).toHaveBeenCalledWith([csv])
+    expect(onBusy).toHaveBeenCalledTimes(1)
+  })
+
+  it('goes once dragovers stop, when the browser missed the leave of a drag flicked off the window', () => {
+    vi.useFakeTimers()
+    const { result } = renderDrop()
+    const { outer } = nested()
+    fireEvent.dragEnter(document.body, dragging())
+    fireEvent.dragEnter(outer, dragging())
+
+    // Held still over the page, a drag keeps sending dragovers
+    for (let t = 0; t < 3 * QUIET_MS; t += 50) {
+      act(() => vi.advanceTimersByTime(50))
+      fireEvent.dragOver(outer, dragging())
+    }
+    expect(result.current.dragging).toBe(true)
+
+    // Off the window with no leave: nothing more comes
+    act(() => vi.advanceTimersByTime(QUIET_MS - 1))
+    expect(result.current.dragging).toBe(true)
+    act(() => vi.advanceTimersByTime(1))
+    expect(result.current.dragging).toBe(false)
+
+    // Counting starts again: one enter and one leave are the whole of the next drag
+    fireEvent.dragEnter(outer, dragging())
+    expect(result.current.dragging).toBe(true)
+    fireEvent.dragLeave(outer, dragging())
+    expect(result.current.dragging).toBe(false)
+  })
+
+  it('leaves to the browser a drag that starts on the page, such as its logo, which Chrome says carries files', () => {
+    const { onFiles, onBusy, result } = renderDrop()
+    const logo = document.body.appendChild(document.createElement('img'))
+
+    fireEvent.dragStart(logo)
+    expect(fireEvent.dragEnter(document.body, dragging())).toBe(true)
+    expect(fireEvent.dragOver(document.body, dragging())).toBe(true)
+    expect(result.current.dragging).toBe(false)
+    expect(fireEvent.drop(document.body, dropping([new File([''], 'favicon.svg', { type: 'image/svg+xml' })]))).toBe(true)
+    expect(onFiles).not.toHaveBeenCalled()
+    expect(onBusy).not.toHaveBeenCalled()
+
+    // Once it ends, dropped or not, files from outside are taken again
+    fireEvent.dragStart(logo)
+    fireEvent.dragEnd(logo)
+    fireEvent.dragEnter(document.body, dragging())
     expect(result.current.dragging).toBe(true)
     fireEvent.drop(document.body, dropping([csv]))
     expect(onFiles).toHaveBeenCalledWith([csv])
@@ -139,7 +197,7 @@ describe('usePageDrop', () => {
   it('gives a drop to the onFiles of the latest render', () => {
     const first = vi.fn()
     const latest = vi.fn()
-    const { rerender } = renderHook(({ onFiles }) => usePageDrop(onFiles, true), { initialProps: { onFiles: first } })
+    const { rerender } = renderHook(({ onFiles }) => usePageDrop(onFiles, true, vi.fn()), { initialProps: { onFiles: first } })
     rerender({ onFiles: latest })
     fireEvent.drop(document.body, dropping([csv]))
     expect(first).not.toHaveBeenCalled()

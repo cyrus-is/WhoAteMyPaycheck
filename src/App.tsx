@@ -101,7 +101,12 @@ export function App({ saved = NOTHING_KEPT }: AppProps) {
     cat, tax, forgetKept: keeping.forget, apiKey, isDemoMode, setIsDemoMode, setDemoLoading, setActiveLens, clearDateRange,
   })
   const busy = cat.appState === 'categorizing' || cat.appState === 'loading' || demoLoading
-  const { dragging } = usePageDrop(actions.handleDroppedFiles, !busy)
+  // A drop on the page closes How it works, so what came of it shows
+  const { dragging } = usePageDrop(
+    (files) => { setShowHowItWorks(false); actions.handleDroppedFiles(files) },
+    !busy,
+    () => { setShowHowItWorks(false); actions.handleDropWhileBusy() },
+  )
 
   const { data: sankeyData, empty: sankeyIsEmpty, spendingCategories } = useChart({
     loaded: cat.allTransactions.length > 0, rows: filteredTransactions, overrides: cat.overrides, lens: activeLens,

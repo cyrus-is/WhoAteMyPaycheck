@@ -22,12 +22,16 @@ interface VisitActionsInput {
 export interface VisitActions {
   /** Files dropped anywhere on the page or chosen: the text files load, and the rest are named */
   handleDroppedFiles: (files: File[]) => void
+  /** Files dropped while others are read or Claude works: they aren't taken, and the user is told so */
+  handleDropWhileBusy: () => void
   handleTryDemo: () => Promise<void>
   handleDismissDemo: () => void
   handleForgetVisit: () => void
   /** Shows a view; the tax lens's first one asks Claude, and the spending view comes back if that fails */
   handleLensChange: (lens: LensId) => Promise<void>
 }
+
+export const STILL_WORKING = "Still working on your files. Drop these again when it's done."
 
 /** What the user does to the visit as a whole: add files, try or dismiss the sample, forget it, change the view */
 export function useVisitActions({
@@ -53,6 +57,10 @@ export function useVisitActions({
       cat.handleFiles(csv)
     }
     if (refused.length > 0) cat.setError(notCsvMessage(refused))
+  }
+
+  function handleDropWhileBusy() {
+    cat.setError(STILL_WORKING)
   }
 
   async function handleTryDemo() {
@@ -97,5 +105,5 @@ export function useVisitActions({
     }
   }
 
-  return { handleDroppedFiles, handleTryDemo, handleDismissDemo, handleForgetVisit, handleLensChange }
+  return { handleDroppedFiles, handleDropWhileBusy, handleTryDemo, handleDismissDemo, handleForgetVisit, handleLensChange }
 }

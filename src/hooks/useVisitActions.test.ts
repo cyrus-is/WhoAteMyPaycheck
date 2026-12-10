@@ -5,7 +5,7 @@ import { readFileSync } from 'fs'
 import { resolve } from 'path'
 import { useCategorization } from './useCategorization'
 import { useTaxLens } from './useTaxLens'
-import { useVisitActions } from './useVisitActions'
+import { STILL_WORKING, useVisitActions } from './useVisitActions'
 import { DEMO_SAMPLE_PATH } from '../lib/demoData'
 import type { LensId } from '../lib/lenses/types'
 
@@ -112,6 +112,14 @@ describe('useVisitActions — files dropped or chosen', () => {
     expect(result.current.isDemoMode).toBe(false)
     expect(clearDateRange).toHaveBeenCalledTimes(1)
     await waitFor(() => expect(loaded()).toEqual(['bofa-credit-card.csv']))
+  })
+
+  it('says to drop files again when they came while others were read, loading none of them', () => {
+    const { result, loaded } = renderActions()
+    act(() => result.current.actions.handleDropWhileBusy())
+    expect(result.current.cat.error).toBe("Still working on your files. Drop these again when it's done.")
+    expect(result.current.cat.error).toBe(STILL_WORKING)
+    expect(loaded()).toEqual([])
   })
 
   it('loads more files of your own beside the ones already loaded', async () => {
