@@ -22,8 +22,10 @@ export function useSaveVisit(visit: SavedVisit | null, canSave: boolean, store: 
   const loaded = useRef(visit)
   // The save waiting out the delay, to be made at once if the page goes away first
   const pending = useRef<(() => void) | null>(null)
-  // Set once everything kept is deleted (Delete my data): this page saves nothing more, as it goes
+  // Set while everything kept is deleted (Delete my data): this page saves nothing more, as it goes
   const ended = useRef(false)
+  // Counted up when deleting failed, so the visit shown now is saved again (end)
+  const [resumed, setResumed] = useState(0)
 
   useEffect(() => {
     if (!canSave || visit === null || visit === loaded.current || ended.current) return
@@ -44,7 +46,7 @@ export function useSaveVisit(visit: SavedVisit | null, canSave: boolean, store: 
       clearTimeout(timer)
       if (pending.current === write) pending.current = null
     }
-  }, [visit, canSave, store])
+  }, [visit, canSave, store, resumed])
 
   useEffect(() => {
     const flush = () => pending.current?.()
@@ -72,15 +74,24 @@ export function useSaveVisit(visit: SavedVisit | null, canSave: boolean, store: 
   }, [canSave, store])
 
   /**
-   * Forgets the visit kept, as forget does, and saves nothing more from this page, not even a save
-   * waiting out its delay: everything kept is being deleted, here or in another tab. A save already
-   * under way is made before the forgetting, which follows it on the one connection
+   * Deletes the visit kept and saves nothing more from this page, not even a save waiting out its
+   * delay: everything kept is being deleted, here or in another tab. It waits on the delete even
+   * when this page couldn't read the store (a visit may be kept there all the same), so the page
+   * isn't reloaded before it's done. A save already under way is made before the delete, which
+   * follows it on the one connection. If the browser refuses the delete, this page saves again,
+   * the visit it shows now included, and the refusal is passed on
    */
   const end = useCallback(async () => {
     ended.current = true
     pending.current = null
-    await forget()
-  }, [forget])
+    try {
+      await store.forget()
+    } catch (error) {
+      ended.current = false
+      setResumed((count) => count + 1)
+      throw error
+    }
+  }, [store])
 
   return { status: canSave ? status : ('off' as const), forget, end }
 }

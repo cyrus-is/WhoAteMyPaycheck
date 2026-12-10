@@ -27,6 +27,7 @@ import { useSorting } from './hooks/useSorting'
 import { usePageDrop } from './hooks/usePageDrop'
 import { useFocusOnArrival } from './hooks/useFocusOnArrival'
 import { useDeleteData } from './hooks/useDeleteData'
+import { hasKeptData } from './lib/deleteData'
 import type { SavedVisit, VisitOnLoad } from './lib/savedVisit'
 import { PeoplePanel } from './components/PeoplePanel'
 import { AnomalyInsights } from './components/AnomalyInsights'
@@ -36,6 +37,8 @@ import { ErrorBoundary } from './components/ErrorBoundary'
 import { Welcome } from './components/Welcome'
 import { AppFrame } from './components/AppFrame'
 import { TopBar } from './components/TopBar'
+import { FilesMenu } from './components/FilesMenu'
+import { NamingContext } from './hooks/useNaming'
 import { summarizeFiles } from './lib/fileSummary'
 import { unloadedCards } from './lib/fileCoverage'
 import { SortLine } from './components/SortLine'
@@ -45,7 +48,6 @@ import { LazyPart } from './components/LazyPart'
 // Each opens on a click, so each loads then, not with the page
 const SortScreen = lazy(() => import('./components/SortScreen').then((m) => ({ default: m.SortScreen })))
 const AiSetupCard = lazy(() => import('./components/AiSetupCard').then((m) => ({ default: m.AiSetupCard })))
-const FilesMenu = lazy(() => import('./components/FilesMenu').then((m) => ({ default: m.FilesMenu })))
 
 interface AppProps {
   /** The visit kept from last time (main.tsx loads it). Without one, nothing is kept */
@@ -78,7 +80,7 @@ export function App({ saved = NOTHING_KEPT }: AppProps) {
     [isDemoMode, demoLoading, cat.files, people.typed, tax.taxResults, tax.taxOverrides],
   )
   const keeping = useSaveVisit(visit, saved.canSave)
-  const deleteData = useDeleteData(keeping.end, cat.handleCancel, cat.setError)
+  const deleteData = useDeleteData(keeping.end, cat.handleCancel)
 
   const { range: dateRange, setRange: setDateRange, minDate, maxDate, clear: clearDateRange } = useDateRange(cat.allTransactions)
 
@@ -161,7 +163,7 @@ export function App({ saved = NOTHING_KEPT }: AppProps) {
       <AppFrame howItWorks={showHowItWorks} onCloseHowItWorks={handleCloseHowItWorks} dragging={dragging}>
         <Welcome onFiles={actions.handleDroppedFiles} onExample={actions.handleTryDemo} offerExample={cat.files.length === 0}
           exampleLoading={demoLoading} dragging={dragging} busy={busy} onHowItWorks={() => setShowHowItWorks(true)}
-          chooseRef={chooseButton}>
+          chooseRef={chooseButton} onDelete={hasKeptData() ? deleteData : undefined}>
           {notices}
           {cat.parseFailedFiles.length > 0 && (
             <div className="warn-banner">
@@ -183,11 +185,11 @@ export function App({ saved = NOTHING_KEPT }: AppProps) {
     <AppFrame howItWorks={showHowItWorks} onCloseHowItWorks={handleCloseHowItWorks} dragging={dragging}>
       <TopBar files={files} unloadedCards={gaps.length} status={status} busy={busy} onAdd={actions.handleDroppedFiles}
         filesButton={filesButton} onHowItWorks={() => setShowHowItWorks(true)}
-        menu={<LazyPart>
-          <FilesMenu files={files} status={status} busy={busy} naming={people} gaps={gaps} onRemove={actions.handleRemove}
+        menu={<NamingContext value={people}>
+          <FilesMenu files={files} status={status} busy={busy} gaps={gaps} onRemove={actions.handleRemove}
             onAdd={actions.handleDroppedFiles} onForget={actions.handleForgetVisit} onPutAway={actions.handleDismissDemo}
             kept={sorting.key} onDelete={deleteData} />
-        </LazyPart>} />
+        </NamingContext>} />
 
       {/* Hidden, not gone, while the Sort screen shows: the table and chart stay as they were left */}
       <main className="app-main" hidden={sorting.screen === 'sort'}>

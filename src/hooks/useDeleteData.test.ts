@@ -47,16 +47,23 @@ function visitOf(name: string): SavedVisit {
   }
 }
 
-/** One tab of the app: its visit kept through `store`, and Delete my data */
-function tab(store: ReturnType<typeof visitStore>, visit: SavedVisit | null = null) {
+/** One tab of the app: its visit kept through `store`, and Delete my data. `canSave` false: the store didn't answer on load */
+function tab(store: ReturnType<typeof visitStore>, visit: SavedVisit | null = null, canSave = true) {
   const reload = vi.fn()
   const cancel = vi.fn()
-  const failed = vi.fn()
   const view = renderHook(({ shown }) => {
-    const keeping = useSaveVisit(shown, true, store)
-    return useDeleteData(keeping.end, cancel, failed, reload)
+    const keeping = useSaveVisit(shown, canSave, store)
+    return useDeleteData(keeping.end, cancel, reload)
   }, { initialProps: { shown: visit } })
-  return { ...view, reload, cancel, failed }
+  /** Delete my data, as its button does: true once everything is deleted and the page reloads */
+  const deleteAll = async () => {
+    let deleted: boolean | undefined
+    await act(async () => {
+      deleted = await view.result.current()
+    })
+    return deleted
+  }
+  return { ...view, reload, cancel, deleteAll }
 }
 
 const anotherTabDeleted = () => act(() => {
@@ -93,11 +100,10 @@ describe('useDeleteData', () => {
     expect(sessionStorage.length).toBe(remember ? 2 : 3)
 
     const here = tab(store)
-    await act(() => here.result.current())
+    expect(await here.deleteAll()).toBe(true)
 
     expect(here.cancel).toHaveBeenCalled()
     expect(here.reload).toHaveBeenCalledTimes(1)
-    expect(here.failed).not.toHaveBeenCalled()
     expect(localStorage.length).toBe(0)
     expect(sessionStorage.length).toBe(0)
     // Each module finds nothing of its own
@@ -124,7 +130,7 @@ describe('useDeleteData', () => {
 
     // Tab A deletes, and reloads
     const a = tab(storeA)
-    await act(() => a.result.current())
+    expect(await a.deleteAll()).toBe(true)
     a.unmount()
     expect((await visitStore(() => idb).load()).visit).toBeNull()
     // What B's own tab keeps
@@ -151,13 +157,65 @@ describe('useDeleteData', () => {
     expect((await visitStore(() => idb).load()).visit).toBeNull()
   })
 
-  it("says so, and doesn't reload, when the browser won't delete the visit", async () => {
-    const store = visitStore(() => new IDBFactory())
+  it.each([true, false])('deletes the visit before it clears anything or reloads, however slow the store (canSave: %s)', async (canSave) => {
+    const idb = new IDBFactory()
+    const store = visitStore(() => idb)
     await store.load()
-    vi.spyOn(store, 'forget').mockRejectedValueOnce(new DOMException('lost', 'UnknownError'))
-    const here = tab(store)
-    await act(() => here.result.current())
-    expect(here.failed).toHaveBeenCalledWith(expect.stringMatching(/^This browser couldn't delete your saved files/))
+    expect(await store.save(visitOf('checking.csv'))).toBe('saved')
+    storeApiKey('sk-ant-test-key', true)
+    // The delete waits until it's let go
+    const forget = store.forget.bind(store)
+    let letGo!: () => void
+    vi.spyOn(store, 'forget').mockImplementation(() => new Promise<void>((go) => {
+      letGo = go
+    }).then(forget))
+
+    const here = tab(store, null, canSave)
+    let deleting!: Promise<boolean>
+    act(() => {
+      deleting = here.result.current()
+    })
+    await act(() => new Promise((wait) => setTimeout(wait, 50)))
+    // Nothing cleared, and no reload, while the visit's delete is under way
     expect(here.reload).not.toHaveBeenCalled()
+    expect(getStoredApiKey()).toBe('sk-ant-test-key')
+
+    letGo()
+    let deleted: boolean | undefined
+    await act(async () => {
+      deleted = await deleting
+    })
+    expect(deleted).toBe(true)
+    expect((await visitStore(() => idb).load()).visit).toBeNull()
+    expect(localStorage.length).toBe(0)
+    expect(here.reload).toHaveBeenCalledTimes(1)
+  })
+
+  it("clears nothing and doesn't reload when the browser won't delete the visit, and the tab keeps saving", async () => {
+    const idb = new IDBFactory()
+    const store = visitStore(() => idb)
+    await store.load()
+    storeApiKey('sk-ant-test-key', true)
+    saveBudget({
+      id: 'budget-1', name: 'Jan 2026 Budget', generatedAt: '2026-02-01T00:00:00.000Z', sourceRange: { start: '2026-01-01', end: '2026-01-31' },
+      income: [], expenses: [], totalIncome: 0, totalExpenses: 0,
+    })
+    sessionStorage.setItem('whoatemypaycheck:cat-cache', '{}')
+    const here = tab(store, visitOf('a.csv'))
+    // A change waiting out its delay when Delete my data is chosen
+    here.rerender({ shown: visitOf('b.csv') })
+    vi.spyOn(store, 'forget').mockRejectedValueOnce(new DOMException('lost', 'UnknownError'))
+
+    expect(await here.deleteAll()).toBe(false)
+    expect(here.reload).not.toHaveBeenCalled()
+    expect(here.cancel).not.toHaveBeenCalled()
+    expect(getStoredApiKey()).toBe('sk-ant-test-key')
+    expect(loadBudget()).not.toBeNull()
+    expect(sessionStorage.getItem('whoatemypaycheck:cat-cache')).toBe('{}')
+
+    // The change is saved after all, and the next one too
+    await waitFor(async () => expect((await visitStore(() => idb).load()).visit?.files[0].name).toBe('b.csv'))
+    here.rerender({ shown: visitOf('c.csv') })
+    await waitFor(async () => expect((await visitStore(() => idb).load()).visit?.files[0].name).toBe('c.csv'))
   })
 })

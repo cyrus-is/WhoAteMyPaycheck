@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { Holder } from '../lib/people'
 
 export interface NameFieldProps {
@@ -14,7 +14,9 @@ export interface NameFieldProps {
 /**
  * A new name for one account or card, opened from its Whose select. What's typed is kept here until
  * the field is left or Enter is pressed, so typing doesn't rebuild every view on each keystroke;
- * Escape drops it, and leaves the files menu open. Nothing typed names no one new.
+ * Escape drops it, and leaves the files menu open. A click outside the menu closes it, and the
+ * field with it, before the field hears it's left: what's typed is kept then too. Nothing typed
+ * names no one new.
  */
 export function NameField({ holder, label, onName, onDone }: NameFieldProps) {
   const [draft, setDraft] = useState('')
@@ -26,6 +28,17 @@ export function NameField({ holder, label, onName, onDone }: NameFieldProps) {
     if (keep && draft.trim() !== '') onName(holder, draft)
     onDone(byKey)
   }
+  // The name to keep if the field goes before it's done: refreshed as it's typed, and read as it goes
+  const typed = useRef<(() => void) | null>(null)
+  useEffect(() => {
+    typed.current = draft.trim() === '' ? null : () => onName(holder, draft)
+  }, [draft, holder, onName])
+  useEffect(() => {
+    const keepTyped = typed
+    return () => {
+      if (!done.current) keepTyped.current?.()
+    }
+  }, [])
   return (
     <input
       className="whose__field"

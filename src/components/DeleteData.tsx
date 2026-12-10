@@ -1,17 +1,21 @@
 import { useEffect, useId, useRef, useState } from 'react'
 
 interface DeleteDataProps {
-  /** Deletes everything the app keeps in this browser, and reloads the page (hooks/useDeleteData.ts) */
-  onDelete: () => Promise<void>
+  /** Deletes everything the app keeps in this browser and reloads the page: false if nothing could be (hooks/useDeleteData.ts) */
+  onDelete: () => Promise<boolean>
+  /** How its button looks where it is: the files menu's, by default, or the welcome screen's link */
+  buttonClass?: string
 }
 
 /**
- * Delete my data, at the foot of the files menu: one confirmation that says everything it deletes,
- * then the page reloads with nothing. Forget this visit, beside it, clears only the visit.
+ * Delete my data, at the foot of the files menu and on the welcome screen: one confirmation that
+ * says everything it deletes, then the page reloads with nothing. Forget this visit, beside it in
+ * the menu, clears only the visit.
  */
-export function DeleteData({ onDelete }: DeleteDataProps) {
+export function DeleteData({ onDelete, buttonClass = 'files-menu__forget' }: DeleteDataProps) {
   const [asking, setAsking] = useState(false)
   const [deleting, setDeleting] = useState(false)
+  const [failed, setFailed] = useState(false)
   const title = useId()
   const heading = useRef<HTMLHeadingElement>(null)
   const button = useRef<HTMLButtonElement>(null)
@@ -25,14 +29,20 @@ export function DeleteData({ onDelete }: DeleteDataProps) {
 
   const confirm = async () => {
     setDeleting(true)
-    await onDelete()
-    // Only when the browser refused: the page reloads otherwise
+    setFailed(false)
+    // Deleted, the page reloads
+    if (await onDelete()) return
     setDeleting(false)
+    setFailed(true)
+  }
+  const putAway = () => {
+    setFailed(false)
+    setAsking(false)
   }
 
   if (!asking) {
     return (
-      <button type="button" ref={button} className="files-menu__forget" onClick={() => setAsking(true)}>
+      <button type="button" ref={button} className={buttonClass} onClick={() => setAsking(true)}>
         Delete my data
       </button>
     )
@@ -50,11 +60,16 @@ export function DeleteData({ onDelete }: DeleteDataProps) {
         <li>your Claude API key, whether remembered or for this tab only</li>
       </ul>
       <p>Other tabs open on this app reload empty. This can&apos;t be undone.</p>
+      {failed && (
+        <p className="delete-data__failed" role="alert">
+          Nothing was deleted: this browser wouldn&apos;t let the app delete your saved files just now. Try again.
+        </p>
+      )}
       <div className="delete-data__actions">
         <button type="button" className="delete-data__yes" onClick={confirm} disabled={deleting}>
           {deleting ? 'Deleting…' : 'Delete everything'}
         </button>
-        <button type="button" className="files-menu__away" onClick={() => setAsking(false)} disabled={deleting}>
+        <button type="button" className="files-menu__away" onClick={putAway} disabled={deleting}>
           Cancel
         </button>
       </div>

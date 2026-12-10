@@ -338,6 +338,14 @@ body {
   color: var(--green-400);
 }
 
+.welcome__privacy-text {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+  min-width: 0;
+}
+
 .welcome__privacy p {
   font-size: 0.9375rem;
   line-height: 1.55;
@@ -361,6 +369,12 @@ body {
 
 .welcome__link:hover {
   color: var(--blue-400);
+}
+
+/* Delete my data, under the privacy line while something of an earlier visit is kept: after
+   .welcome__link, whose font it takes all but the size of */
+.welcome__delete {
+  font-size: 0.875rem;
 }
 
 .welcome .welcome__narrow,
@@ -873,6 +887,10 @@ body {
 
 .delete-data__list {
   padding-left: 1.25rem;
+}
+
+.delete-data__failed {
+  color: var(--orange-400);
 }
 
 .delete-data__actions {
@@ -3341,7 +3359,8 @@ a.app-header__hiw-btn {
   .files-menu__guide,
   .whose__select,
   .whose__field,
-  .delete-data__yes {
+  .delete-data__yes,
+  .welcome__delete {
     min-height: 44px;
   }
 

@@ -24,6 +24,20 @@ export function clearStorage(): void {
   clearSessionStorage()
 }
 
+/**
+ * Whether the app keeps anything in this browser's local storage or this tab's session storage:
+ * corrections, a budget, hidden categories, an API key, Claude's answers. The welcome screen offers
+ * Delete my data while it does, as after Forget this visit
+ */
+export function hasKeptData(): boolean {
+  try {
+    return localStorage.length > 0 || sessionStorage.length > 0
+  } catch {
+    // Blocked: nothing is kept there
+    return false
+  }
+}
+
 /** Clears this tab's session storage: Claude's answers for the tab, and the tab's API key */
 export function clearSessionStorage(): void {
   try {

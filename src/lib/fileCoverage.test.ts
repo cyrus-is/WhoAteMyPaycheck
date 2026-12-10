@@ -139,6 +139,33 @@ describe('unloadedCards', () => {
     ])
     expect(unloadedCards(files, {})).toEqual([{ fileId: 'id:checking.csv', issuer: 'American Express', count: 1, amount: 410 }])
   })
+
+  it('still counts a payment on such a day whose last four or issuer shows it is another card', () => {
+    const payments = [
+      `${day(2, 20)},Payment to Chase card ending in 4417,1200.00,`,
+      `${day(3, 20)},AMEX EPAYMENT ACH PMT,640.00,`,
+      `${day(3, 22)},CREDIT CARD PAYMENT,90.00,`,
+    ]
+    // The review's case: a Bank of America card's statement, with its payment lines, over those days
+    const bofa = card([...purchases('BOOK NOOK', [1, 2, 3, 4, 5]), `${day(2, 11)},PAYMENT - THANK YOU,,300.00`], 'bofa-credit-card.csv')
+    expect(unloadedCards(classifyOffline([checking(year(payments)), bofa]), {})).toEqual([
+      { fileId: 'id:checking.csv', lastFour: '4417', count: 1, amount: 1200 },
+      { fileId: 'id:checking.csv', issuer: 'American Express', count: 1, amount: 640 },
+    ])
+
+    // A card whose number shows: a payment to another card ending is counted, one to it isn't
+    const numbered = card([...purchases('BOOK NOOK,XXXX9999', [1, 2, 3, 4, 5]), `${day(2, 11)},PAYMENT THANK YOU,XXXX9999,,300.00`],
+      'card.csv', 'Date,Description,Card No.,Debit,Credit')
+    expect(unloadedCards(classifyOffline([checking(year(payments)), numbered]), {})).toEqual([
+      { fileId: 'id:checking.csv', lastFour: '4417', count: 1, amount: 1200 },
+    ])
+
+    // Named for its issuer, the statement takes that issuer's payment
+    const amex = card([...purchases('BOOK NOOK', [1, 2, 3, 4]), `${day(2, 11)},PAYMENT THANK YOU,,300.00`], 'amex_2024.csv')
+    expect(unloadedCards(classifyOffline([checking(year(payments)), amex]), {})).toEqual([
+      { fileId: 'id:checking.csv', lastFour: '4417', count: 1, amount: 1200 },
+    ])
+  })
 })
 
 describe('the sample data', () => {

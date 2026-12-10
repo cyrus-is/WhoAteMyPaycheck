@@ -1,14 +1,11 @@
 import { describe, it, expect, vi } from 'vitest'
 import { act, fireEvent, render, screen } from '@testing-library/react'
+import { StrictMode } from 'react'
 import '@testing-library/jest-dom/vitest'
 import { WhoseSelect } from './WhoseSelect'
-import { FileWhose } from './FileWhose'
-import type { Naming } from './FileWhose'
 import type { Holder } from '../lib/people'
 
 const checking: Holder = { key: 'checking.csv\u0000', account: 'checking.csv', files: ['checking.csv', 'checking-2.csv'], rows: 4 }
-const jane: Holder = { key: 'card.csv\u0000JANE DOE', account: 'card.csv', holder: 'JANE DOE', files: ['card.csv'], rows: 3 }
-const payments: Holder = { key: 'card.csv\u0000', account: 'card.csv', files: ['card.csv'], rows: 1 }
 
 function show(name: string, people: string[]) {
   const onName = vi.fn()
@@ -75,24 +72,21 @@ describe('WhoseSelect', () => {
     expect(onName).toHaveBeenCalledTimes(2)
     expect(select()).toBeInTheDocument()
   })
-})
 
-describe('FileWhose', () => {
-  const naming = (holders: Holder[]): Naming => ({ holders, names: { [jane.key]: 'Jane' }, people: ['Jane'], name: vi.fn() })
+  it('keeps a name typed when the field goes before it is left, as when a click outside closes the files menu', () => {
+    const onName = vi.fn()
+    const select = <WhoseSelect holder={checking} caption="Whose" label="Whose: checking.csv" name="" people={[]} onName={onName} />
+    const { unmount } = render(<StrictMode>{select}</StrictMode>)
+    fireEvent.change(screen.getByRole('combobox'), { target: { value: 'someone-else' } })
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: 'Robin' } })
+    unmount()
+    expect(onName).toHaveBeenCalledTimes(1)
+    expect(onName).toHaveBeenCalledWith(checking, 'Robin')
 
-  it("gives an export one Whose, or one for each card when it names several, rows with no card among them", () => {
-    render(<FileWhose file="card.csv" naming={naming([checking, jane, payments])} />)
-    expect(screen.getByRole('combobox', { name: 'Whose: card.csv, JANE DOE' })).toHaveValue('person:Jane')
-    expect(screen.getByRole('combobox', { name: 'Whose: card.csv, No card named' })).toHaveValue('not-set')
-    expect(screen.getByText('No card named')).toBeInTheDocument()
-  })
-
-  it("names a later export of an account by the account's own, which it's named with", () => {
-    const { rerender } = render(<FileWhose file="checking.csv" naming={naming([checking])} />)
-    expect(screen.getByText('Whose')).toBeInTheDocument()
-    expect(screen.getByRole('combobox', { name: 'Whose: checking.csv' })).toHaveValue('not-set')
-    rerender(<FileWhose file="checking-2.csv" naming={naming([checking])} />)
-    expect(screen.queryByRole('combobox')).not.toBeInTheDocument()
-    expect(screen.getByText('Same account as checking.csv')).toBeInTheDocument()
+    // Nothing typed, and StrictMode's trial unmount as it opens, name no one
+    const second = render(<StrictMode>{select}</StrictMode>)
+    fireEvent.change(screen.getByRole('combobox'), { target: { value: 'someone-else' } })
+    second.unmount()
+    expect(onName).toHaveBeenCalledTimes(1)
   })
 })

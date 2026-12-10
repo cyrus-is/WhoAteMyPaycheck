@@ -667,14 +667,16 @@ export const isCardStatementLine = (tx: Transaction): boolean =>
 const ISSUER_NAMES: [RegExp, string][] = [
   [/\b(?:amex|american\s+express)\b/i, 'American Express'],
   [/\bdiscover\b/i, 'Discover'],
-  [/\bciti(?!\s*(?:bike|field))\b/i, 'Citi'],
+  // CITIBANK and CITICARD too, not CITI BIKE, CITIFIELD or CITIZENS
+  [/\bciti(?:bank|cards?)?\b(?!\s*(?:bike|field))/i, 'Citi'],
   [/\bbarclay(?:s|card)\b/i, 'Barclays'],
   [/\bsync(?:hrony|b)\b/i, 'Synchrony'],
   [/\bapple\s*card\b/i, 'Apple'],
   [/\bchase\b/i, 'Chase'],
   [/\bwells\s+fargo\b/i, 'Wells Fargo'],
-  [/\bbank\s+of\s+america\b|\bbk\s+of\s+amer\b/i, 'Bank of America'],
-  [/\bus\s+bank\b/i, 'U.S. Bank'],
+  [/\bbank\s+of\s+america\b|\bbk\s+of\s+amer\b|\bbofa\b/i, 'Bank of America'],
+  // US BANK, U.S. BANK, USBANK
+  [/\bu\.?\s?s\.?\s*bank\b/i, 'U.S. Bank'],
   [/\bcapital\s+one\b/i, 'Capital One'],
   [/\btd\s+bank\b/i, 'TD Bank'],
   [/\bpnc\b/i, 'PNC'],

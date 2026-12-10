@@ -1,4 +1,4 @@
-import type { LoadedFile } from './types'
+import type { LoadedFile, Transaction } from './types'
 import { localIso, monthKey } from './spending'
 import { dataBounds } from './dateRange'
 import { formatMoney } from './money'
@@ -126,22 +126,33 @@ const lastFourIn = (description: string): string | undefined => {
 }
 /** A card's own rows, with a card column: "Card ending 1234" (parser.ts) */
 const CARD_HOLDER = /^Card ending (\d{4})$/
+/** A masked card or account number in an export's own column (Account #): "XXXXX1234", "****1234" */
+const MASKED_NUMBER = /(?:x|\*|•){2,}\s*-?\s*(\d{4})$/i
+
+/** The last fours of the cards or accounts rows show: their card column, or a masked number column */
+const foursIn = (rows: Transaction[]): Set<string> =>
+  new Set(rows.flatMap((tx) => [CARD_HOLDER.exec(tx.holder ?? '')?.[1], ...(tx.identity ?? []).map((value) => MASKED_NUMBER.exec(value)?.[1])])
+    .filter((four): four is string => four !== undefined))
+/** The issuer a file's name gives: "bofa-credit-card.csv", "Citi_2024.csv" (digits and _ apart, so \b holds) */
+const issuerOfFile = (name: string): string | undefined => issuerIn(name.replace(/[_\d.]+/g, ' '))
 
 /**
  * The cards loaded accounts pay whose own files aren't loaded: each account's card payments that
  * no card's file paired (merchantLookup.ts labels them Other, Card Payment; a paired one is a
  * Transfer), grouped by the card's last four when their descriptions give them, else by the issuer
  * they name, else together. Left out: rows counted once, rows the user recategorized
- * (`overrides`), a card whose last four a loaded file's card column shows, and a payment on a day
- * inside a loaded file with a card statement's payment lines, whose own line for it may fall
- * outside the file's days: which card that file is can't be told.
+ * (`overrides`), a card whose last four a loaded file shows (its card column, or a masked account
+ * number), and a payment on a day inside a loaded file with a card statement's payment lines that
+ * could be that card's: the file's own line for it may fall outside its days. It could be unless
+ * the two last fours, or the two issuers (the payment's description, the file's name), are both
+ * known and differ.
  */
 export function unloadedCards(files: LoadedFile[], overrides: Record<string, string>): CardGap[] {
   const rows = files.flatMap((file) => file.transactions)
-  const loadedCards = new Set(rows.flatMap((tx) => CARD_HOLDER.exec(tx.holder ?? '')?.[1] ?? []))
+  const loadedCards = foursIn(rows)
   const cardFiles = files
     .filter((file) => file.transactions.some(isCardStatementLine))
-    .map((file) => ({ account: accountOf(file), ...dataBounds(file.transactions) }))
+    .map((file) => ({ account: accountOf(file), ...dataBounds(file.transactions), fours: foursIn(file.transactions), issuer: issuerOfFile(file.name) }))
   const fileOf = new Map(files.map((file) => [file.name, file.id]))
 
   const gaps = new Map<string, CardGap>()
@@ -151,9 +162,13 @@ export function unloadedCards(files: LoadedFile[], overrides: Record<string, str
     const account = tx.account ?? tx.sourceFile
     const lastFour = lastFourIn(tx.description)
     if (lastFour !== undefined && loadedCards.has(lastFour)) continue
+    const named = issuerIn(tx.description)
     const day = localIso(tx.date)
-    if (cardFiles.some((card) => card.account !== account && card.minDate <= day && day <= card.maxDate)) continue
-    const issuer = lastFour === undefined ? issuerIn(tx.description) : undefined
+    const couldBe = (card: (typeof cardFiles)[number]) =>
+      (lastFour === undefined || card.fours.size === 0 || card.fours.has(lastFour)) &&
+      (named === undefined || card.issuer === undefined || card.issuer === named)
+    if (cardFiles.some((card) => card.account !== account && card.minDate <= day && day <= card.maxDate && couldBe(card))) continue
+    const issuer = lastFour === undefined ? named : undefined
     const key = `${account}\u0000${lastFour ?? ''}\u0000${issuer ?? ''}`
     const gap = gaps.get(key) ?? {
       fileId: fileOf.get(account) ?? '',

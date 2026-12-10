@@ -1437,13 +1437,20 @@ describe('issuerIn', () => {
     ['BK OF AMER VISA ONLINE PMT', 'Bank of America'],
     ['DISCOVER E-PAYMENT 1234', 'Discover'],
     ['CITI AUTOPAY PAYMENT', 'Citi'],
+    ['CITIBANK ONLINE PAYMENT', 'Citi'],
+    ['CITICARD AUTOPAY', 'Citi'],
+    ['U.S. BANK CARD PAYMENT', 'U.S. Bank'],
+    ['US BANK AUTOPAY', 'U.S. Bank'],
+    ['USBANK EPAY', 'U.S. Bank'],
+    ['BOFA CREDIT CARD PMT', 'Bank of America'],
+    ['CITIZENS BANK CARD PMT', 'Citizens Bank'],
     ['APPLECARD GSBANK PAYMENT', 'Apple'],
     ['CAPITAL ONE ONLINE PMT', 'Capital One'],
   ])('names the issuer %j pays: %s', (description, issuer) => {
     expect(issuerIn(description)).toBe(issuer)
   })
 
-  it.each(['Online Banking payment to CRD 1234', 'CREDIT CARD PAYMENT', 'CITI BIKE MEMBERSHIP PMT'])('names none in %j', (description) => {
+  it.each(['Online Banking payment to CRD 1234', 'CREDIT CARD PAYMENT', 'CITI BIKE MEMBERSHIP PMT', 'CITIBIKE PMT', 'CITIFIELD TICKETS', 'PLUS BANK PMT'])('names none in %j', (description) => {
     expect(issuerIn(description)).toBeUndefined()
   })
 })

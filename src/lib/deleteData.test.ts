@@ -1,5 +1,5 @@
 import { afterEach, describe, it, expect, vi } from 'vitest'
-import { clearSessionStorage, clearStorage, watchDeletes } from './deleteData'
+import { clearSessionStorage, clearStorage, hasKeptData, watchDeletes } from './deleteData'
 
 afterEach(() => {
   localStorage.clear()
@@ -28,6 +28,24 @@ describe('clearStorage', () => {
     })
     expect(() => clearStorage()).not.toThrow()
     expect(sessionStorage.length).toBe(0)
+  })
+})
+
+describe('hasKeptData', () => {
+  it("says whether anything is kept in this site's local storage or this tab's session storage", () => {
+    expect(hasKeptData()).toBe(false)
+    localStorage.setItem('whoatemypaycheck:budget', '{}')
+    expect(hasKeptData()).toBe(true)
+    localStorage.clear()
+    sessionStorage.setItem('claude_api_key', 'sk-ant-test-key')
+    expect(hasKeptData()).toBe(true)
+  })
+
+  it('says nothing is kept when the browser blocks storage', () => {
+    vi.spyOn(Storage.prototype, 'length', 'get').mockImplementation(() => {
+      throw new DOMException('blocked', 'SecurityError')
+    })
+    expect(hasKeptData()).toBe(false)
   })
 })
 

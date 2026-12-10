@@ -8,7 +8,6 @@ import { cardGapNote } from '../lib/fileCoverage'
 import { FilePickerButton } from './FilePickerButton'
 import { FileRow } from './FileRow'
 import { FileWhose } from './FileWhose'
-import type { Naming } from './FileWhose'
 import { DeleteData } from './DeleteData'
 import { ForgetKey } from './ForgetKey'
 import type { KeptKey } from './ForgetKey'
@@ -21,8 +20,6 @@ interface FilesMenuProps {
   status: BarStatus
   /** Files are being read, or Claude is at work on them: none can be added or taken away until it's done */
   busy: boolean
-  /** The names given the accounts and cards: whose each file is */
-  naming: Naming
   /** Cards the files pay whose own files aren't loaded (lib/fileCoverage.ts) */
   gaps: CardGap[]
   onRemove: (id: string) => void
@@ -31,8 +28,8 @@ interface FilesMenuProps {
   onPutAway: () => void
   /** The Claude API key kept in this browser, to forget on its own. Null with none */
   kept: KeptKey | null
-  /** Delete my data: everything the app keeps in this browser (hooks/useDeleteData.ts) */
-  onDelete: () => Promise<void>
+  /** Delete my data: everything the app keeps in this browser (hooks/useDeleteData.ts); false if nothing could be */
+  onDelete: () => Promise<boolean>
 }
 
 /**
@@ -41,7 +38,7 @@ interface FilesMenuProps {
  * files and the guide to downloading them; Forget this visit, or for the example, Put the example
  * away; Forget my key, with one kept; and Delete my data
  */
-export function FilesMenu({ files, status, busy, naming, gaps, onRemove, onAdd, onForget, onPutAway, kept, onDelete }: FilesMenuProps) {
+export function FilesMenu({ files, status, busy, gaps, onRemove, onAdd, onForget, onPutAway, kept, onDelete }: FilesMenuProps) {
   const heading = useRef<HTMLHeadingElement>(null)
   const example = status === 'example'
   const span = filesSpan(files)
@@ -71,7 +68,7 @@ export function FilesMenu({ files, status, busy, naming, gaps, onRemove, onAdd, 
 
       <ul className="files-menu__list">
         {files.map((file) => (
-          <FileRow key={file.id} file={file} knownYear={year} busy={busy} whose={<FileWhose file={file.name} naming={naming} />}
+          <FileRow key={file.id} file={file} knownYear={year} busy={busy} whose={<FileWhose file={file.name} />}
             onRemove={example ? undefined : () => remove(file.id)} />
         ))}
       </ul>

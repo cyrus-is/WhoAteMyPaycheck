@@ -6,6 +6,7 @@ import type { FileSummary } from '../lib/fileSummary'
 import type { CardGap } from '../lib/fileCoverage'
 import type { Holder } from '../lib/people'
 import type { KeptKey } from './ForgetKey'
+import { NamingContext } from '../hooks/useNaming'
 import type { BarStatus } from './saveStatus'
 
 const checking: FileSummary = { id: 'f1', name: 'checking.csv', count: 104, duplicates: 0, skipped: 0, first: '2026-01-01', last: '2026-03-31' }
@@ -18,12 +19,16 @@ const holders: Holder[] = [
 ]
 
 function show(files: FileSummary[], status: BarStatus = 'saved', busy = false, gaps: CardGap[] = [], kept: KeptKey | null = null) {
-  const on = { onRemove: vi.fn(), onAdd: vi.fn(), onForget: vi.fn(), onPutAway: vi.fn(), onDelete: vi.fn(() => Promise.resolve()) }
+  const on = { onRemove: vi.fn(), onAdd: vi.fn(), onForget: vi.fn(), onPutAway: vi.fn(), onDelete: vi.fn(() => Promise.resolve(true)) }
   const naming = { holders, names: { 'card.csv\u0000': 'Sam' }, people: ['Sam'], name: vi.fn() }
-  const view = render(<FilesMenu files={files} status={status} busy={busy} naming={naming} gaps={gaps} kept={kept} {...on} />)
-  const rerender = (keptNow: KeptKey | null) =>
-    view.rerender(<FilesMenu files={files} status={status} busy={busy} naming={naming} gaps={gaps} kept={keptNow} {...on} />)
-  return { ...on, name: naming.name, rerender }
+  // App gives the names around the menu
+  const menu = (keptNow: KeptKey | null) => (
+    <NamingContext value={naming}>
+      <FilesMenu files={files} status={status} busy={busy} gaps={gaps} kept={keptNow} {...on} />
+    </NamingContext>
+  )
+  const view = render(menu(kept))
+  return { ...on, name: naming.name, rerender: (keptNow: KeptKey | null) => view.rerender(menu(keptNow)) }
 }
 
 const row = (name: string) => screen.getByText(name).closest('li')!
@@ -178,6 +183,22 @@ describe('FilesMenu', () => {
     // Forget this visit is its own
     expect(onForget).not.toHaveBeenCalled()
     expect(screen.getByRole('button', { name: 'Forget this visit' })).toBeInTheDocument()
+  })
+
+  it('says nothing was deleted, and to try again, when the browser refused, keeping the question open', async () => {
+    const { onDelete } = show([checking])
+    onDelete.mockResolvedValueOnce(false)
+    fireEvent.click(screen.getByRole('button', { name: 'Delete my data' }))
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Delete everything' }))
+    })
+    expect(screen.getByRole('alert')).toHaveTextContent(/^Nothing was deleted: .* Try again\.$/)
+    // Asked again, it goes through
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Delete everything' }))
+    })
+    expect(onDelete).toHaveBeenCalledTimes(2)
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   })
 
   it('offers Delete my data with the example too, for what an earlier visit kept', () => {
