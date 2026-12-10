@@ -631,8 +631,9 @@ export function App({ saved = NOTHING_KEPT }: AppProps) {
           <BudgetPanel
             budget={budget.budget}
             comparison={budget.budgetComparison}
-            canGenerate={cat.hasCategorized && !isDemoMode}
+            canGenerate={cat.hasCategorized && !isDemoMode && !demoLoading}
             hasEnoughHistory={budget.hasEnoughHistory}
+            sampleData={isDemoMode || demoLoading}
             onGenerate={budget.handleGenerateBudget}
             onUpdate={budget.handleUpdateBudget}
             onImport={budget.handleImportBudget}
