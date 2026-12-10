@@ -19,6 +19,7 @@ import { StrictMode } from 'react'
 import type { VisitOnLoad } from './lib/savedVisit'
 import 'fake-indexeddb/auto'
 import { savedVisits } from './lib/savedVisit'
+import { TAX_AREAS } from './lib/lenses/types'
 
 // These tests render the whole app (the demo dataset, the Sankey), which can take seconds on a
 // busy machine: the 1 s default wait made them fail on timing alone.
@@ -482,6 +483,33 @@ describe('App — saving between visits', () => {
     await waitFor(async () => expect((await kept())?.files.map((f) => f.name)).toEqual(['bofa-credit-card.csv']))
     expect(await kept()).toMatchObject({ names: {}, taxResults: null, taxOverrides: {} })
     next.unmount()
+  })
+
+  it('names the tax areas in the chart, in their colors, and lists a clicked one under that name', async () => {
+    const saved = await keptVisitOf(['amex-gold.csv'])
+    const rows = saved.visit!.files[0].transactions
+    const business = rows.find((tx) => tx.type === 'debit' && tx.category !== 'Transfer')!
+    const taxResults = rows.map((tx) => ({
+      id: tx.id,
+      taxArea: tx.id === business.id ? ('schedule-c' as const) : ('non-deductible' as const),
+      ambiguous: false,
+    }))
+    const { container } = render(<App saved={{ ...saved, visit: { ...saved.visit!, taxResults } }} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Tax (US)' }))
+
+    const node = await screen.findByRole('button', { name: 'List the 1 transaction in Business Expenses' })
+    expect(node.getAttribute('fill')).toBe(TAX_AREAS.find((a) => a.id === 'schedule-c')!.color)
+    // Spending with no tax benefit is still drawn muted
+    expect(screen.getByRole('button', { name: /^List the \d+ transactions in Personal$/ }).getAttribute('opacity')).toBe('0.5')
+    expect(container.querySelector('svg')?.textContent).not.toMatch(/schedule-c|non-deductible/)
+    const money = (n: number) => `$${n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+    expect(screen.getByText('Total Deductible').nextElementSibling?.textContent).toBe(money(business.amount))
+    // The rest is totalled under the name its node shows
+    expect(screen.queryByText('Non-Deductible')).not.toBeInTheDocument()
+    expect(container.querySelector('.sankey-summary__item--expense')?.textContent).toMatch(/^Personal\$[1-9][\d,]*\.\d\d$/)
+
+    fireEvent.click(node)
+    expect(screen.getByRole('button', { name: 'Stop showing only Business Expenses' })).toBeInTheDocument()
   })
 
   it("doesn't write back the visit it opened on, under StrictMode too", async () => {

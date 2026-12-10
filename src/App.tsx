@@ -15,6 +15,7 @@ import { BudgetPanel } from './components/BudgetPanel'
 import type { LensId } from './lib/lenses/types'
 import { ESSENTIALS_BUCKETS } from './lib/lenses/types'
 import { essentialsGroupName } from './lib/lenses/essentials'
+import { taxAreaName } from './lib/lenses/taxAreas'
 import { exportTaxCSV } from './lib/lenses/export'
 import { getStoredApiKey } from './lib/apiKey'
 import { fetchDemoFile } from './lib/demoData'
@@ -262,14 +263,15 @@ export function App({ saved = NOTHING_KEPT }: AppProps) {
     }
     if (activeLens === 'tax-us' && tax.taxResults) {
       const data = buildSankeyData(sankeyTransactions, taxCategoryMap, mergeThreshold, tax.taxColors)
-      const deductibleIds = new Set(['schedule-a', 'schedule-c', 'form-2441', 'hsa-medical'])
+      // The chart's nodes go by the areas' names, not their ids
+      const deductible = new Set((['schedule-a', 'schedule-c', 'form-2441', 'hsa-medical'] as const).map(taxAreaName))
       let totalDeductible = 0
       let totalNonDeductible = 0
       for (const node of data.nodes) {
         if (node.id.startsWith('cat:')) {
           const area = node.id.slice(4)
-          if (deductibleIds.has(area)) totalDeductible += node.value
-          else if (area === 'non-deductible') totalNonDeductible += node.value
+          if (deductible.has(area)) totalDeductible += node.value
+          else if (area === taxAreaName('non-deductible')) totalNonDeductible += node.value
         }
       }
       return { ...data, totalDeductible, totalNonDeductible }

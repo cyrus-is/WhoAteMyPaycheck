@@ -2,6 +2,7 @@ import { useCallback, useMemo, useRef, useState } from 'react'
 import type { Transaction } from '../lib/types'
 import type { TaxResult, TaxArea } from '../lib/lenses/types'
 import { TAX_AREAS } from '../lib/lenses/types'
+import { taxAreaName } from '../lib/lenses/taxAreas'
 import { declinedNotice } from '../lib/claudeRequest'
 import type { SavedVisit } from '../lib/savedVisit'
 
@@ -37,12 +38,14 @@ export function useTaxLens(saved: Pick<SavedVisit, 'taxResults' | 'taxOverrides'
   // Counts resets, so answers to a run started before one are dropped
   const resets = useRef(0)
 
+  // Keyed by each area's name, as the chart's nodes are
   const taxColors = useMemo(
-    () => Object.fromEntries(TAX_AREAS.map((a) => [a.id, a.color])),
+    () => Object.fromEntries(TAX_AREAS.map((a) => [taxAreaName(a.id), a.color])),
     [],
   )
 
-  // Stable reference for building the tax category map from filtered transactions
+  // Stable reference for building the tax category map from filtered transactions: each row's
+  // area, by the name the chart shows
   const filteredTaxCategoryMap = useCallback(
     (
       filteredTransactions: Transaction[],
@@ -56,10 +59,10 @@ export function useTaxLens(saved: Pick<SavedVisit, 'taxResults' | 'taxOverrides'
         const spendingCategory = overrides[tx.id] ?? tx.category
         if (spendingCategory === 'Transfer') continue
         if (taxOverrides[tx.id]) {
-          result[tx.id] = taxOverrides[tx.id]
+          result[tx.id] = taxAreaName(taxOverrides[tx.id])
         } else {
           const taxResult = resultMap.get(tx.id)
-          if (taxResult) result[tx.id] = taxResult.taxArea
+          if (taxResult) result[tx.id] = taxAreaName(taxResult.taxArea)
         }
       }
       return result
