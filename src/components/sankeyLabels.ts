@@ -24,8 +24,8 @@ export function labelText(d: LabelNode): string {
  * nodes and the last column's to the left, each shortened to the room before the next column. A
  * middle column's label runs up its node, so it doesn't cross the labels beside it, and is left
  * out when the node is too short for it. So does the first column's in a chart of two columns,
- * where its labels and the last column's would share one gap. A shortened label keeps its amount, and its full text as
- * its title.
+ * where its labels and the last column's would share one gap. A label run up its node lets a tap
+ * through to the node. A shortened label keeps its amount, and its full text as its title.
  */
 export function placeCompactLabel(el: SVGTextElement, d: LabelNode, columns: number[]): void {
   const [x0, x1, y0, y1] = [d.x0 ?? 0, d.x1 ?? 0, d.y0 ?? 0, d.y1 ?? 0]
@@ -45,8 +45,10 @@ export function placeCompactLabel(el: SVGTextElement, d: LabelNode, columns: num
     text.attr('x', x0 - 6).attr('y', y).attr('text-anchor', 'end')
     room = x0 - 6 - (columns[column - 1] + (x1 - x0)) - 4
   } else {
+    // Drawn over its node, so a tap on it is the node's, to open it or list its rows
     const x = (x0 + x1) / 2
     text.attr('x', x).attr('y', y).attr('text-anchor', 'middle').attr('transform', `rotate(-90 ${x} ${y})`)
+      .attr('pointer-events', 'none')
     room = y1 - y0 - 8
   }
   const full = labelText(d)

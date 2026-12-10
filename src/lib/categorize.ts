@@ -6,32 +6,12 @@ import { isSkippedPlaceholder } from './classification'
 import { classifyByMerchant } from './merchantLookup'
 import { resolveCategoryAlias } from './categoryAliases'
 import { apiDescription } from './apiDescription'
+import { normalizeSubcategory } from './taxonomy'
 
 interface CategorizationResult {
   id: string
   category: string
   subcategory: string
-}
-
-/** Fixed subcategory taxonomy per category.
- *  Simple mode: Claude picks any short label (free-form).
- *  Detailed mode: Claude must pick from this list; unknown → falls back to the
- *  category name itself (e.g. "Shopping" for Shopping/Other). */
-export const SUBCATEGORY_TAXONOMY: Record<string, string[]> = {
-  Housing:       ['Rent/Mortgage', 'Utilities', 'Internet/Cable', 'Phone Bill', 'Insurance'],
-  Childcare:     ['Daycare', 'Preschool', 'After School', 'Summer Camp', 'Nanny/Babysitter'],
-  Education:     ['Tuition', 'Student Loan', 'Tutoring', 'Online Course', 'Test Prep'],
-  Groceries:     ['Supermarket', 'Warehouse Club', 'Grocery Delivery', 'Specialty Food'],
-  Dining:        ['Restaurant', 'Coffee Shop', 'Food Delivery', 'Fast Food', 'Bar'],
-  Transport:     ['Gas Station', 'Rideshare', 'Parking', 'Public Transit', 'Auto Insurance'],
-  Travel:        ['Flight', 'Hotel', 'Vacation Rental', 'Car Rental'],
-  Shopping:      ['Online Retail', 'Department Store', 'Electronics', 'Clothing'],
-  Entertainment: ['Concert/Event', 'Movies/Theater', 'Nightlife', 'Gaming'],
-  Health:        ['Pharmacy', 'Doctor/Medical', 'Dentist', 'Vision', 'Gym'],
-  Subscriptions: ['Streaming', 'Software/SaaS', 'News/Media', 'Cloud Storage'],
-  Income:        ['Payroll', 'Freelance', 'Interest', 'Tax Refund', 'Other Income'],
-  Other:         ['Other', 'Peer Payment', 'Card Payment'],
-  Transfer:      ['Transfer'],
 }
 
 const SYSTEM_PROMPT = `You are a personal finance categorization assistant. Your job is to categorize bank transactions.
@@ -143,22 +123,6 @@ const CONCURRENCY = 5
 
 function normalizeCategory(raw: string): string {
   return resolveCategoryAlias(raw) ?? 'Other'
-}
-
-/** Clamp a Claude-returned subcategory to the taxonomy list for detailed mode.
- *  Returns the subcategory unchanged if it's already valid, falls back to
- *  the category name if it's unrecognized.
- *  @internal exported for testing */
-export function normalizeSubcategory(category: string, subcategory: string): string {
-  const allowed = SUBCATEGORY_TAXONOMY[category]
-  if (!allowed) return subcategory          // unknown category — pass through
-  if (allowed.includes(subcategory)) return subcategory
-  // Case-insensitive match
-  const lower = subcategory.toLowerCase()
-  const match = allowed.find((s) => s.toLowerCase() === lower)
-  if (match) return match
-  // No match — fall back to category name as the "Other" stand-in
-  return category
 }
 
 /** Parse and validate a batch response from Claude. Throws with a descriptive message on any issue. */

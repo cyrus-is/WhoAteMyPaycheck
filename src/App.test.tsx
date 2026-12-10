@@ -901,31 +901,45 @@ describe('App — saving between visits', () => {
     next.unmount()
   })
 
-  it('names the tax areas in the chart, in their colors, and lists a clicked one under that name', async () => {
+  it('names the tax areas in the chart, in their colors, and opens a clicked one into its categories, listing its rows', async () => {
     const saved = await keptVisitOf(['amex-gold.csv'])
     const rows = saved.visit!.files[0].transactions
-    const business = rows.find((tx) => tx.type === 'debit' && tx.category !== 'Transfer')!
+    // Two purchases of two categories with no refunds, so the area opens into both, at their amounts
+    const refunded = new Set(rows.filter((tx) => tx.type === 'credit').map((tx) => tx.category))
+    const bought = rows.filter((tx) => tx.type === 'debit' && !['Transfer', 'Other'].includes(tx.category) && !refunded.has(tx.category))
+    const business = [bought[0], bought.find((tx) => tx.category !== bought[0].category)!]
     const taxResults = rows.map((tx) => ({
       id: tx.id,
-      taxArea: tx.id === business.id ? ('schedule-c' as const) : ('non-deductible' as const),
+      taxArea: business.includes(tx) ? ('schedule-c' as const) : ('non-deductible' as const),
       ambiguous: false,
     }))
     const { container } = render(<App saved={{ ...saved, visit: { ...saved.visit!, taxResults } }} />)
     fireEvent.click(screen.getByRole('button', { name: 'Tax (US)' }))
 
-    const node = await screen.findByRole('button', { name: 'List the 1 transaction in Business Expenses' })
+    const node = await screen.findByRole('button', { name: "Show what's in Business Expenses" })
     expect(node.getAttribute('fill')).toBe(TAX_AREAS.find((a) => a.id === 'schedule-c')!.color)
     // Spending with no tax benefit is still drawn muted
-    expect(screen.getByRole('button', { name: /^List the \d+ transactions in Personal$/ }).getAttribute('opacity')).toBe('0.5')
+    expect(screen.getByRole('button', { name: "Show what's in Personal" }).getAttribute('opacity')).toBe('0.5')
     expect(container.querySelector('.sankey-wrap svg')?.textContent).not.toMatch(/schedule-c|non-deductible/)
     const money = (n: number) => `$${n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
-    expect(screen.getByText('Total Deductible').nextElementSibling?.textContent).toBe(money(business.amount))
+    expect(screen.getByText('Total Deductible').nextElementSibling?.textContent).toBe(money(business[0].amount + business[1].amount))
     // The rest is totalled under the name its node shows
     expect(screen.queryByText('Non-Deductible')).not.toBeInTheDocument()
     expect(container.querySelector('.sankey-summary__item--expense')?.textContent).toMatch(/^Personal\$[1-9][\d,]*\.\d\d$/)
+    expect(container.textContent).toContain("Click a flow or a category to list its transactions. A category also opens to show what's in it.")
 
+    // Opening it lists its rows
     fireEvent.click(node)
+    expect(screen.getByRole('button', { name: "Hide what's in Business Expenses" })).toHaveAttribute('aria-expanded', 'true')
     expect(screen.getByRole('button', { name: 'Stop showing only Business Expenses' })).toBeInTheDocument()
+    // A part narrows the list to its own
+    const part = screen.getByRole('button', { name: `List the 1 transaction in Business Expenses: ${business[0].category}` })
+    expect(screen.getByRole('button', { name: `List the 1 transaction in Business Expenses: ${business[1].category}` })).toBeInTheDocument()
+    fireEvent.click(part)
+    expect(screen.getByRole('button', { name: `Stop showing only ${business[0].category}` })).toBeInTheDocument()
+    // Closing it drops the list of its part
+    fireEvent.click(screen.getByRole('button', { name: "Hide what's in Business Expenses" }))
+    expect(screen.queryByRole('button', { name: /^Stop showing only/ })).not.toBeInTheDocument()
   })
 
   it("doesn't write back the visit it opened on, under StrictMode too", async () => {
