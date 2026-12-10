@@ -531,3 +531,42 @@ describe('App — saving between visits', () => {
     expect(save.mock.calls.flatMap(([visit]) => visit.files.map((f) => f.name)).every((name) => name === 'bofa-credit-card.csv')).toBe(true)
   })
 })
+
+describe('App — the budget with the sample data', () => {
+  const demoCsv = readFileSync(
+    resolve(__dirname, '../public/samples/sfbay-mid-career-tech-couple/checking.csv'),
+    'utf8',
+  )
+  const sampleMessage = 'Budgets are made from your own files, not the sample data.'
+  let sendSample = () => {}
+
+  beforeEach(() => {
+    vi.stubGlobal('localStorage', createMemoryStorage())
+    vi.stubGlobal('sessionStorage', createMemoryStorage())
+    // The sample arrives when the test sends it, so the panel can be read while it loads
+    vi.stubGlobal('fetch', vi.fn((url: string) => {
+      if (url !== DEMO_SAMPLE_PATH) return Promise.reject(new Error('unexpected network request in test'))
+      return new Promise<Response>((resolve) => {
+        sendSample = () => resolve(new Response(demoCsv))
+      })
+    }))
+  })
+
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  it('says budgets are made from your own files, with no Generate Budget, while the sample loads and once it shows', async () => {
+    render(<App />)
+    expect(screen.queryByText(sampleMessage)).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Try with sample data' }))
+    expect(await screen.findByRole('button', { name: 'Loading sample data…' })).toBeInTheDocument()
+    expect(screen.getByText(sampleMessage)).toBeInTheDocument()
+
+    sendSample()
+    expect(await screen.findByText(/Viewing sample data/)).toBeInTheDocument()
+    expect(screen.getByText(sampleMessage)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Generate Budget/ })).not.toBeInTheDocument()
+  })
+})

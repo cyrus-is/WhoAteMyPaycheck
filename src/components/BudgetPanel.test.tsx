@@ -20,12 +20,9 @@ describe('BudgetPanel with no budget to show', () => {
     expect(screen.getByRole('button', { name: 'Load Budget' })).toBeTruthy()
   })
 
-  it('says a budget is made from your own files, not the sample data, and that Load Budget still works', () => {
+  it('says a budget is made from your own files, not the sample data, and nothing more', () => {
     renderEmpty(true)
-    expect(screen.getByText(/Budgets are made from your own files, not the sample data/)).toBeTruthy()
-    expect(screen.getByText(/Load Budget still opens a budget you exported before/)).toBeTruthy()
+    expect(screen.getByText('Budgets are made from your own files, not the sample data.')).toBeTruthy()
     expect(screen.queryByText(/To make a budget/)).toBeNull()
-    expect(screen.getByRole('button', { name: 'Load Budget' })).toBeTruthy()
-    expect(screen.queryByRole('button', { name: /Generate Budget/ })).toBeNull()
   })
 })

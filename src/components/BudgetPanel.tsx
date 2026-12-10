@@ -12,7 +12,7 @@ interface BudgetPanelProps {
   canGenerate: boolean
   /** Whether there's at least 3 months of data (for accuracy warning) */
   hasEnoughHistory: boolean
-  /** Whether the sample data is shown: no budget is made from it */
+  /** Whether the sample data is shown or loading: no budget is made from it */
   sampleData: boolean
   onGenerate: () => void
   onUpdate: (updated: Budget) => void
@@ -140,7 +140,7 @@ export function BudgetPanel({
       {!budget && !canGenerate && (
         <p className="budget-empty-hint">
           {sampleData
-            ? 'Budgets are made from your own files, not the sample data. Load Budget still opens a budget you exported before.'
+            ? 'Budgets are made from your own files, not the sample data.'
             : "To make a budget, load your bank's CSV files and categorize them. Or use Load Budget to open a budget you exported before."}
         </p>
       )}
