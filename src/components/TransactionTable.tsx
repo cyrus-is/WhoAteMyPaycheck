@@ -3,6 +3,7 @@ import type { Transaction } from '../lib/types'
 import type { CorrectionInfo } from '../lib/corrections'
 import { formatMoney } from '../lib/money'
 import { CategoryCell } from './CategoryCell'
+import { decodeEntities } from '../lib/htmlEntities'
 
 interface TransactionTableProps {
   ref?: Ref<HTMLDivElement>
@@ -70,7 +71,7 @@ export function TransactionTable({
             {sorted.map((tx) => (
               <tr key={tx.id} className={tx.type === 'credit' ? 'tx-row--credit' : ''}>
                 <td className="tx-date">{tx.date.toLocaleDateString()}</td>
-                <td className="tx-desc">{tx.description}</td>
+                <td className="tx-desc">{decodeEntities(tx.description)}</td>
                 <td className={`tx-amount tx-amount--${tx.type}`}>
                   {formatMoney(tx.type === 'credit' ? tx.amount : -tx.amount, { cents: true, signed: true })}
                 </td>

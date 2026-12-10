@@ -99,3 +99,23 @@ describe('TransactionTable filters', () => {
     expect(screen.getByLabelText('Search')).toBeTruthy()
   })
 })
+
+describe('TransactionTable descriptions', () => {
+  afterEach(cleanup)
+
+  it('shows a description and its merchant with HTML entities decoded', () => {
+    const noop = () => {}
+    const rows = [tx('tx-1', 'QWZX TOOLS &AMP; GARDEN', 12, 1), tx('tx-2', 'QWZX TOOLS &AMP; GARDEN', 30, 2)]
+    render(
+      <TransactionTable
+        transactions={rows} total={rows.length} overrides={{ 'tx-2': 'Shopping' }}
+        correctionInfo={{ 'tx-2': { merchant: 'QWZX TOOLS &AMP; GARDEN', others: 1, source: 'merchant', merchantCategory: 'Shopping' } }}
+        correctionCount={1} correctionsKept
+        onOverride={noop} onRemember={noop} onUndo={noop} onForget={noop} onForgetAll={noop}
+      />,
+    )
+    expect(screen.getAllByText('QWZX TOOLS & GARDEN')).toHaveLength(2)
+    expect(screen.getByText('Remembered for QWZX TOOLS & GARDEN')).toBeTruthy()
+    expect(screen.queryByText(/&AMP;/)).toBeNull()
+  })
+})

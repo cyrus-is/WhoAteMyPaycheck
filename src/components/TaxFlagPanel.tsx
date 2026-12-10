@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import type { Transaction } from '../lib/types'
+import { decodeEntities } from '../lib/htmlEntities'
 import type { TaxResult, TaxArea } from '../lib/lenses/types'
 import { TAX_AREAS } from '../lib/lenses/types'
 import { formatMoney } from '../lib/money'
@@ -62,7 +63,7 @@ export function TaxFlagPanel({ transactions, taxResults, taxOverrides, onOverrid
           return (
             <li key={tx.id} className="tax-flag-item">
               <div className="tax-flag-item__info">
-                <span className="tax-flag-item__desc">{tx.description}</span>
+                <span className="tax-flag-item__desc">{decodeEntities(tx.description)}</span>
                 <span className="tax-flag-item__amount">
                   {formatMoney(tx.amount, { cents: true })}
                 </span>
@@ -72,7 +73,7 @@ export function TaxFlagPanel({ transactions, taxResults, taxOverrides, onOverrid
                   className="tax-flag-item__select"
                   defaultValue={suggestion}
                   onChange={(e) => onOverride(tx.id, e.target.value as TaxArea)}
-                  aria-label={`Tax category for ${tx.description}`}
+                  aria-label={`Tax category for ${decodeEntities(tx.description)}`}
                 >
                   {TAX_AREAS.map((area) => (
                     <option key={area.id} value={area.id}>{area.label}</option>

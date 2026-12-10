@@ -1,5 +1,6 @@
 import type { Transaction } from './types'
 import { displayCategory } from './classification'
+import { decodeEntities } from './htmlEntities'
 
 /** What the transaction table is narrowed to. Each part that is set must match. */
 export interface TransactionQuery {
@@ -42,5 +43,6 @@ function searchText(tx: Transaction, category: string, overrides: Record<string,
   // A corrected row loses the app's subcategory with the app's category, as CategoryCell shows it
   const override = overrides[tx.id]
   const subcategory = override === undefined || override === tx.category ? tx.subcategory : ''
-  return [tx.description, category, subcategory, tx.sourceFile, tx.amount.toFixed(2)].join(' ').toLowerCase()
+  // The description as the table shows it, HTML entities decoded
+  return [decodeEntities(tx.description), category, subcategory, tx.sourceFile, tx.amount.toFixed(2)].join(' ').toLowerCase()
 }

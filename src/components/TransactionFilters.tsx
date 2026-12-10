@@ -1,4 +1,5 @@
 import type { ChartRows } from '../lib/sankey'
+import { decodeEntities } from '../lib/htmlEntities'
 
 export interface TransactionFiltersProps {
   search: string
@@ -43,9 +44,9 @@ export function TransactionFilters({
             type="button"
             className="date-filter__btn date-filter__btn--active"
             onClick={onClearFlow}
-            aria-label={`Stop showing only ${flow.label}`}
+            aria-label={`Stop showing only ${decodeEntities(flow.label)}`}
           >
-            {flow.label} ×
+            {decodeEntities(flow.label)} ×
           </button>
         </div>
       )}

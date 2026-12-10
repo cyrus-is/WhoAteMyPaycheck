@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { normalizeVendorName, normalizeSource, isMerchantCredit } from './normalize'
 import { classifyByMerchant } from './merchantLookup'
+import { decodeEntities } from './htmlEntities'
 
 describe('normalizeVendorName', () => {
   it('maps known merchants to canonical names', () => {
@@ -195,5 +196,35 @@ describe('normalizeVendorName — peer payments', () => {
   })
   it("does not take an ACH line's holder name for the payee", () => {
     expect(normalizeVendorName('VENMO PAYMENT 230105 1023456789 ALEX DOE')).toBe(normalizeVendorName('VENMO PAYMENT'))
+  })
+})
+
+describe('HTML entities in a description', () => {
+  it('names a vendor with them decoded, before the name is shortened', () => {
+    expect(normalizeVendorName('QWZX TOOLS &AMP; GARDEN')).toBe('QWZX TOOLS & GARDEN')
+    expect(normalizeVendorName('PLRV&#39;S DELI')).toBe("PLRV'S DELI")
+    // 31 characters as written, 27 once decoded: short enough to show whole
+    expect(normalizeVendorName('QWZX HARDWARE &AMP; TOOL SUPPLY')).toBe('QWZX HARDWARE & TOOL SUPPLY')
+  })
+
+  it('reads a merchant credit through them', () => {
+    expect(isMerchantCredit('M&amp;S REFUND')).toBe(true)
+    expect(isMerchantCredit('M&S REFUND')).toBe(true)
+  })
+
+  it("keeps them in an income source's name, which a saved budget's income lines are matched by", () => {
+    expect(normalizeSource('QWZX &AMP; CO')).toBe('QWZX &AMP; CO')
+  })
+
+  it("shortens an income source's name past the end of an entity the cut would split", () => {
+    // The 28th character is the M of "&AMP;": the name keeps the whole entity, and shows decoded
+    const source = normalizeSource('QWZX HARDWARE AND GARDEN &AMP; SONS LLC')
+    expect(source).toBe('QWZX HARDWARE AND GARDEN &AMP;…')
+    expect(decodeEntities(source)).toBe('QWZX HARDWARE AND GARDEN &…')
+    // Ending with the entity, it is kept whole
+    expect(normalizeSource('QWZX HARDWARE AND GARDEN &#39;')).toBe('QWZX HARDWARE AND GARDEN &#39;')
+    // A cut that splits no entity stays at 28 characters
+    expect(normalizeSource('QWZX &AMP; HARDWARE AND GARDEN SONS')).toBe('QWZX &AMP; HARDWARE AND GARD…')
+    expect(normalizeSource('QWZX HARDWARE AND GARDEN SONS & CO')).toBe('QWZX HARDWARE AND GARDEN SON…')
   })
 })

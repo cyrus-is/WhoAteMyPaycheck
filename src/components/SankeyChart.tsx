@@ -5,6 +5,7 @@ import { sankey, sankeyLinkHorizontal, sankeyLeft, sankeyJustify } from 'd3-sank
 import type { SankeyNodeMinimal, SankeyLinkMinimal } from 'd3-sankey'
 import { sankeyLayoutHeight } from '../lib/sankey'
 import { spreadColumns } from '../lib/sankeyColumns'
+import { decodeEntities } from '../lib/htmlEntities'
 import { labelText, placeCompactLabel } from './sankeyLabels'
 import { useElementWidth } from '../hooks/useElementWidth'
 import type { ChartPick, SankeyData, VendorTotal } from '../lib/sankey'
@@ -115,7 +116,8 @@ export function SankeyChart({ data, mergeThreshold, onMergeThresholdChange, onSe
 
     const sankeyNodes: D3Node[] = data.nodes.map((n) => ({
       id: n.id,
-      label: n.label,
+      // An income source is named from the bank's description, which may hold HTML entities
+      label: decodeEntities(n.label),
       color: n.color,
       value: n.value,
       topVendors: n.topVendors,
