@@ -52,6 +52,14 @@ describe('unsortedStores', () => {
     expect(stores.map((s) => [s.name, s.count, s.amount])).toEqual([['Qwzx Tools', 4, 65]])
   })
 
+  it('lists a store the bank writes with and without a colon after its channel words as the one store', () => {
+    const rows = [tx('ACH Debit: QWZX ACADEMY ES12345 - DONATION', 250), tx('ACH Debit QWZX ACADEMY ES12345 - DONATION', 100)]
+    const stores = unsortedStores(rows, {})
+    expect(stores.map((s) => [s.merchant, s.name, s.count, s.amount])).toEqual([
+      ['QWZX ACADEMY ES12345 - DONATION', 'Qwzx Academy ES12345 - Donat…', 2, 350],
+    ])
+  })
+
   it('lists none when everything is sorted', () => {
     expect(unsortedStores([tx('CORNER GROCER', 80, { category: 'Groceries', subcategory: 'Supermarket' })], {})).toEqual([])
   })
@@ -154,7 +162,24 @@ describe('storeName', () => {
       ['PAYPAL *QWZXSHOP', 'Qwzxshop'],
       ['POS DEBIT APLPAY SQ *BLUE KETTLE', 'Blue Kettle'],
       ['DR SOMEONE MD OFFICE', 'DR Someone MD Office'],
+      ['ACH Debit: QWZX ACADEMY ES12345 - DONATION', 'Qwzx Academy ES12345 - Donat…'],
+      ['ACH Debit QWZX ACADEMY ES12345 - DONATION', 'Qwzx Academy ES12345 - Donat…'],
     ]
     for (const [description, name] of names) expect(storeName(tx(description, 1)), description).toBe(name)
+  })
+
+  it('keeps letters a digit touches as the bank wrote them: a code, not a word', () => {
+    const names: [string, string][] = [
+      ['QWZX ACADEMY ES12345', 'Qwzx Academy ES12345'],
+      ['QWZX STORAGE UNIT4B', 'Qwzx Storage UNIT4B'],
+      ['FUEL STOP 1234', 'Fuel Stop 1234'],
+      // Only the letters it touches: the rest of the word, or of the name, is in title case
+      ['QWZX CAFE-2GO', 'Qwzx Cafe-2GO'],
+      ['FITNESS*12345 CLUB', 'Fitness*12345 Club'],
+    ]
+    for (const [description, name] of names) expect(storeName(tx(description, 1)), description).toBe(name)
+    // Only the name shown: the store is kept by its merchant, in capitals as before
+    const row = tx('QWZX ACADEMY ES12345', 1)
+    expect(merchantName(row)).toBe('QWZX ACADEMY ES12345')
   })
 })
