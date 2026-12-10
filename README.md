@@ -25,7 +25,7 @@ The app handles multi-file uploads (checking + credit card + savings in one go),
 
 ### Spending breakdown
 
-The main view maps every dollar from income sources through to spending categories. Subcategories appear on the right in detailed mode. The category filter bar lets you hide large fixed costs (rent, mortgage) to zoom in on discretionary spending.
+The main view maps every dollar from income sources through to spending categories. Click a category to see its subcategories, or, in the Essentials and Tax views, a group to see the categories in it. The category filter bar lets you hide large fixed costs (rent, mortgage) to zoom in on discretionary spending.
 
 ![Detailed Sankey with category filter and spending insights bar](public/images/auto-categorize.png)
 

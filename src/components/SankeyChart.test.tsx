@@ -1,7 +1,8 @@
 import { describe, it, expect, vi } from 'vitest'
+import { useState } from 'react'
 import { fireEvent, render, within } from '@testing-library/react'
 import { SankeyChart } from './SankeyChart'
-import type { SankeyData } from '../lib/sankey'
+import type { ChartPick, SankeyData } from '../lib/sankey'
 import { buildSankeyData } from '../lib/sankey'
 import type { Transaction } from '../lib/types'
 
@@ -23,25 +24,35 @@ function crowdedChart(): SankeyData {
   return data
 }
 
+/** Runs `draw` with the chart's box 360px wide, as on a phone, and each label 50px long */
+function onAPhone(draw: () => void) {
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      constructor(private report: (entries: { contentRect: { width: number } }[]) => void) {}
+      observe() {
+        this.report([{ contentRect: { width: 360 } }])
+      }
+      disconnect() {}
+    },
+  )
+  const original = Object.getOwnPropertyDescriptor(SVGElement.prototype, 'getComputedTextLength')
+  Object.defineProperty(SVGElement.prototype, 'getComputedTextLength', {
+    configurable: true,
+    value: () => 50,
+  })
+  try {
+    draw()
+  } finally {
+    vi.unstubAllGlobals()
+    if (original) Object.defineProperty(SVGElement.prototype, 'getComputedTextLength', original)
+    else delete (SVGElement.prototype as { getComputedTextLength?: unknown }).getComputedTextLength
+  }
+}
+
 describe('SankeyChart', () => {
   it('is laid out at its real width on a narrow screen, with labels it can read', () => {
-    // The chart's box reports 360px wide, as on a phone
-    vi.stubGlobal(
-      'ResizeObserver',
-      class {
-        constructor(private report: (entries: { contentRect: { width: number } }[]) => void) {}
-        observe() {
-          this.report([{ contentRect: { width: 360 } }])
-        }
-        disconnect() {}
-      },
-    )
-    const original = Object.getOwnPropertyDescriptor(SVGElement.prototype, 'getComputedTextLength')
-    Object.defineProperty(SVGElement.prototype, 'getComputedTextLength', {
-      configurable: true,
-      value: () => 50,
-    })
-    try {
+    onAPhone(() => {
       const { container } = render(
         <SankeyChart data={crowdedChart()} />,
       )
@@ -49,28 +60,18 @@ describe('SankeyChart', () => {
       expect(svg?.getAttribute('viewBox')?.split(' ')[2]).toBe('360')
       const sizes = new Set([...container.querySelectorAll('svg text')].map((t) => t.getAttribute('font-size')))
       expect([...sizes]).toEqual(['12px'])
-    } finally {
-      vi.unstubAllGlobals()
-      if (original) Object.defineProperty(SVGElement.prototype, 'getComputedTextLength', original)
-      else delete (SVGElement.prototype as { getComputedTextLength?: unknown }).getComputedTextLength
-    }
+    })
   })
 
   it('keeps the flows wide when a column holds more nodes than the height fits', () => {
-    const { container } = render(
-      <SankeyChart
-        data={crowdedChart()}
-        width={1200}
-        height={560}
-      />,
-    )
+    const { container } = render(<SankeyChart data={crowdedChart()} />)
     // d3-sankey drew every flow 0px wide here, shown as 1px hairlines.
     const widths = [...container.querySelectorAll('svg path')].map((p) => Number(p.getAttribute('stroke-width')))
     expect(widths).toHaveLength(53)
-    for (const w of widths) expect(w).toBeGreaterThan(5)
+    for (const w of widths) expect(w).toBeGreaterThan(3)
 
     const viewBoxHeight = Number(container.querySelector('svg')?.getAttribute('viewBox')?.split(' ')[3])
-    expect(viewBoxHeight).toBeGreaterThan(560)
+    expect(viewBoxHeight).toBeGreaterThan(500)
   })
 
   it("lists a flow's or a node's rows when clicked, and a node's from the keyboard", () => {
@@ -138,6 +139,129 @@ describe('SankeyChart', () => {
       expect(within(container).getByRole('button', { name: 'List the 1 transaction in Housing' }).getAttribute('stroke-dasharray')).toBeNull()
       const label = [...container.querySelectorAll('svg text')].find((t) => t.textContent?.startsWith('Not sorted yet'))
       expect(label?.getAttribute('font-style')).toBe('italic')
+    })
+
+    describe('opening a category', () => {
+      const open = [
+        row('pay', 3000, 'credit', 'Income', 'Payroll'),
+        row('r', 90, 'debit', 'Dining', 'Restaurant'),
+        row('c', 30, 'debit', 'Dining', 'Coffee Shop'),
+        row('d', 20, 'debit', 'Dining', ''),
+        // One part each: Simple mode's own words fold to the category's name, as a bank's label does
+        row('h', 1500, 'debit', 'Housing', 'my rent'),
+        row('t', 60, 'debit', 'Transport', ''),
+        row('u', 900, 'debit', 'Other', ''),
+      ]
+
+      /** The chart as App draws it: one category at a time opened by its own toggle */
+      function Openable({ onSelect = () => {}, groups }: { onSelect?: (pick: ChartPick) => void; groups?: Record<string, string> }) {
+        const [expanded, setExpanded] = useState<string | null>(null)
+        const data = buildSankeyData(open, {}, { expand: expanded, groups })
+        return <SankeyChart data={data} onSelect={onSelect} onToggle={(id) => setExpanded((now) => (now === id ? null : id))} />
+      }
+
+      it('opens a clicked category into its parts, and closes it on a second click', () => {
+        const { container } = render(<Openable />)
+        const dining = within(container).getByRole('button', { name: "Show what's in Dining" })
+        expect(dining.getAttribute('aria-expanded')).toBe('false')
+        expect(labels(container)).not.toContain('Restaurant $90')
+
+        fireEvent.click(dining)
+        const opened = within(container).getByRole('button', { name: "Hide what's in Dining" })
+        expect(opened.getAttribute('aria-expanded')).toBe('true')
+        expect(labels(container)).toEqual(expect.arrayContaining(['Restaurant $90', 'Coffee Shop $30', 'Dining $20']))
+
+        fireEvent.click(opened)
+        expect(within(container).getByRole('button', { name: "Show what's in Dining" }).getAttribute('aria-expanded')).toBe('false')
+        expect(labels(container)).not.toContain('Restaurant $90')
+      })
+
+      it("doesn't offer to open a category of one part: it lists its rows", () => {
+        const onSelect = vi.fn()
+        const { container } = render(<Openable onSelect={onSelect} />)
+        for (const [name, id] of [['Housing', 'cat:Housing'], ['Transport', 'cat:Transport']]) {
+          expect(within(container).queryByRole('button', { name: `Show what's in ${name}` })).toBeNull()
+          const node = within(container).getByRole('button', { name: `List the 1 transaction in ${name}` })
+          expect(node.getAttribute('aria-expanded')).toBeNull()
+          fireEvent.click(node)
+          expect(onSelect).toHaveBeenLastCalledWith({ source: id })
+        }
+      })
+
+      it('opens and closes from the keyboard, and keeps the focus on the category', () => {
+        const { container } = render(<Openable />)
+        const dining = within(container).getByRole('button', { name: "Show what's in Dining" })
+        dining.focus()
+        fireEvent.keyDown(dining, { key: 'Enter' })
+        const opened = within(container).getByRole('button', { name: "Hide what's in Dining" })
+        expect(opened.getAttribute('aria-expanded')).toBe('true')
+        // Drawn anew, and the keyboard is still on it
+        expect(opened).not.toBe(dining)
+        expect(document.activeElement).toBe(opened)
+
+        fireEvent.keyDown(opened, { key: ' ' })
+        const closed = within(container).getByRole('button', { name: "Show what's in Dining" })
+        expect(closed.getAttribute('aria-expanded')).toBe('false')
+        expect(document.activeElement).toBe(closed)
+      })
+
+      it('on a phone, draws the flow into an opened category straight, with no label longer than its node', () => {
+        onAPhone(() => {
+          const { container } = render(<Openable />)
+          fireEvent.click(within(container).getByRole('button', { name: "Show what's in Dining" }))
+          // Each label here is 50px long: Dining's node is too short for its own, so it has none
+          const node = within(container).getByRole('button', { name: "Hide what's in Dining" })
+          expect(Number(node.getAttribute('height'))).toBeLessThan(58)
+          expect(labels(container).some((l) => l?.startsWith('Dining $140'))).toBe(false)
+          // Level with the flow into it, so a wide flow doesn't bend across the narrow gap before it
+          const flow = [...container.querySelectorAll('svg path')].find((p) => p.textContent?.startsWith('Income → Dining'))!
+          const ys = flow.getAttribute('d')!.match(/-?[\d.]+/g)!.map(Number).filter((_, i) => i % 2 === 1)
+          expect(ys[0]).toBeCloseTo(ys[ys.length - 1])
+        })
+      })
+
+      it("lists a part's rows, naming each part with its category, so no two buttons share a name", () => {
+        const onSelect = vi.fn()
+        const { container } = render(<Openable onSelect={onSelect} />)
+        fireEvent.click(within(container).getByRole('button', { name: "Show what's in Dining" }))
+        fireEvent.click(within(container).getByRole('button', { name: 'List the 1 transaction in Dining: Coffee Shop' }))
+        expect(onSelect).toHaveBeenLastCalledWith({ source: 'sub:Dining/Coffee Shop' })
+        // The part named after its category
+        fireEvent.click(within(container).getByRole('button', { name: 'List the 1 transaction in Dining: Dining' }))
+        expect(onSelect).toHaveBeenLastCalledWith({ source: 'sub:Dining/Dining' })
+        const names = within(container).getAllByRole('button').map((b) => b.getAttribute('aria-label'))
+        expect(new Set(names).size).toBe(names.length)
+        // The flows are the mouse's: each lists what a node does
+        expect(container.querySelector('svg path[role="button"]')).toBeNull()
+        // Not sorted yet doesn't open: it lists its rows
+        fireEvent.click(within(container).getByRole('button', { name: 'List the 1 transaction in Not sorted yet' }))
+        expect(onSelect).toHaveBeenLastCalledWith({ source: 'cat:Uncategorized' })
+        expect(container.textContent).toContain("Click a flow or a category to list its transactions. A category also opens to show what's in it.")
+      })
+
+      it("draws a group's rows not sorted yet as Not sorted yet is drawn", () => {
+        const { container } = render(<Openable groups={{ r: 'Personal', u: 'Personal' }} />)
+        fireEvent.click(within(container).getByRole('button', { name: "Show what's in Personal" }))
+        const unsorted = within(container).getByRole('button', { name: 'List the 1 transaction in Personal: Not sorted yet' })
+        expect(unsorted.getAttribute('fill')).toBe('none')
+        expect(unsorted.getAttribute('stroke-dasharray')).toBeTruthy()
+        const label = [...container.querySelectorAll('svg text')].find((t) => t.textContent?.startsWith('Not sorted yet'))
+        expect(label?.getAttribute('font-style')).toBe('italic')
+        // Its flow in takes its color, as the flow into Not sorted yet does, not Personal's
+        const flowInto = (name: string) => [...container.querySelectorAll('svg path')].find((p) => p.textContent?.startsWith(`Personal → ${name}`))
+        expect(flowInto('Not sorted yet')?.getAttribute('stroke')).toBe('#718096')
+        // Dining, beside it, is a part as any other
+        expect(within(container).getByRole('button', { name: 'List the 1 transaction in Personal: Dining' }).getAttribute('fill')).not.toBe('none')
+        expect(flowInto('Dining')?.getAttribute('stroke')).toBe('#a0aec0')
+      })
+
+      it('is drawn wider with a category open, on a wide screen', () => {
+        const { container } = render(<Openable />)
+        const width = () => container.querySelector('svg')?.getAttribute('viewBox')?.split(' ')[2]
+        expect(width()).toBe('900')
+        fireEvent.click(within(container).getByRole('button', { name: "Show what's in Dining" }))
+        expect(width()).toBe('1200')
+      })
     })
 
     it('reads Went out in the middle when more went out than came in, with the difference on the left', () => {

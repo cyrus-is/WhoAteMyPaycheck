@@ -21,13 +21,8 @@ interface SankeyChartProps {
   data: SankeyData
   /** Called with the flow or node clicked, to list its transactions */
   onSelect?: (pick: ChartPick) => void
-  /** SVG width — defaults to 900. Pass 1200 for detailed (4-column) mode. */
-  width?: number
-  /**
-   * Least SVG height — defaults to 500. Pass 560 for detailed (4-column) mode.
-   * The chart grows taller when a column holds more nodes than fit.
-   */
-  height?: number
+  /** Called with the category or group clicked that opens, to open it into its parts or close it */
+  onToggle?: (nodeId: string) => void
   /**
    * Optional budget overlay: maps category name (e.g. "Groceries") to monthly budgeted amount.
    * When set, draws dashed ghost rects at the budgeted height on expense category nodes,
@@ -45,6 +40,7 @@ interface D3Node extends SankeyNodeMinimal<D3Node, D3Link> {
   kind?: NodeKind
   topVendors?: VendorTotal[]
   transactionIds?: string[]
+  opens?: boolean
 }
 
 interface TooltipState {
@@ -60,8 +56,11 @@ interface D3Link extends SankeyLinkMinimal<D3Node, D3Link> {
   transactionIds?: string[]
 }
 
-const DEFAULT_WIDTH = 900
-const DEFAULT_HEIGHT = 500
+const WIDTH = 900
+/** With a category open there are four columns, so it is drawn wider, and shrunk to fit if it must */
+const OPEN_WIDTH = 1200
+/** The least height: the chart grows taller when a column holds more nodes than fit */
+const HEIGHT = 500
 const MARGIN = { top: 10, right: 160, bottom: 10, left: 160 }
 const NODE_PADDING = 12
 
@@ -78,19 +77,19 @@ const COMPACT_BELOW = 600
 const COMPACT_MARGIN = { top: 10, right: 2, bottom: 10, left: 2 }
 const COMPACT_NODE_PADDING = 20
 
-export function SankeyChart({ data, onSelect, width = DEFAULT_WIDTH, height = DEFAULT_HEIGHT, budgetOverlay }: SankeyChartProps) {
+export function SankeyChart({ data, onSelect, onToggle, budgetOverlay }: SankeyChartProps) {
   const svgRef = useRef<SVGSVGElement>(null)
   const [wrap, setWrap] = useState<HTMLDivElement | null>(null)
   const tooltipRef = useRef<HTMLDivElement>(null)
   const [tooltip, setTooltip] = useState<TooltipState | null>(null)
   const available = useElementWidth(wrap)
   const compact = available !== null && available > 0 && available < COMPACT_BELOW
-  const drawWidth = compact ? available : width
+  const drawWidth = compact ? available : data.opened !== undefined ? OPEN_WIDTH : WIDTH
   const margin = compact ? COMPACT_MARGIN : MARGIN
   const nodePadding = compact ? COMPACT_NODE_PADDING : NODE_PADDING
   // On a phone every node no flow leaves, such as Left over, goes in the last column, where there's
   // room for its label beside it; a middle column has only enough to run a label up its node
-  const innerHeight = sankeyLayoutHeight(data, height - margin.top - margin.bottom, nodePadding, compact)
+  const innerHeight = sankeyLayoutHeight(data, HEIGHT - margin.top - margin.bottom, nodePadding, compact)
   const svgHeight = innerHeight + margin.top + margin.bottom
 
   // After tooltip renders, clamp to viewport edges so it never clips off-screen
@@ -114,6 +113,10 @@ export function SankeyChart({ data, onSelect, width = DEFAULT_WIDTH, height = DE
     if (!svgRef.current || data.nodes.length === 0) return
 
     const svg = select(svgRef.current)
+    // The node or flow the keyboard is on, found again once the chart is drawn anew, as it is when a
+    // category opens or closes
+    const active = document.activeElement
+    const focused = active && svgRef.current.contains(active) ? active.getAttribute('data-key') : null
     svg.selectAll('*').remove()
 
     const innerWidth = drawWidth - margin.left - margin.right
@@ -127,6 +130,7 @@ export function SankeyChart({ data, onSelect, width = DEFAULT_WIDTH, height = DE
       kind: n.kind,
       topVendors: n.topVendors,
       transactionIds: n.transactionIds,
+      opens: n.opens,
     }))
 
     // Links reference nodes by string ID (nodeId accessor below must match)
@@ -153,6 +157,7 @@ export function SankeyChart({ data, onSelect, width = DEFAULT_WIDTH, height = DE
       nodes: sankeyNodes,
       links: sankeyLinks,
     })
+    const opened = nodes.find((d) => d.id === data.opened)
     if (compact) {
       // Measured as they'll be drawn, then gone before anything else is
       const probe = svg.append('text').attr('font-size', '12px')
@@ -161,6 +166,16 @@ export function SankeyChart({ data, onSelect, width = DEFAULT_WIDTH, height = DE
         return probe.node()?.getComputedTextLength() ?? 0
       })
       probe.remove()
+      // An opened category is alone in its column here, a narrow gap after the middle node: laid
+      // level with the flow into it, that flow runs straight, and its parts' flows bend across the
+      // wide gap after it instead. A wide flow bent across a narrow gap spills past its ends
+      const into = opened?.targetLinks ?? []
+      if (opened && into.length === 1) {
+        const shift = (into[0].y0 ?? 0) - (into[0].y1 ?? 0)
+        opened.y0 = (opened.y0 ?? 0) + shift
+        opened.y1 = (opened.y1 ?? 0) + shift
+        sankeyLayout.update({ nodes, links })
+      }
     }
 
     const g = svg
@@ -190,7 +205,8 @@ export function SankeyChart({ data, onSelect, width = DEFAULT_WIDTH, height = DE
       .each(function (d) {
         if (!onSelect || !d.transactionIds?.length) return
         // Mouse only: each flow lists the same rows as the node it ends or starts at, which the keyboard reaches
-        makeSelectable(this, { source: (d.source as D3Node).id, target: (d.target as D3Node).id }, onSelect)
+        const pick = { source: (d.source as D3Node).id, target: (d.target as D3Node).id }
+        makeButton(this, () => onSelect(pick))
       })
       .append('title')
       .text((d) => {
@@ -287,10 +303,22 @@ export function SankeyChart({ data, onSelect, width = DEFAULT_WIDTH, height = DE
       })
       .on('mouseleave', () => setTooltip(null))
       .each(function (d) {
+        if (onToggle && d.opens) {
+          // Opens into its parts, and closes again. The chart is drawn anew under the pointer, so
+          // the node it was over never hears it leave: its tooltip goes with the click
+          const open = d === opened
+          const toggle = () => {
+            setTooltip(null)
+            onToggle(d.id)
+          }
+          makeButton(this, toggle, { name: `${open ? 'Hide' : 'Show'} what's in ${d.label}`, key: `node:${d.id}` })
+          select(this).attr('aria-expanded', String(open))
+          return
+        }
         if (!onSelect || !d.transactionIds?.length) return
-        const count = d.transactionIds.length
-        const name = `List the ${count} ${count === 1 ? 'transaction' : 'transactions'} in ${d.label}`
-        makeSelectable(this, { source: d.id }, onSelect, name)
+        // A part is named with what it's part of, as a part may share its category's name
+        const within = d.targetLinks?.some((l) => l.source === opened) ? `${opened?.label}: ` : ''
+        makeButton(this, () => onSelect({ source: d.id }), { name: listName(d.transactionIds.length, within + d.label), key: `node:${d.id}` })
       })
 
     // Node labels
@@ -306,15 +334,23 @@ export function SankeyChart({ data, onSelect, width = DEFAULT_WIDTH, height = DE
       labels.attr('font-size', '12px').each(function (d) {
         placeCompactLabel(this, d, columns)
       })
-      return
+    } else {
+      // A label sits after its node, but the last column's sits before it. With a category opened,
+      // every label sits after its node, so the categories' and their parts' don't share a gap
+      const after = (d: D3Node) => opened !== undefined || (d.x0 ?? 0) < innerWidth / 2
+      labels
+        .attr('x', (d) => (after(d) ? (d.x1 ?? 0) + 6 : (d.x0 ?? 0) - 6))
+        .attr('y', (d) => ((d.y1 ?? 0) + (d.y0 ?? 0)) / 2)
+        .attr('text-anchor', (d) => (after(d) ? 'start' : 'end'))
+        .attr('font-size', '11px')
+        .text(labelText)
     }
-    labels
-      .attr('x', (d) => ((d.x0 ?? 0) < innerWidth / 2 ? (d.x1 ?? 0) + 6 : (d.x0 ?? 0) - 6))
-      .attr('y', (d) => ((d.y1 ?? 0) + (d.y0 ?? 0)) / 2)
-      .attr('text-anchor', (d) => ((d.x0 ?? 0) < innerWidth / 2 ? 'start' : 'end'))
-      .attr('font-size', '11px')
-      .text(labelText)
-  }, [data, drawWidth, compact, innerHeight, budgetOverlay, onSelect, margin, nodePadding])
+
+    if (focused !== null) {
+      const again = [...svgRef.current.querySelectorAll<SVGElement>('[data-key]')].find((el) => el.getAttribute('data-key') === focused)
+      again?.focus({ preventScroll: true })
+    }
+  }, [data, drawWidth, compact, innerHeight, budgetOverlay, onSelect, onToggle, margin, nodePadding])
 
   if (data.nodes.length === 0) return null
 
@@ -399,22 +435,37 @@ export function SankeyChart({ data, onSelect, width = DEFAULT_WIDTH, height = DE
           </div>
         )}
       </div>
-      {onSelect && <p className="date-filter__label sankey-hint">Click a flow or a category to list its transactions.</p>}
+      {onSelect && (
+        <p className="date-filter__label sankey-hint">
+          {onToggle
+            ? "Click a flow or a category to list its transactions. A category also opens to show what's in it."
+            : 'Click a flow or a category to list its transactions.'}
+        </p>
+      )}
     </div>
   )
 }
 
-/** Lets a flow or node be clicked to list its transactions; given a name, also chosen from the keyboard. */
-function makeSelectable(el: BaseType, pick: ChartPick, onSelect: (pick: ChartPick) => void, name?: string): void {
-  const target = select(el).style('cursor', 'pointer').on('click', () => onSelect(pick))
-  if (name === undefined) return
+/** What a node or flow that lists its rows is called */
+function listName(count: number, label: string): string {
+  return `List the ${count} ${count === 1 ? 'transaction' : 'transactions'} in ${label}`
+}
+
+/**
+ * Lets a flow or node be clicked. Given a name, it is also a button the keyboard reaches, and its
+ * key finds it again when the chart is drawn anew.
+ */
+function makeButton(el: BaseType, act: () => void, button?: { name: string; key: string }): void {
+  const target = select(el).style('cursor', 'pointer').on('click', act)
+  if (button === undefined) return
   target
     .attr('tabindex', 0)
     .attr('role', 'button')
-    .attr('aria-label', name)
+    .attr('aria-label', button.name)
+    .attr('data-key', button.key)
     .on('keydown', (event: KeyboardEvent) => {
       if (event.key !== 'Enter' && event.key !== ' ') return
       event.preventDefault()
-      onSelect(pick)
+      act()
     })
 }

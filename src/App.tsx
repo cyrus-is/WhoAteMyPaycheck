@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useRef, useState } from 'react'
+import { useCallback, useMemo, useState } from 'react'
 import { DropZone } from './components/DropZone'
 import { RawTable } from './components/RawTable'
 import { ApiKeyEntry } from './components/ApiKeyEntry'
@@ -14,7 +14,6 @@ import { BudgetPanel } from './components/BudgetPanel'
 import type { LensId } from './lib/lenses/types'
 import { exportTaxCSV } from './lib/lenses/export'
 import { getStoredApiKey } from './lib/apiKey'
-import type { ChartPick } from './lib/sankey'
 import { inRange } from './lib/dateRange'
 import { useCategorization } from './hooks/useCategorization'
 import { useTaxLens } from './hooks/useTaxLens'
@@ -24,6 +23,7 @@ import { useSaveVisit } from './hooks/useSaveVisit'
 import { useDateRange } from './hooks/useDateRange'
 import { useHiddenCategories } from './hooks/useHiddenCategories'
 import { useChart } from './hooks/useChart'
+import { useChartClicks } from './hooks/useChartClicks'
 import { useInsights } from './hooks/useInsights'
 import { useVisitActions } from './hooks/useVisitActions'
 import { usePageDrop } from './hooks/usePageDrop'
@@ -108,21 +108,14 @@ export function App({ saved = NOTHING_KEPT }: AppProps) {
     () => { setShowHowItWorks(false); actions.handleDropWhileBusy() },
   )
 
-  const { data: sankeyData, empty: sankeyIsEmpty, spendingCategories } = useChart({
+  const { data: sankeyData, empty: sankeyIsEmpty, spendingCategories, expanded, toggle } = useChart({
     loaded: cat.allTransactions.length > 0, rows: filteredTransactions, overrides: cat.overrides, lens: activeLens,
-    hidden: hiddenCategories, tax, mode: cat.categorizationMode,
+    hidden: hiddenCategories, tax,
   })
 
   // The table's own filters, and the chart node or flow clicked to list its rows
   const tableFilters = useTableFilters(filteredTransactions, cat.overrides, sankeyData)
-  const tableRef = useRef<HTMLDivElement>(null)
-  const pickFlow = tableFilters.pick
-  // Kept the same between renders: the chart redraws whenever its onSelect changes
-  const handleSelectFlow = useCallback((pick: ChartPick) => {
-    pickFlow(pick)
-    const still = window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches ?? false
-    tableRef.current?.scrollIntoView?.({ behavior: still ? 'auto' : 'smooth', block: 'start' })
-  }, [pickFlow])
+  const { tableRef, select: listFromChart, open: openInChart } = useChartClicks(expanded, toggle, tableFilters.pick)
 
   const { anomalies, recurring: recurringMerchants } = useInsights({
     history: people.shown, rows: filteredTransactions, range: dateRange, overrides: cat.overrides,
@@ -389,9 +382,8 @@ export function App({ saved = NOTHING_KEPT }: AppProps) {
             <ErrorBoundary>
               <SankeyChart
                 data={sankeyData}
-                onSelect={handleSelectFlow}
-                width={cat.categorizationMode === 'detailed' && activeLens === 'spending' ? 1200 : undefined}
-                height={cat.categorizationMode === 'detailed' && activeLens === 'spending' ? 560 : undefined}
+                onSelect={listFromChart}
+                onToggle={openInChart}
                 budgetOverlay={people.person === null ? budget.budgetOverlayMap : undefined}
               />
             </ErrorBoundary>

@@ -53,10 +53,12 @@ describe('placeCompactLabel', () => {
     expect(label.firstChild?.textContent).toBe('Consulting')
   })
 
-  it("runs a middle column's label up its node, and leaves it out when the node is too short", () => {
+  it("runs a middle column's label up its node, lets a tap through to it, and leaves it out when the node is too short", () => {
     const tall = place({ label: 'Spending', value: 5, x0: 100, x1: 116, y0: 0, y1: 200 }, columns)
     expect(tall.getAttribute('transform')).toBe('rotate(-90 108 100)')
     expect(tall.textContent).toBe('Spending $5')
+    // It's over its node: a tap on it goes to the node
+    expect(tall.getAttribute('pointer-events')).toBe('none')
     const short = place({ label: 'Spending', value: 5, x0: 100, x1: 116, y0: 0, y1: 20 }, columns)
     expect(short.isConnected || short.parentNode !== null).toBe(false)
   })
