@@ -49,6 +49,7 @@ export function BudgetTab({ insights, budget, categorized, onePerson, spendingVi
             sampleData={example}
             onGenerate={budget.handleGenerateBudget}
             onUpdate={budget.handleUpdateBudget}
+            onRetype={budget.handleRetypeLine}
             onImport={budget.handleImportBudget}
             onClear={budget.handleClearBudget}
           />

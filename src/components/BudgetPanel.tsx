@@ -1,6 +1,5 @@
 import { useRef, useState } from 'react'
-import type { Budget } from '../lib/budget-types'
-import type { BudgetComparisonResult } from '../lib/budget-types'
+import type { Budget, BudgetComparisonResult, BudgetLineType } from '../lib/budget-types'
 import { BudgetTable } from './BudgetTable'
 import { BudgetComparisonTable } from './BudgetComparisonTable'
 import { exportBudgetCSV, parseBudgetCSV, BudgetCSVParseError } from '../lib/budget-csv'
@@ -16,6 +15,8 @@ interface BudgetPanelProps {
   sampleData: boolean
   onGenerate: () => void
   onUpdate: (updated: Budget) => void
+  /** Change an expense line's type (useBudget's handleRetypeLine) */
+  onRetype: (index: number, type: BudgetLineType) => void
   onImport: (budget: Budget) => void
   onClear: () => void
 }
@@ -28,6 +29,7 @@ export function BudgetPanel({
   sampleData,
   onGenerate,
   onUpdate,
+  onRetype,
   onImport,
   onClear,
 }: BudgetPanelProps) {
@@ -131,7 +133,7 @@ export function BudgetPanel({
           )}
 
           {view === 'budget' || !comparison
-            ? <BudgetTable budget={budget} onUpdate={onUpdate} />
+            ? <BudgetTable budget={budget} onUpdate={onUpdate} onRetype={onRetype} />
             : <BudgetComparisonTable result={comparison} />
           }
         </>

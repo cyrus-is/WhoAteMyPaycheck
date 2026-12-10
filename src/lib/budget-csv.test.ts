@@ -1,6 +1,10 @@
 import { describe, it, expect } from 'vitest'
 import { buildBudgetCSV, parseBudgetCSV, BudgetCSVParseError } from './budget-csv'
 import type { Budget } from './budget-types'
+import type { Transaction } from './types'
+import { generateBudget } from './budget'
+import { budgetStores } from './budgetStores'
+import { retypeLine } from './retypeLine'
 
 function makeBudget(overrides: Partial<Budget> = {}): Budget {
   return {
@@ -189,5 +193,36 @@ describe('parseBudgetCSV', () => {
     lines.splice(5, 0, '', '')
     const parsed = parseBudgetCSV(lines.join('\n'))
     expect(parsed.income).toHaveLength(2)
+  })
+})
+
+describe('a budget with lines whose types were changed', () => {
+  let seq = 0
+  const tx = (description: string, month: number, amount: number, category: string, type: Transaction['type'] = 'debit'): Transaction =>
+    ({ id: `tx-${++seq}`, date: new Date(2024, month, 2), description, amount, type, category, subcategory: '', sourceFile: 'a.csv' })
+  const rows = [
+    ...[0, 1, 2, 3, 4, 5].flatMap((m) => [
+      tx('ZQX PAYROLL', m, 4000, 'Income', 'credit'),
+      tx('QWZX PROPERTY MGMT', m, 1800, 'Housing'),
+      tx(`OUTING ${'ABCDEF'[m]}`, m, [30, 25, 40, 35, 30, 28][m], 'Entertainment'),
+    ]),
+    tx('PEBBLEWORKS CLIMBING', 4, 89, 'Entertainment'),
+    tx('PEBBLEWORKS CLIMBING', 5, 89, 'Entertainment'),
+  ]
+
+  it('loads back from its export as it was', () => {
+    const made = { stores: budgetStores(rows), months: 6 }
+    const generated = generateBudget(rows, { start: '2024-01-01', end: '2024-06-30' })
+    const gym = generated.expenses.findIndex((l) => l.merchant === 'PEBBLEWORKS CLIMBING')
+    const rent = generated.expenses.findIndex((l) => l.merchant === 'QWZX PROPERTY MGMT')
+    const first = retypeLine(generated, gym, 'fixed', made, {})
+    const edited = retypeLine(first.budget, rent, 'one-time', made, first.picks).budget
+    expect(edited.expenses[gym]).toMatchObject({ type: 'fixed', amount: 89 })
+    expect(edited.expenses[rent]).toMatchObject({ type: 'one-time', amount: 0 })
+
+    const loaded = parseBudgetCSV(buildBudgetCSV(edited))
+    expect(loaded.expenses).toEqual(edited.expenses)
+    expect(loaded.income).toEqual(edited.income)
+    expect(loaded.totalExpenses).toBe(edited.totalExpenses)
   })
 })

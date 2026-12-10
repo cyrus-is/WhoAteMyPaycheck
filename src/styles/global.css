@@ -3586,6 +3586,84 @@ a.app-header__hiw-btn {
   font-family: inherit;
 }
 
+/* An expense line's type, to change */
+.budget-type-select {
+  max-width: 100%;
+  padding: 3px 6px;
+  background: var(--gray-900);
+  border: 1px solid var(--gray-700);
+  border-radius: 6px;
+  color: var(--gray-300);
+  font: inherit;
+  font-size: 0.8125rem;
+  cursor: pointer;
+}
+
+/* On a phone each line is a few rows: its name with its amount, then its type, then its notes, so
+   nothing is off the side of the screen. Laid out as blocks and grids, a table's parts lose their
+   roles in some browsers, so BudgetTable gives them outright: the headings, hidden here, still
+   name the columns to a screen reader */
+@media (max-width: 600px) {
+  .budget-table,
+  .budget-table tbody,
+  .budget-table tfoot {
+    display: block;
+  }
+
+  .budget-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .budget-table tr {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    align-items: center;
+    gap: 6px 12px;
+    padding: 10px 0;
+    border-bottom: 1px solid var(--gray-900);
+  }
+
+  .budget-table td,
+  .budget-total-row td,
+  .budget-surplus-row td {
+    padding: 0;
+    border: 0;
+  }
+
+  .budget-row td:nth-child(3) {
+    grid-column: 2;
+    grid-row: 1;
+    text-align: right;
+  }
+
+  .budget-row td:nth-child(2),
+  .budget-row td:nth-child(4) {
+    grid-column: 1 / -1;
+  }
+
+  .budget-type-select {
+    width: 100%;
+  }
+
+  .budget-table tfoot tr {
+    border-bottom: 0;
+  }
+
+  .budget-total-row {
+    border-top: 1px solid var(--gray-800);
+  }
+
+  /* A total's empty notes cell */
+  .budget-table tfoot td:empty {
+    display: none;
+  }
+}
+
 .budget-type-badge {
   display: inline-block;
   padding: 2px 6px;
@@ -3948,6 +4026,9 @@ a.app-header__hiw-btn {
   .tx-category-select,
   .tx-correction-btn,
   .budget-action-btn,
+  .budget-type-select,
+  .budget-amount,
+  .budget-notes,
   .budget-overlay-label,
   .welcome__guide,
   .top-bar__files-btn,

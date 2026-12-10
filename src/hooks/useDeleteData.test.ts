@@ -10,6 +10,7 @@ import type { Transaction } from '../lib/types'
 import { getStoredApiKey, isKeyRemembered, storeApiKey } from '../lib/apiKey'
 import { loadCorrections, merchantHash, rowHash, saveCorrections } from '../lib/corrections'
 import { loadBudget, saveBudget } from '../lib/budgetStorage'
+import { loadStoreTypes, saveStoreTypes, withPick } from '../lib/storeTypes'
 import { getCached, setCached } from '../lib/categorizationCache'
 import { getTaxCached, setTaxCached } from '../lib/lenses/taxCache'
 
@@ -92,11 +93,12 @@ describe('useDeleteData', () => {
       id: 'budget-1', name: 'Jan 2026 Budget', generatedAt: '2026-02-01T00:00:00.000Z', sourceRange: { start: '2026-01-01', end: '2026-01-31' },
       income: [], expenses: [{ category: 'Groceries', type: 'variable-discretionary', amount: 400, notes: '' }], totalIncome: 0, totalExpenses: 400,
     })
+    saveStoreTypes(withPick({}, ['QUILLBY PILATES'], 'fixed'))
     const hidden = renderHook(() => useHiddenCategories())
     act(() => hidden.result.current[1](new Set(['Dining'])))
     setCached(row.description, row.type, { category: 'Groceries', subcategory: 'Supermarket' })
     setTaxCached(row.description, row.amount, row.type, { taxArea: 'non-deductible', ambiguous: false })
-    expect(localStorage.length).toBe(remember ? 5 : 3)
+    expect(localStorage.length).toBe(remember ? 6 : 4)
     expect(sessionStorage.length).toBe(remember ? 2 : 3)
 
     const here = tab(store)
@@ -112,6 +114,7 @@ describe('useDeleteData', () => {
     expect(isKeyRemembered()).toBe(false)
     expect(loadCorrections()).toEqual({ rows: {}, merchants: {} })
     expect(loadBudget()).toBeNull()
+    expect(loadStoreTypes()).toEqual({})
     expect(renderHook(() => useHiddenCategories()).result.current[0].size).toBe(0)
     expect(getCached(row.description, row.type)).toBeNull()
     expect(getTaxCached(row.description, row.amount, row.type)).toBeNull()
