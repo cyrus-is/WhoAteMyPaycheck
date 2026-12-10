@@ -1014,19 +1014,21 @@ export function classifyByMerchant(
   rawDescription: string,
   type?: 'debit' | 'credit',
 ): ClassificationResult | null {
-  return classify(rawDescription, type, true)
+  return classify(rawDescription, type)
 }
 
 /**
- * classifyByMerchant without the last passes, on the store's name without the payment words: as
- * it was before them, which the names budget line types were kept by come from (normalize.ts
- * legacyVendorName)
+ * classifyByMerchant with its last passes on `store`: the store's name at one step of taking the
+ * payment words off the description (paymentPrefixStages), as the store was named before more of
+ * them came off. The names budget line types were kept by come from these (normalize.ts
+ * earlierVendorNames). The description as written gives none of those passes
  */
-export function classifyAsWritten(rawDescription: string, type?: 'debit' | 'credit'): ClassificationResult | null {
-  return classify(rawDescription, type, false)
+export function classifyAsStore(rawDescription: string, store: string, type?: 'debit' | 'credit'): ClassificationResult | null {
+  return classify(rawDescription, type, store)
 }
 
-function classify(rawDescription: string, type: 'debit' | 'credit' | undefined, withoutPaymentWords: boolean): ClassificationResult | null {
+/** `store`: the text of the last passes; the description without its payment words (stripPaymentPrefix), if not given */
+function classify(rawDescription: string, type: 'debit' | 'credit' | undefined, store?: string): ClassificationResult | null {
   const description = decodeEntities(rawDescription)
   const raw = description.trim().toUpperCase()
   if (!raw) return null
@@ -1039,17 +1041,16 @@ function classify(rawDescription: string, type: 'debit' | 'credit' | undefined, 
     const canonicalMatch = matchRules(canonical, type, true)
     if (canonicalMatch) return canonicalMatch
   }
-  if (!withoutPaymentWords) return null
 
   // Last, the store's name without the payment words before it (stripPaymentPrefix): a known
   // store paid by phone ("APLPAY ...") or through a channel code normalizeMerchant leaves on. Not
   // the line as the bank wrote it, so not for the rules that read its purchase words (rawOnly)
-  const store = stripPaymentPrefix(raw)
-  if (store === raw) return null
-  const storeMatch = matchRules(store, type, true)
+  const name = store === undefined ? stripPaymentPrefix(raw) : store.trim().toUpperCase()
+  if (name === raw) return null
+  const storeMatch = matchRules(name, type, true)
   if (storeMatch) return storeMatch
-  const storeCanonical = normalizeMerchant(store).canonical
-  return storeCanonical && storeCanonical !== store && storeCanonical !== canonical ? matchRules(storeCanonical, type, true) : null
+  const storeCanonical = normalizeMerchant(name).canonical
+  return storeCanonical && storeCanonical !== name && storeCanonical !== canonical ? matchRules(storeCanonical, type, true) : null
 }
 
 /**

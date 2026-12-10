@@ -4,9 +4,9 @@
  * (recurring detection and budget generation).
  */
 
-import { classifyAsWritten, classifyByMerchant } from './merchantLookup'
+import { classifyAsStore, classifyByMerchant } from './merchantLookup'
 import type { ClassificationResult } from './merchantLookup'
-import { stripPaymentPrefix } from './paymentPrefix'
+import { paymentPrefixStages, stripPaymentPrefix } from './paymentPrefix'
 import { peerParty } from './transfers'
 import { normalizeMerchant } from './merchant'
 import { decodeEntities } from './htmlEntities'
@@ -46,7 +46,7 @@ function peerVendor(description: string): string | undefined {
  * the name is shortened. classifyByMerchant decodes the description itself, so it is given the text
  * as written: nothing is decoded twice. The payment words before a store's name (stripPaymentPrefix)
  * are left out, so a store paid by phone is the same store: "APLPAY SOME STORE" is "SOME STORE".
- * Budget line types are kept by it (storeTypes.ts), and found by legacyVendorName's too.
+ * Budget line types are kept by it (storeTypes.ts), and found by earlierVendorNames' too.
  */
 export function normalizeVendorName(description: string): string {
   const text = decodeEntities(description)
@@ -54,13 +54,16 @@ export function normalizeVendorName(description: string): string {
 }
 
 /**
- * normalizeVendorName as it was before it took the payment words off a store's name: "Aplpay Some
- * Store", where it is now "Some Store". Budget line types picked then are kept by it (storeTypes.ts),
- * so they are still found (budgetStores.ts)
+ * The names normalizeVendorName gave a store before it took all the payment words off: first with
+ * every one on, as before any came off ("APLPAY SOME STORE", "ACH DEBIT: SOME STORE"), then with
+ * each taken off in turn (paymentPrefixStages), as before more could come off ("DEBIT: SOME
+ * STORE"), where it is now "SOME STORE". None for a description with no such words. Budget line
+ * types picked under them are kept by them (storeTypes.ts), so they are still found (budgetStores.ts)
  */
-export function legacyVendorName(description: string): string {
+export function earlierVendorNames(description: string): string[] {
   const text = decodeEntities(description)
-  return vendorName(text, classifyAsWritten(description), text)
+  const stages = paymentPrefixStages(text)
+  return stages.slice(0, -1).map((store) => vendorName(text, classifyAsStore(description, store), store))
 }
 
 /** The vendor's name: the merchant matched, else a peer payment's, else the store's name (`store`) as normalizeMerchant has it */

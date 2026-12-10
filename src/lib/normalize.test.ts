@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { legacyVendorName, normalizeVendorName, normalizeSource, isMerchantCredit } from './normalize'
+import { earlierVendorNames, normalizeVendorName, normalizeSource, isMerchantCredit } from './normalize'
 import { classifyByMerchant } from './merchantLookup'
 import { decodeEntities } from './htmlEntities'
 
@@ -235,10 +235,23 @@ describe('normalizeVendorName — payment words before the store', () => {
       expect(normalizeVendorName(description)).toBe('QWZX TOY BARN')
     }
     // The name before: with the wallet's word, which normalizeMerchant left on; POS DEBIT it took off
-    expect(legacyVendorName('APLPAY QWZX TOY BARN')).toBe('APLPAY QWZX TOY BARN')
-    expect(legacyVendorName('POS DEBIT QWZX TOY BARN')).toBe('QWZX TOY BARN')
-    // Words that are a payee or a store, not how it was paid, stay
-    expect(normalizeVendorName('DR SOMEONE MD OFFICE')).toBe(legacyVendorName('DR SOMEONE MD OFFICE'))
+    expect(earlierVendorNames('APLPAY QWZX TOY BARN')).toEqual(['APLPAY QWZX TOY BARN'])
+    expect(earlierVendorNames('POS DEBIT QWZX TOY BARN')).toEqual(['QWZX TOY BARN'])
+    // Words that are a payee or a store, not how it was paid, stay: no name before
+    expect(normalizeVendorName('DR SOMEONE MD OFFICE')).toBe('DR SOMEONE MD OFFICE')
+    expect(earlierVendorNames('DR SOMEONE MD OFFICE')).toEqual([])
+    expect(earlierVendorNames('QWZX TOY BARN')).toEqual([])
+  })
+
+  it('names a store the same with a colon or a hyphen after its channel words, and keeps each name it had before', () => {
+    for (const description of [
+      'ACH Debit: QWZX ACADEMY ES12345 - DONATION', 'ACH Debit QWZX ACADEMY ES12345 - DONATION', 'Debit: QWZX ACADEMY ES12345 - DONATION',
+    ]) {
+      expect(normalizeVendorName(description), description).toBe('QWZX ACADEMY ES12345 - DONAT…')
+    }
+    // With every word on, then with only "ACH" off: the names it had before, which budget line types were kept by
+    expect(earlierVendorNames('ACH Debit: QWZX ACADEMY ES12345 - DONATION')).toEqual(['ACH DEBIT: QWZX ACADEMY ES12…', 'DEBIT: QWZX ACADEMY ES12345 …'])
+    expect(earlierVendorNames('ACH Debit QWZX ACADEMY ES12345 - DONATION')).toEqual(['ACH DEBIT QWZX ACADEMY ES123…'])
   })
 })
 

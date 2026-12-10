@@ -109,17 +109,23 @@ export function purchasesAndDeposits(rows: Transaction[]): string {
  */
 const storeNames = new WeakMap<Transaction, string>()
 
+/** A word in capitals in title case; a short one with no vowel is taken for initials, and kept */
+function titleWord(word: string): string {
+  return word.length === 1 || (word.length <= 3 && !/[AEIOU]/.test(word)) ? word : word[0] + word.slice(1).toLowerCase()
+}
+
 /**
  * A store's name to show: the vendor name the chart's tooltips and the budget use, which leaves out
  * the payment words before the store's name ("APLPAY", "POS DEBIT"), with words the bank wrote in
- * capitals in title case ("FISH MARKET SAN DIEGO" as "Fish Market San Diego"). A
- * short word with no vowel is taken for initials, and kept ("BBQ", "CVS")
+ * capitals in title case ("FISH MARKET SAN DIEGO" as "Fish Market San Diego"). A short word with
+ * no vowel is taken for initials, and kept ("BBQ", "CVS"); so is a word with a digit in it, a code
+ * ("ES12345", "UNIT4B"). Only for showing: a store is found and kept by its merchant (merchantName)
  */
 export function storeName(tx: Transaction): string {
   let name = storeNames.get(tx)
   if (name === undefined) {
-    name = normalizeVendorName(tx.description).replace(/[A-Z][A-Z'’.&-]*/g, (word) =>
-      word.length === 1 || (word.length <= 3 && !/[AEIOU]/.test(word)) ? word : word[0] + word.slice(1).toLowerCase())
+    name = normalizeVendorName(tx.description).replace(/\S+/g, (token) =>
+      /\d/.test(token) ? token : token.replace(/[A-Z][A-Z'’.&-]*/g, titleWord))
     storeNames.set(tx, name)
   }
   return name

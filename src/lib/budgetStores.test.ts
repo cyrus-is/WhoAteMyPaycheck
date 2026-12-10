@@ -3,6 +3,8 @@ import { budgetStores, storeKeys, storeNamed } from './budgetStores'
 import { budgetExpenses } from './budget'
 import { hash } from './corrections'
 import { loadStoreTypes, pickedType, withoutPick, withPick } from './storeTypes'
+import type { StoreTypes } from './storeTypes'
+import type { BudgetLineType } from './budget-types'
 import type { Transaction } from './types'
 
 let seq = 0
@@ -81,3 +83,45 @@ describe('budgetStores: a store paid by phone or through a channel', () => {
   })
 })
 
+
+describe('budgetStores: a store the bank writes with and without a colon after its channel words', () => {
+  // A made-up school. Before, "ACH Debit:" lost only "ACH": its budget line was "DEBIT: QWZX ACADEMY
+  // ES12345 …", apart from the plain spelling's "QWZX ACADEMY ES12345 - DONAT…"
+  const school = [
+    tx('ACH Debit: QWZX ACADEMY ES12345 - DONATION', 0, 250, 'Other'),
+    tx('ACH Debit QWZX ACADEMY ES12345 - DONATION', 2, 100, 'Other'),
+  ]
+  const schoolStores = budgetStores(school)
+  const lines = (picks: StoreTypes) => budgetExpenses(schoolStores, 3, picks).filter((line) => line.merchant !== undefined)
+  /** A pick as the app kept it, under its key's hash */
+  const kept = (key: string, type: BudgetLineType) => {
+    const storage = new Map([['whoatemypaycheck:store-types', JSON.stringify({ v: 1, stores: { [key]: { type, seq: 3 } } })]])
+    return loadStoreTypes({ getItem: (name: string) => storage.get(name) ?? null } as Storage)
+  }
+
+  it('is one store, and one budget line once it is picked a type', () => {
+    expect([...schoolStores.storeOf.values()]).toEqual(['QWZX ACADEMY ES12345 - DONAT…', 'QWZX ACADEMY ES12345 - DONAT…'])
+    const picks = withPick({}, storeKeys(schoolStores, 'QWZX ACADEMY ES12345 - DONAT…'), 'variable-predictable')
+    expect(lines(picks)).toEqual([expect.objectContaining({ merchant: 'QWZX ACADEMY ES12345 - DONAT…', category: 'Other' })])
+    // Its keys: the store's, then its rows' names from before: with every word on, and with only "ACH" off
+    expect(schoolStores.keysOf.get('QWZX ACADEMY ES12345 - DONAT…')).toEqual([
+      'QWZX ACADEMY ES12345 DONAT', 'ACH DEBIT QWZX ACADEMY ES12', 'DEBIT QWZX ACADEMY ES12345', 'ACH DEBIT QWZX ACADEMY ES123',
+    ])
+    // A budget kept before names its line by either spelling
+    expect(storeNamed(schoolStores, 'DEBIT: QWZX ACADEMY ES12345 …')).toBe('QWZX ACADEMY ES12345 - DONAT…')
+    expect(storeNamed(schoolStores, 'QWZX ACADEMY ES12345 - DONAT…')).toBe('QWZX ACADEMY ES12345 - DONAT…')
+  })
+
+  it('still finds a type picked for either spelling', () => {
+    // kd062n99t3: "DEBIT QWZX ACADEMY ES12345", the spelling with the colon; dac5cqcmpw: the plain one's
+    expect(hash('DEBIT QWZX ACADEMY ES12345')).toBe('kd062n99t3')
+    expect(hash('QWZX ACADEMY ES12345 DONAT')).toBe('dac5cqcmpw')
+    expect(lines(kept('kd062n99t3', 'fixed'))).toEqual([expect.objectContaining({ merchant: 'QWZX ACADEMY ES12345 - DONAT…', type: 'fixed' })])
+    expect(lines(kept('dac5cqcmpw', 'one-time'))).toEqual([expect.objectContaining({ merchant: 'QWZX ACADEMY ES12345 - DONAT…', type: 'one-time' })])
+    // A pick made now goes over the one from before, and dropping it drops both
+    const keys = storeKeys(schoolStores, 'QWZX ACADEMY ES12345 - DONAT…')
+    const repicked = withPick(kept('kd062n99t3', 'fixed'), keys, 'variable-discretionary')
+    expect(lines(repicked)).toEqual([expect.objectContaining({ type: 'variable-discretionary' })])
+    expect(withoutPick(repicked, keys)).toEqual({})
+  })
+})
