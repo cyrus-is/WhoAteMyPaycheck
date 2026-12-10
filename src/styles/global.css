@@ -2004,12 +2004,24 @@ body {
 }
 
 /* Transaction table (TransactionTable.tsx): a table of date, store, category and amount, or on a
-   phone a list of rows (TransactionItem.tsx) */
+   phone a list of rows (TransactionItem.tsx). The rows are part of the page, which scrolls through
+   them: no box of their own. Clipped to the rounded corners without becoming a scroll box itself,
+   which would keep what's pinned in it from pinning to the window */
 .tx-table-wrap {
   background: var(--gray-900);
   border: 1px solid var(--gray-800);
   border-radius: 8px;
-  overflow: hidden;
+  overflow: clip;
+}
+
+/* The filters, pinned to the top of the window as the rows go by under them, with the column
+   headers pinned under them (.tx-table th). Under the files menu and the panels that open over
+   the page. Not on a phone, where they stack too tall to pin (TransactionTable.tsx) */
+.tx-table-pin {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: var(--gray-900);
 }
 
 .tx-table-header {
@@ -2126,29 +2138,36 @@ body {
   text-align: center;
 }
 
-.tx-table-scroll {
-  overflow-x: auto;
-  max-height: 500px;
-  overflow-y: auto;
-}
-
 .tx-table {
   width: 100%;
   border-collapse: collapse;
   font-size: 0.9375rem;
 }
 
+/* Pinned under the filters, as tall as TransactionTable measures them (--tx-pin-height). The line
+   under them is a shadow: a collapsed border stays with the table, so it would scroll away */
 .tx-table th {
   background: var(--gray-900);
-  border-bottom: 1px solid var(--gray-800);
+  box-shadow: inset 0 -1px 0 var(--gray-800);
   color: var(--gray-500);
   padding: 8px 12px;
   font-size: 0.8125rem;
   text-align: left;
   font-weight: 500;
   position: sticky;
-  top: 0;
+  top: var(--tx-pin-height, 0px);
   z-index: 1;
+}
+
+/* A window too short to spare the room, as a phone on its side: only the column headers stay */
+@media (max-height: 500px) {
+  .tx-table-pin {
+    position: static;
+  }
+
+  .tx-table th {
+    top: 0;
+  }
 }
 
 /* A column's header lists the rows by it: the one they're listed by is brighter, with an arrow */
