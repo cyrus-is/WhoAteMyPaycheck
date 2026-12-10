@@ -2,7 +2,7 @@ import type { Transaction } from './types'
 import { CATEGORIES } from './types'
 import { baseKey } from './dedupe'
 import { normalizeMerchant } from './merchant'
-import { stripPaymentPrefix } from './paymentPrefix'
+import { earlierStrips, stripPaymentPrefix } from './paymentPrefix'
 import { appSubcategory, displaySubcategory, isUnclassifiedDefault } from './classification'
 import { subcategoriesOf } from './taxonomy'
 
@@ -83,7 +83,11 @@ function merchantText(tx: Transaction): string {
  * to be wrong. A store paid by phone is the same store: "APLPAY SOME STORE" is "SOME STORE".
  */
 export function merchantName(tx: Transaction): string {
-  const text = merchantText(tx)
+  return nameOf(merchantText(tx))
+}
+
+/** The merchant's name for a description's merchant text (merchantText), as merchantName has it */
+function nameOf(text: string): string {
   if (/^(CHECK|CHK)\b/.test(text)) return text
   return normalizeMerchant(stripPaymentPrefix(text)).canonical || text
 }
@@ -93,13 +97,22 @@ export function merchantHash(tx: Transaction): string {
 }
 
 /**
- * The merchant hash corrections were kept under before the payment words came off the name
- * (stripPaymentPrefix): normalizeMerchant's text alone. The same as merchantHash for a description
- * with no such words. A correction kept under it still applies to the rows it did.
+ * The hashes a correction for the transaction's merchant may be kept under, the most specific
+ * first: the names earlier versions of the app gave it (earlierStrips), with every payment word on
+ * ("ACH DEBIT: SOME STORE"), then with the ones before a colon or a hyphen still on ("DEBIT: SOME
+ * STORE"); last merchantHash ("SOME STORE"). A correction kept under one of them still applies to
+ * the rows it did. Not a name the app gives a merchant now, as it does the one written as that
+ * name ("- SOME STORE", what was left of "ACH DEBIT - SOME STORE"): another store's correction may
+ * be kept under it.
  */
-function legacyMerchantHash(tx: Transaction): string {
+function merchantHashes(tx: Transaction): string[] {
   const text = merchantText(tx)
-  return hash(/^(CHECK|CHK)\b/.test(text) ? text : normalizeMerchant(text).canonical || text)
+  const now = nameOf(text)
+  if (/^(CHECK|CHK)\b/.test(text)) return [hash(now)]
+  const earlier = earlierStrips(text)
+    .map((stripped) => normalizeMerchant(stripped).canonical || text)
+    .filter((name) => name !== now && nameOf(name) !== name)
+  return [...new Set([...earlier, now])].map(hash)
 }
 
 /**
@@ -124,17 +137,19 @@ function rowCorrection(tx: Transaction, corrections: Corrections): Correction | 
 }
 
 /**
- * Its merchant's correction, if it applies to it. One kept under the legacy hash, where that isn't
- * merchantHash, goes first: it was made for the name with the payment words ("APLPAY SOME STORE"),
- * which is narrower than the name without them, so the row shows what it did before. A correction
- * made for the store since drops it for the rows loaded then (withMerchantCorrection).
+ * Its merchant's correction, if it applies to it: the one kept under the most specific of its
+ * hashes (merchantHashes). One made for the name with more payment words on it ("APLPAY SOME
+ * STORE") goes first, as that name is narrower than the one without them, so the row shows what it
+ * did before. A correction made for the store since drops it for the rows loaded then
+ * (withMerchantCorrection).
  */
 function merchantCorrection(tx: Transaction, corrections: Corrections): Correction | undefined {
   const { merchants, merchantSubcategories } = corrections
-  const key = merchantHash(tx)
-  const legacy = legacyMerchantHash(tx)
-  const correction = (legacy === key ? undefined : entry(merchants, merchantSubcategories, legacy)) ?? entry(merchants, merchantSubcategories, key)
-  return correction !== undefined && merchantApplies(tx, correction.category) ? correction : undefined
+  for (const key of merchantHashes(tx)) {
+    const correction = entry(merchants, merchantSubcategories, key)
+    if (correction !== undefined) return merchantApplies(tx, correction.category) ? correction : undefined
+  }
+  return undefined
 }
 
 /** The correction a transaction takes: its own, else its merchant's */
@@ -211,11 +226,11 @@ export function withRowCorrection(corrections: Corrections, tx: Transaction, cor
 
 /**
  * The corrections with the correction for the transaction's merchant set to `correction`, or
- * dropped for undefined. It is kept under merchantHash. Any kept under the legacy hash of a row of
- * the merchant's (this one, or one of `loaded`) is dropped, so this one reaches those rows, and the
- * old one doesn't come back once this is forgotten. One kept under the legacy hash of a spelling
- * not loaded stays, and still applies to that spelling when it is: it was a store of its own when
- * it was made.
+ * dropped for undefined. It is kept under merchantHash. Any kept under an earlier hash of a row of
+ * the merchant's (merchantHashes: of this one, or one of `loaded`) is dropped, so this one reaches
+ * those rows, and the old one doesn't come back once this is forgotten. One kept under an earlier
+ * hash of a spelling not loaded stays, and still applies to that spelling when it is: it was a
+ * store of its own when it was made.
  */
 export function withMerchantCorrection(
   corrections: Corrections, tx: Transaction, correction?: Correction, loaded: Transaction[] = [],
@@ -224,8 +239,10 @@ export function withMerchantCorrection(
   let { merchants, merchantSubcategories } = corrections
   for (const row of [tx, ...loaded]) {
     if (row !== tx && merchantHash(row) !== key) continue
-    merchants = put(merchants, legacyMerchantHash(row), undefined)
-    merchantSubcategories = put(merchantSubcategories, legacyMerchantHash(row), undefined)
+    for (const earlier of merchantHashes(row)) {
+      merchants = put(merchants, earlier, undefined)
+      merchantSubcategories = put(merchantSubcategories, earlier, undefined)
+    }
   }
   return tidy({
     ...corrections,

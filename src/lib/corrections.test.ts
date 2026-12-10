@@ -33,6 +33,13 @@ function memoryStorage(): Storage {
   }
 }
 
+/** Corrections as loadCorrections reads them from storage holding `stored` */
+function loadCorrectionsFrom(stored: unknown): Corrections {
+  const storage = memoryStorage()
+  storage.setItem('whoatemypaycheck:corrections', JSON.stringify(stored))
+  return loadCorrections(storage)
+}
+
 describe('corrections', () => {
   const original = Object.getOwnPropertyDescriptor(globalThis, 'localStorage')
   afterEach(() => {
@@ -203,6 +210,74 @@ describe('corrections kept before subcategories and store names without payment 
     const alone = withMerchantCorrection(kept, plain, undefined, [plain])
     expect(alone.merchants).toEqual({ '1h4rmuah316': 'Shopping' })
     expect(correctedCategories([walletRow, plain], alone)).toEqual({ 'tx-2': 'Shopping' })
+  })
+})
+
+describe('corrections kept before a colon or a hyphen could follow a payment word', () => {
+  // A made-up school the bank writes two ways. Before, "ACH Debit:" lost only "ACH", and the
+  // store was "DEBIT: QWZX ACADEMY ES12345 - DONATION" (2d6ta8dujdt), apart from the plain one (1jphv7ucwhy)
+  const colon = tx('tx-1', 'ACH Debit: QWZX ACADEMY ES12345 - DONATION', 250, 'debit', 3)
+  const plain = tx('tx-2', 'ACH Debit QWZX ACADEMY ES12345 - DONATION', 100, 'debit', 10)
+  const hyphen = tx('tx-3', 'ACH DEBIT - QWZX ACADEMY ES12345 - DONATION', 75, 'debit', 20)
+  const keptBefore = { v: 1, rows: {}, merchants: { '2d6ta8dujdt': 'Other' }, merchantSubcategories: { '2d6ta8dujdt': 'Donation' } }
+
+  it('makes the two spellings one store, under the name the plain one always had', () => {
+    expect(merchantName(colon)).toBe('QWZX ACADEMY ES12345 - DONATION')
+    expect(merchantHash(colon)).toBe('1jphv7ucwhy')
+    expect(merchantHash(plain)).toBe('1jphv7ucwhy')
+    expect(merchantHash(hyphen)).toBe('1jphv7ucwhy')
+  })
+
+  it('still applies one kept under the name with "Debit:" on it, to that spelling', () => {
+    const loaded = loadCorrectionsFrom(keptBefore)
+    expect(correctedCategories([colon, plain], loaded)).toEqual({ 'tx-1': 'Other' })
+    expect(correctedSubcategories([colon, plain], loaded)).toEqual({ 'tx-1': 'Donation' })
+    // With one kept for the plain spelling too, each keeps its own: the name with more words on it is the narrower
+    const both = { ...loaded, merchants: { ...loaded.merchants, '1jphv7ucwhy': 'Education' } }
+    expect(correctedCategories([colon, plain, hyphen], both)).toEqual({ 'tx-1': 'Other', 'tx-2': 'Education', 'tx-3': 'Education' })
+  })
+
+  it('gives a new correction on either spelling to both, and drops the one from before', () => {
+    const kept = loadCorrectionsFrom(keptBefore)
+    for (const picked of [colon, plain]) {
+      const made = withMerchantCorrection(kept, picked, { category: 'Education' }, [colon, plain])
+      expect(made.merchants, picked.description).toEqual({ '1jphv7ucwhy': 'Education' })
+      expect(made.merchantSubcategories).toBeUndefined()
+      expect(correctedCategories([colon, plain, hyphen], made)).toEqual({ 'tx-1': 'Education', 'tx-2': 'Education', 'tx-3': 'Education' })
+      // Forgotten, the one from before doesn't come back
+      expect(correctedCategories([colon, plain], withMerchantCorrection(made, picked, undefined, [colon, plain]))).toEqual({})
+    }
+    // Made from the Apply to all of a row's own correction, as the table does
+    const remembered = withRemembered(withPick(kept, plain, 'Education', 'Tuition'), plain, [colon, plain])
+    expect(correctedSubcategories([colon, plain], remembered)).toEqual({ 'tx-1': 'Tuition', 'tx-2': 'Tuition' })
+  })
+})
+
+describe("corrections under names from before that are another store's name now", () => {
+  it('keeps "ACH DEBIT CREDIT ONE BANK PAYMENT" with the plain spelling, as it always was, and apart from another store', () => {
+    const plain = tx('tx-1', 'CREDIT ONE BANK PAYMENT', 60, 'debit', 3)
+    const ach = tx('tx-2', 'ACH DEBIT CREDIT ONE BANK PAYMENT', 60, 'debit', 10)
+    const other = tx('tx-3', 'ONE BANK PAYMENT', 40, 'debit', 12)
+    expect(merchantName(ach)).toBe('CREDIT ONE BANK PAYMENT')
+    const rows = [plain, ach, other]
+    const kept = { rows: {}, merchants: { [merchantHash(plain)]: 'Shopping', [merchantHash(other)]: 'Housing' } }
+    expect(correctedCategories(rows, kept)).toEqual({ 'tx-1': 'Shopping', 'tx-2': 'Shopping', 'tx-3': 'Housing' })
+    // Correcting, or forgetting, the ACH row's store leaves the other store's correction alone
+    const made = withMerchantCorrection(kept, ach, { category: 'Other' }, rows)
+    expect(correctedCategories(rows, made)).toEqual({ 'tx-1': 'Other', 'tx-2': 'Other', 'tx-3': 'Housing' })
+    expect(correctedCategories(rows, withMerchantCorrection(made, ach, undefined, rows))).toEqual({ 'tx-3': 'Housing' })
+  })
+
+  it("neither takes nor drops the correction of a store named as one of its names from before", () => {
+    // "ACH DEBIT - QWZX TOOLS" was "- QWZX TOOLS" before, the name a store written that way has now
+    const ach = tx('tx-1', 'ACH DEBIT - QWZX TOOLS', 30, 'debit', 3)
+    const dash = tx('tx-2', '- QWZX TOOLS', 20, 'debit', 10)
+    expect([merchantName(ach), merchantName(dash)]).toEqual(['QWZX TOOLS', '- QWZX TOOLS'])
+    const kept = { rows: {}, merchants: { [merchantHash(dash)]: 'Housing' } }
+    expect(correctedCategories([ach, dash], kept)).toEqual({ 'tx-2': 'Housing' })
+    const made = withMerchantCorrection(kept, ach, { category: 'Shopping' }, [ach, dash])
+    expect(correctedCategories([ach, dash], made)).toEqual({ 'tx-1': 'Shopping', 'tx-2': 'Housing' })
+    expect(correctedCategories([ach, dash], withMerchantCorrection(made, ach, undefined, [ach, dash]))).toEqual({ 'tx-2': 'Housing' })
   })
 })
 
