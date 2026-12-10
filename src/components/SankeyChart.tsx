@@ -9,6 +9,10 @@ import { labelText, placeCompactLabel } from './sankeyLabels'
 import { useElementWidth } from '../hooks/useElementWidth'
 import type { ChartPick, SankeyData, VendorTotal } from '../lib/sankey'
 import { isOverBudget } from '../lib/budget'
+import { taxAreaName } from '../lib/lenses/taxAreas'
+
+/** The Tax (US) view's node for spending with no tax benefit, drawn muted */
+const NON_DEDUCTIBLE_NODE = `cat:${taxAreaName('non-deductible')}`
 
 interface SankeyChartProps {
   data: SankeyData
@@ -236,7 +240,7 @@ export function SankeyChart({ data, mergeThreshold, onMergeThresholdChange, onSe
       .attr('width', (d) => (d.x1 ?? 0) - (d.x0 ?? 0))
       .attr('height', (d) => Math.max(1, (d.y1 ?? 0) - (d.y0 ?? 0)))
       .attr('fill', (d) => {
-        if (d.id === 'cat:non-deductible') return '#4a5568'
+        if (d.id === NON_DEDUCTIBLE_NODE) return '#4a5568'
         // Red tint if over budget
         if (budgetOverlay && d.id.startsWith('cat:')) {
           const category = d.id.slice(4)
@@ -245,7 +249,7 @@ export function SankeyChart({ data, mergeThreshold, onMergeThresholdChange, onSe
         }
         return d.color
       })
-      .attr('opacity', (d) => d.id === 'cat:non-deductible' ? 0.5 : 1)
+      .attr('opacity', (d) => d.id === NON_DEDUCTIBLE_NODE ? 0.5 : 1)
       .attr('rx', 2)
       .style('cursor', (d) => (d.topVendors && d.topVendors.length > 0 ? 'pointer' : 'default'))
       .on('mousemove', function (event: MouseEvent, d: D3Node) {
