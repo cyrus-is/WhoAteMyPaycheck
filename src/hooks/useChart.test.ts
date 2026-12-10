@@ -79,6 +79,25 @@ describe('useChart', () => {
     expect(chart.data).toMatchObject({ totalDeductible: 120, totalNonDeductible: 200, totalIncome: 3000, totalExpenses: 320 })
   })
 
+  it('counts what came in and went out the same in every view, and before any category is hidden', () => {
+    const taxResults: TaxResult[] = rows.map((row) => ({ id: row.id, taxArea: row.id === 'shop' ? 'schedule-c' : 'non-deductible', ambiguous: false }))
+    const views: Options[] = [{}, { hidden: new Set(['Shopping', 'Uncategorized']) }, { lens: 'essentials' }, { lens: 'tax-us', taxResults }]
+    for (const view of views) {
+      const chart = renderChart(view)
+      // Pay in; groceries, gadgets less their refund, dinner and the row not sorted yet out; the transfer in neither
+      expect(chart.totals).toMatchObject({ cameIn: 3000, wentOut: 320 })
+    }
+    // The chart with categories hidden draws less, but the totals are what's in view
+    const hiding = renderChart(views[1])
+    expect(hiding.data!.totalExpenses).toBe(230)
+    expect(hiding.data!.totalIncome).toBe(hiding.totals.cameIn)
+    // Each view draws what the totals count
+    for (const view of [views[0], views[2], views[3]]) {
+      const chart = renderChart(view)
+      expect([chart.data!.totalIncome, chart.data!.totalExpenses]).toEqual([chart.totals.cameIn, chart.totals.wentOut])
+    }
+  })
+
   it("isn't rebuilt when the page renders again with the same rows and answers", () => {
     const taxResults: TaxResult[] = [{ id: 'shop', taxArea: 'schedule-c', ambiguous: false }]
     const taxOverrides = {}
@@ -93,6 +112,7 @@ describe('useChart', () => {
       rerender()
       expect(result.current.data).toBe(first.data)
       expect(result.current.spendingCategories).toBe(first.spendingCategories)
+      expect(result.current.totals).toBe(first.totals)
     }
   })
 

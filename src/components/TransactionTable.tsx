@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import type { ReactNode, Ref } from 'react'
+import type { ReactNode } from 'react'
 import type { Transaction } from '../lib/types'
 import type { CorrectionInfo } from '../lib/corrections'
 import { tableRows } from '../lib/tableRows'
@@ -11,7 +11,6 @@ import { TransactionRow } from './TransactionRow'
 import { TransactionItem } from './TransactionItem'
 
 interface TransactionTableProps {
-  ref?: Ref<HTMLDivElement>
   /** The rows to list: those the filters leave */
   transactions: Transaction[]
   /** How many rows there are before the filters */
@@ -36,7 +35,7 @@ interface TransactionTableProps {
  * narrow as the chart draws itself compact, a list with the store over its category and date
  */
 export function TransactionTable({
-  ref, transactions, total, filters, overrides, correctionInfo, correctionCount, correctionsKept, onOverride, onRemember, onUndo, onForget, onForgetAll,
+  transactions, total, filters, overrides, correctionInfo, correctionCount, correctionsKept, onOverride, onRemember, onUndo, onForget, onForgetAll,
 }: TransactionTableProps) {
   const [body, setBody] = useState<HTMLDivElement | null>(null)
   const width = useElementWidth(body)
@@ -59,9 +58,9 @@ export function TransactionTable({
   })
 
   return (
-    <div className="tx-table-wrap" ref={ref}>
+    <div className="tx-table-wrap">
+      {/* Named by the tab it's in */}
       <div className="tx-table-header">
-        <h2>Transactions</h2>
         <span className="tx-table-count" aria-live="polite">
           {transactions.length === total ? total : `${transactions.length} of ${total}`} transactions
         </span>

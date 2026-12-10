@@ -14,7 +14,7 @@ import { taxAreaName } from '../lib/lenses/taxAreas'
 import { formatMoney } from '../lib/money'
 import { UNSORTED } from '../lib/classification'
 
-/** The Tax (US) view's name for spending with no tax benefit: its node is drawn muted, and its total shown */
+/** The Tax deductions view's name for spending with no tax benefit: its node is drawn muted */
 const NON_DEDUCTIBLE = taxAreaName('non-deductible')
 const NON_DEDUCTIBLE_NODE = `cat:${NON_DEDUCTIBLE}`
 /** The node of everything not sorted yet, which onSort sorts */
@@ -368,52 +368,8 @@ export function SankeyChart({ data, onSelect, onToggle, onSort, budgetOverlay }:
 
   if (data.nodes.length === 0) return null
 
-  // To the cent, so float noise can't color an even month as a loss
-  const net = Math.round((data.totalIncome - data.totalExpenses) * 100) / 100
-
   return (
     <div className="sankey-wrap">
-      <div className="sankey-summary">
-        {data.totalDeductible !== undefined ? (
-          <>
-            <div className="sankey-summary__item sankey-summary__item--income">
-              <span className="sankey-summary__label">Total Deductible</span>
-              <span className="sankey-summary__value">
-                {formatMoney(data.totalDeductible, { cents: true })}
-              </span>
-            </div>
-            <div className="sankey-summary__item sankey-summary__item--expense">
-              <span className="sankey-summary__label">{NON_DEDUCTIBLE}</span>
-              <span className="sankey-summary__value">
-                {formatMoney(data.totalNonDeductible ?? 0, { cents: true })}
-              </span>
-            </div>
-          </>
-        ) : (
-          <>
-            <div className="sankey-summary__item sankey-summary__item--income">
-              <span className="sankey-summary__label">Total Income</span>
-              <span className="sankey-summary__value">
-                {formatMoney(data.totalIncome, { cents: true })}
-              </span>
-            </div>
-            <div className="sankey-summary__item sankey-summary__item--expense">
-              <span className="sankey-summary__label">Total Expenses</span>
-              <span className="sankey-summary__value">
-                {formatMoney(data.totalExpenses, { cents: true })}
-              </span>
-            </div>
-            <div
-              className={`sankey-summary__item ${net >= 0 ? 'sankey-summary__item--positive' : 'sankey-summary__item--negative'}`}
-            >
-              <span className="sankey-summary__label">Net</span>
-              <span className="sankey-summary__value">
-                {formatMoney(net, { cents: true, signed: true })}
-              </span>
-            </div>
-          </>
-        )}
-      </div>
       <div className="sankey-svg-wrap" ref={setWrap}>
         <svg
           ref={svgRef}

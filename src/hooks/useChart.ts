@@ -2,7 +2,7 @@ import { useCallback, useMemo, useState } from 'react'
 import type { Transaction } from '../lib/types'
 import type { LensId } from '../lib/lenses/types'
 import { lensChart } from '../lib/lenses/lensChart'
-import { categoryChips } from '../lib/spending'
+import { categoryChips, flowTotals } from '../lib/spending'
 import type { TaxLensState } from './useTaxLens'
 
 interface ChartInput {
@@ -27,8 +27,10 @@ interface Opened {
 }
 
 /**
- * The Sankey for the rows in view under the chosen lens, and the spending categories the category
- * filter lists. `data` is null while no rows are loaded; `empty` says it has nothing to draw.
+ * The Sankey for the rows in view under the chosen lens, the spending categories the category
+ * filter lists, and what came in and went out (`totals`). The totals are the rows in view's, as
+ * flowTotals counts them, whatever the view and before any category is hidden, so they're the
+ * same in every view. `data` is null while no rows are loaded; `empty` says it has nothing to draw.
  * Each is rebuilt only when what it's built from changes, not on every render, so the chart isn't
  * redrawn when something else on the page changes.
  *
@@ -52,6 +54,8 @@ export function useChart({ loaded, rows, overrides, lens, hidden, tax }: ChartIn
     [loaded, lens, rows, overrides, hidden, taxResults, taxOverrides, expanded],
   )
 
+  const totals = useMemo(() => flowTotals(rows, overrides), [rows, overrides])
+
   // Closed, not hidden, so it doesn't open again with a view or a chart that has it again
   if (opened !== null && data?.opened !== expanded) setOpened(null)
 
@@ -62,5 +66,5 @@ export function useChart({ loaded, rows, overrides, lens, hidden, tax }: ChartIn
     [lens],
   )
 
-  return { data, empty: data !== null && data.nodes.length <= 1, spendingCategories, expanded, toggle }
+  return { data, empty: data !== null && data.nodes.length <= 1, spendingCategories, expanded, toggle, totals }
 }

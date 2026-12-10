@@ -40,6 +40,16 @@ describe('useDateRange', () => {
     expect(result.current.maxDate).toBe('2024-12-31')
   })
 
+  it('puts days typed the wrong way round in order, keeping them as typed for the fields', () => {
+    const { result } = renderRange(amex)
+    act(() => result.current.setRange({ start: '2024-06-30', end: '2024-03-01' }))
+    expect(result.current.range).toEqual({ start: '2024-03-01', end: '2024-06-30' })
+    expect(result.current.typed).toEqual({ start: '2024-06-30', end: '2024-03-01' })
+
+    act(() => result.current.setRange({ start: '2024-03-01', end: '2024-06-30' }))
+    expect(result.current.range).toBe(result.current.typed)
+  })
+
   it('clears the range with the data, and starts from the full span of the next', () => {
     // As App clears both at once, for a visit forgotten or the sample put away
     const { result } = renderHook(() => {

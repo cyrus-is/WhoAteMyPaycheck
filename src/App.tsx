@@ -1,15 +1,13 @@
 import { lazy, useCallback, useMemo, useState } from 'react'
 import { RawTable } from './components/RawTable'
 import { SankeyChart } from './components/SankeyChart'
-import { TransactionTable } from './components/TransactionTable'
-import { TransactionFilters } from './components/TransactionFilters'
+import { TransactionsTab } from './components/TransactionsTab'
 import { useTableFilters } from './hooks/useTableFilters'
-import { DateFilter } from './components/DateFilter'
-import { LensSwitcher } from './components/LensSwitcher'
-import { TaxFlagPanel } from './components/TaxFlagPanel'
-import { BudgetPanel } from './components/BudgetPanel'
+import { ControlsRow } from './components/ControlsRow'
+import { MoneyTotals } from './components/MoneyTotals'
+import { ResultTabs } from './components/ResultTabs'
+import { BudgetTab } from './components/BudgetTab'
 import type { LensId } from './lib/lenses/types'
-import { exportTaxCSV } from './lib/lenses/export'
 import { getStoredApiKey } from './lib/apiKey'
 import { inRange } from './lib/dateRange'
 import { useCategorization } from './hooks/useCategorization'
@@ -29,10 +27,7 @@ import { useFocusOnArrival } from './hooks/useFocusOnArrival'
 import { useDeleteData } from './hooks/useDeleteData'
 import { hasKeptData } from './lib/deleteData'
 import type { SavedVisit, VisitOnLoad } from './lib/savedVisit'
-import { PeoplePanel } from './components/PeoplePanel'
-import { AnomalyInsights } from './components/AnomalyInsights'
 import { RecurringPanel } from './components/RecurringPanel'
-import { CategoryVisibilityToggle } from './components/CategoryVisibilityToggle'
 import { ErrorBoundary } from './components/ErrorBoundary'
 import { Welcome } from './components/Welcome'
 import { AppFrame } from './components/AppFrame'
@@ -48,6 +43,8 @@ import { LazyPart } from './components/LazyPart'
 // Each opens on a click, so each loads then, not with the page
 const SortScreen = lazy(() => import('./components/SortScreen').then((m) => ({ default: m.SortScreen })))
 const AiSetupCard = lazy(() => import('./components/AiSetupCard').then((m) => ({ default: m.AiSetupCard })))
+// Shows in Tax deductions once it has answers
+const TaxPanel = lazy(() => import('./components/TaxPanel').then((m) => ({ default: m.TaxPanel })))
 
 interface AppProps {
   /** The visit kept from last time (main.tsx loads it). Without one, nothing is kept */
@@ -60,6 +57,8 @@ export function App({ saved = NOTHING_KEPT }: AppProps) {
   const [apiKey, setApiKey] = useState<string>(() => getStoredApiKey())
   const [activeLens, setActiveLens] = useState<LensId>('spending')
   const [showHowItWorks, setShowHowItWorks] = useState(false)
+  // The tab open under the chart: not kept between visits
+  const [tab, setTab] = useState<'transactions' | 'bills' | 'budget'>('transactions')
   const [isDemoMode, setIsDemoMode] = useState(false)
   const [demoLoading, setDemoLoading] = useState(false)
   const [hiddenCategories, setHiddenCategories] = useHiddenCategories()
@@ -82,7 +81,7 @@ export function App({ saved = NOTHING_KEPT }: AppProps) {
   const keeping = useSaveVisit(visit, saved.canSave)
   const deleteData = useDeleteData(keeping.end, cat.handleCancel)
 
-  const { range: dateRange, setRange: setDateRange, minDate, maxDate, clear: clearDateRange } = useDateRange(cat.allTransactions)
+  const { range: dateRange, typed: typedRange, setRange: setDateRange, minDate, maxDate, clear: clearDateRange } = useDateRange(cat.allTransactions)
 
   // The chosen person's rows in the date range, or everyone's. The budget is the household's: it's
   // hidden while one person's rows are shown
@@ -117,18 +116,17 @@ export function App({ saved = NOTHING_KEPT }: AppProps) {
     () => { setShowHowItWorks(false); actions.handleDropWhileBusy() },
   )
 
-  const { data: sankeyData, empty: sankeyIsEmpty, spendingCategories, expanded, toggle } = useChart({
+  const { data: sankeyData, empty: sankeyIsEmpty, spendingCategories, expanded, toggle, totals } = useChart({
     loaded: cat.allTransactions.length > 0, rows: filteredTransactions, overrides: cat.overrides, lens: activeLens,
     hidden: hiddenCategories, tax,
   })
 
   // The table's own filters, and the chart node or flow clicked to list its rows
   const tableFilters = useTableFilters(filteredTransactions, cat.overrides, sankeyData)
-  const { tableRef, select: listFromChart, open: openInChart } = useChartClicks(expanded, toggle, tableFilters.pick)
+  const { listRef, select: listFromChart, open: openInChart } = useChartClicks(expanded, toggle, tableFilters.pick, setTab)
 
   const { anomalies, recurring: recurringMerchants } = useInsights({
-    history: people.shown, rows: filteredTransactions, range: dateRange, overrides: cat.overrides,
-    categorized: cat.hasCategorized, lens: activeLens,
+    history: people.shown, rows: filteredTransactions, range: dateRange, overrides: cat.overrides, categorized: cat.hasCategorized,
   })
 
   // Where the focus goes once the files load and the welcome, with the control used, is gone: the
@@ -195,43 +193,19 @@ export function App({ saved = NOTHING_KEPT }: AppProps) {
       <main className="app-main" hidden={sorting.screen === 'sort'}>
         {sorting.screen === 'results' && notices}
 
+        <ControlsRow
+          view={activeLens}
+          onView={actions.handleLensChange}
+          period={minDate ? { range: typedRange, minDate, maxDate, onChange: setDateRange } : null}
+          person={{ people: people.people, unnamed: people.unnamed, person: people.person, onChoose: people.choose }}
+          categories={{ categories: spendingCategories, hidden: hiddenCategories, onChange: setHiddenCategories }}
+        />
+
         {/* Where it's at: a run of Claude's, or what's left to sort */}
         {sorting.running ? <Progress {...sorting.running} />
           : sorting.unsorted.count > 0 && <SortLine {...sorting.unsorted} onSort={sorting.open} />}
 
-        <LensSwitcher active={activeLens} onChange={actions.handleLensChange} />
-
-        {minDate && (
-          <DateFilter
-            range={dateRange}
-            minDate={minDate}
-            maxDate={maxDate}
-            onChange={setDateRange}
-          />
-        )}
-
-        <PeoplePanel people={people.people} unnamed={people.unnamed} person={people.person} onChoose={people.choose} />
-
-        {budget.budget && activeLens === 'spending' && cat.hasCategorized && people.person === null && (
-          <div className="budget-overlay-toggle">
-            <label className="budget-overlay-label">
-              <input
-                type="checkbox"
-                checked={budget.showBudgetOverlay}
-                onChange={(e) => budget.setShowBudgetOverlay(e.target.checked)}
-              />
-              Show budget limits on chart
-            </label>
-          </div>
-        )}
-
-        {spendingCategories.length > 0 && (
-          <CategoryVisibilityToggle
-            categories={spendingCategories}
-            hidden={hiddenCategories}
-            onChange={setHiddenCategories}
-          />
-        )}
+        <MoneyTotals cameIn={totals.cameIn} wentOut={totals.wentOut} />
 
         {/* The tax view with no answers yet: what Claude would do for it, in the chart's place */}
         {activeLens === 'tax-us' && !tax.taxResults ? (
@@ -263,84 +237,23 @@ export function App({ saved = NOTHING_KEPT }: AppProps) {
         )}
 
         {activeLens === 'tax-us' && tax.taxResults && (
-          <>
-            <div className="tax-export-wrap">
-              <button
-                className="tax-export-btn"
-                onClick={() => exportTaxCSV(filteredTransactions, tax.taxResults!, tax.taxOverrides)}
-              >
-                Export for CPA
-              </button>
-              <span className="tax-export-hint">
-                CSV sorted by tax area — share with your accountant
-              </span>
-            </div>
-            <TaxFlagPanel
-              transactions={filteredTransactions}
-              taxResults={tax.taxResults}
-              taxOverrides={tax.taxOverrides}
-              onOverride={tax.handleTaxOverride}
-            />
-          </>
+          <LazyPart>
+            <TaxPanel rows={filteredTransactions} taxResults={tax.taxResults} taxOverrides={tax.taxOverrides} onOverride={tax.handleTaxOverride}
+              deductible={sankeyData?.totalDeductible ?? 0} nonDeductible={sankeyData?.totalNonDeductible ?? 0} />
+          </LazyPart>
         )}
 
-        <AnomalyInsights anomalies={anomalies} />
-
-        {/* Deliberately lens-independent, like BudgetPanel below — subscriptions don't change
-            meaning across spending/essentials/tax views, so the panel stays visible on all three. */}
-        <ErrorBoundary>
-          <RecurringPanel merchants={recurringMerchants} />
-        </ErrorBoundary>
-
-        {people.person !== null && (
-          <p className="people-panel__note">The budget covers everyone's spending: choose Everyone to see it.</p>
-        )}
-        {/* Hidden rather than removed while one person is shown, so it stays as the user left it */}
-        <div hidden={people.person !== null}>
-        <ErrorBoundary>
-          <BudgetPanel
-            budget={budget.budget}
-            comparison={budget.budgetComparison}
-            canGenerate={cat.hasCategorized && !isDemoMode && !demoLoading}
-            hasEnoughHistory={budget.hasEnoughHistory}
-            sampleData={isDemoMode || demoLoading}
-            onGenerate={budget.handleGenerateBudget}
-            onUpdate={budget.handleUpdateBudget}
-            onImport={budget.handleImportBudget}
-            onClear={budget.handleClearBudget}
-          />
-        </ErrorBoundary>
-        </div>
-
-        <TransactionTable
-          ref={tableRef}
-          transactions={tableFilters.shown}
-          total={filteredTransactions.length}
-          filters={
-            <TransactionFilters
-              search={tableFilters.search}
-              onSearch={tableFilters.setSearch}
-              category={tableFilters.category}
-              categories={tableFilters.categories}
-              onCategory={tableFilters.setCategory}
-              unsorted={tableFilters.unsorted}
-              unsortedCount={tableFilters.unsortedCount}
-              onUnsorted={tableFilters.setUnsorted}
-              flow={tableFilters.flow}
-              onClearFlow={tableFilters.clearFlow}
-              onClear={tableFilters.clear}
-            />
-          }
-          overrides={cat.overrides}
-          correctionInfo={cat.correctionInfo}
-          correctionCount={cat.correctionCount}
-          correctionsKept={cat.correctionsKept}
-          onOverride={cat.handleOverride}
-          onRemember={cat.handleRemember}
-          onUndo={cat.handleUndo}
-          onForget={cat.handleForget}
-          onForgetAll={cat.handleForgetAll}
-        />
+        <ResultTabs ref={listRef} active={tab} onChange={setTab} tabs={[
+          { id: 'transactions', label: 'Transactions', panel: <TransactionsTab cat={cat} filters={tableFilters} total={filteredTransactions.length} /> },
+          // Whichever view the chart shows: bills and the budget are by spending category
+          { id: 'bills', label: 'Bills and subscriptions', short: 'Bills', panel: <ErrorBoundary><RecurringPanel merchants={recurringMerchants} onSort={sorting.open} /></ErrorBoundary> },
+          {
+            id: 'budget',
+            label: 'Budget',
+            panel: <BudgetTab insights={anomalies} budget={budget} categorized={cat.hasCategorized} onePerson={people.person !== null}
+              spendingView={activeLens === 'spending'} example={isDemoMode || demoLoading} />,
+          },
+        ]} />
       </main>
       {sorting.screen === 'sort' && (
         <main className="app-main">

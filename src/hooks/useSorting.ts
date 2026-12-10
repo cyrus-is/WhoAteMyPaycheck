@@ -62,7 +62,7 @@ export function useSorting({ cat, tax, rows, lens, apiKey, setApiKey, runTax }: 
     returning.current = false
     const back = opener.current?.isConnected
       ? opener.current
-      : document.querySelector<HTMLElement>('.sort-line__btn') ?? document.querySelector<HTMLElement>('.lens-switcher [aria-pressed="true"]')
+      : document.querySelector<HTMLElement>('.sort-line__btn') ?? document.querySelector<HTMLElement>('.view-switch [aria-pressed="true"]')
     back?.focus()
   }, [screen])
 
