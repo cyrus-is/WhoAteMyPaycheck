@@ -109,6 +109,397 @@ body {
   gap: 24px;
 }
 
+/* Welcome: the page before any files are added (Welcome.tsx). Some words come in two versions,
+   both in the page, and the last rules here show one: by width for the layout, and only on a
+   phone for the words that name it */
+.welcome__bar {
+  max-width: 1040px;
+  margin: 0 auto 40px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.welcome__brand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 1.125rem;
+  font-weight: 700;
+  color: var(--gray-100);
+}
+
+.welcome__hiw,
+.welcome__example {
+  min-height: 44px;
+  padding: 10px 14px;
+  font: inherit;
+  font-size: 0.9375rem;
+  background: transparent;
+  border: 1px solid var(--gray-800);
+  border-radius: 8px;
+  cursor: pointer;
+  transition: background 0.15s, border-color 0.15s;
+}
+
+.welcome__hiw {
+  color: var(--blue-300);
+}
+
+.welcome__hiw:hover,
+.welcome__example:hover:not(:disabled) {
+  background: var(--gray-900);
+  border-color: var(--blue-450);
+}
+
+.welcome {
+  max-width: 1040px;
+  margin: 0 auto;
+  padding-bottom: 40px;
+  display: flex;
+  flex-direction: column;
+  gap: 40px;
+}
+
+.welcome__hero {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  text-align: center;
+}
+
+.welcome__hero h1 {
+  font-size: 2.75rem;
+  line-height: 1.15;
+  font-weight: 750;
+  letter-spacing: -0.01em;
+  color: var(--gray-100);
+}
+
+.welcome__hero p {
+  max-width: 640px;
+  font-size: 1.125rem;
+  line-height: 1.5;
+  color: var(--gray-500);
+}
+
+.welcome__add {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+/* Lit while files are dragged over the page, with the drop box's colors (above) */
+.welcome__box {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  padding: 52px 32px;
+  text-align: center;
+  background: var(--gray-900);
+  border: 2px dashed var(--gray-700);
+  border-radius: 16px;
+  transition: border-color 0.2s, background 0.2s;
+}
+
+.welcome__icon {
+  color: var(--blue-300);
+}
+
+.welcome__box-title {
+  font-size: 1.375rem;
+  font-weight: 650;
+  color: var(--gray-100);
+}
+
+.welcome__box-note {
+  font-size: 0.9375rem;
+  color: var(--gray-500);
+}
+
+/* Choose files: the page's main button, big enough to tap at every size */
+.welcome__choose {
+  min-height: 44px;
+  margin-top: 6px;
+  padding: 12px 24px;
+  font: inherit;
+  font-weight: 600;
+  color: var(--white);
+  background: var(--blue-700);
+  border: 0;
+  border-radius: 8px;
+  cursor: pointer;
+  transition: filter 0.15s;
+}
+
+/* Darker, not lighter: white on --blue-600 is under 4.5:1, and a tap leaves a phone's button hovered */
+.welcome__choose:hover:not(:disabled) {
+  filter: brightness(0.9);
+}
+
+.welcome__choose:disabled,
+.welcome__example:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.welcome__more {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 12px 28px;
+}
+
+.welcome__example {
+  padding: 10px 16px;
+  color: var(--gray-300);
+  border-color: var(--gray-700);
+}
+
+.welcome__guide {
+  font-size: 0.9375rem;
+}
+
+.welcome__notices {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.welcome__notices:empty {
+  display: none;
+}
+
+.welcome__steps {
+  list-style: none;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 24px;
+}
+
+.welcome__step {
+  display: flex;
+  gap: 14px;
+}
+
+.welcome__step-number {
+  flex: none;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 700;
+  color: var(--gray-100);
+  background: var(--gray-800);
+}
+
+.welcome__step-text {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.welcome__step-title {
+  font-size: 1.0625rem;
+  font-weight: 650;
+  color: var(--gray-100);
+}
+
+.welcome__step-desc {
+  font-size: 0.9375rem;
+  line-height: 1.5;
+  color: var(--gray-500);
+}
+
+.welcome__privacy {
+  display: flex;
+  align-items: flex-start;
+  gap: 16px;
+  padding: 20px 24px;
+  background: var(--gray-900);
+  border: 1px solid var(--gray-800);
+  border-radius: 12px;
+}
+
+.welcome__lock {
+  flex: none;
+  margin-top: 2px;
+  color: var(--green-400);
+}
+
+.welcome__privacy p {
+  font-size: 0.9375rem;
+  line-height: 1.55;
+  color: var(--gray-400);
+}
+
+.welcome__privacy strong {
+  color: var(--gray-100);
+}
+
+/* How it works, as a link in the privacy line */
+.welcome__link {
+  padding: 0;
+  font: inherit;
+  color: var(--blue-300);
+  text-decoration: underline;
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+
+.welcome__link:hover {
+  color: var(--blue-400);
+}
+
+.welcome .welcome__narrow,
+.welcome .welcome__phone {
+  display: none;
+}
+
+@media (max-width: 600px) {
+  .welcome__bar {
+    margin-bottom: 28px;
+    gap: 12px;
+  }
+
+  .welcome__brand {
+    gap: 10px;
+    font-size: 1rem;
+  }
+
+  .welcome__logo {
+    width: 32px;
+    height: 32px;
+  }
+
+  .welcome__hiw {
+    padding: 10px 4px;
+    border-color: transparent;
+  }
+
+  .welcome {
+    gap: 28px;
+  }
+
+  .welcome__hero {
+    align-items: stretch;
+    gap: 12px;
+    text-align: left;
+  }
+
+  .welcome__hero h1 {
+    font-size: 2rem;
+  }
+
+  .welcome__hero p {
+    font-size: 1rem;
+  }
+
+  .welcome__add {
+    gap: 12px;
+  }
+
+  .welcome__box {
+    gap: 12px;
+    padding: 28px 20px;
+    border-radius: 14px;
+  }
+
+  .welcome__icon {
+    width: 36px;
+    height: 36px;
+  }
+
+  .welcome__box-note {
+    font-size: 0.875rem;
+  }
+
+  .welcome__choose {
+    width: 100%;
+    min-height: 48px;
+    margin-top: 0;
+    padding: 14px 20px;
+    font-size: 1.0625rem;
+    border-radius: 10px;
+  }
+
+  .welcome__more {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 4px;
+  }
+
+  .welcome__example {
+    min-height: 48px;
+    font-size: 1rem;
+    border-radius: 10px;
+  }
+
+  .welcome__guide {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 44px;
+    text-align: center;
+  }
+
+  .welcome__steps {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 18px;
+  }
+
+  .welcome__step-number {
+    width: 30px;
+    height: 30px;
+    font-size: 0.9375rem;
+  }
+
+  .welcome__step-text {
+    gap: 4px;
+  }
+
+  .welcome__step-title {
+    font-size: 1rem;
+  }
+
+  .welcome__privacy {
+    gap: 12px;
+    padding: 16px;
+  }
+
+  .welcome__lock {
+    width: 22px;
+    height: 22px;
+  }
+
+  .welcome .welcome__wide {
+    display: none;
+  }
+
+  /* Each back to its element's own display */
+  .welcome .welcome__narrow {
+    display: revert;
+  }
+}
+
+/* A phone: narrow, and a touch screen. A narrow window on a computer keeps the computer's words */
+@media (max-width: 600px) and (pointer: coarse) {
+  .welcome .welcome__computer {
+    display: none;
+  }
+
+  .welcome .welcome__phone {
+    display: revert;
+  }
+}
+
 /* DropZone */
 .drop-zone {
   border: 2px dashed var(--gray-700);
@@ -123,6 +514,7 @@ body {
 
 .drop-zone:hover,
 .drop-zone--dragging,
+.welcome__box--dragging,
 .page-drop__box {
   border-color: var(--blue-400);
   background: var(--navy-800);
@@ -364,40 +756,6 @@ body {
   font-size: 0.8rem;
   color: var(--gray-600);
   max-width: 480px;
-}
-
-/* Demo prompt */
-.demo-prompt {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  align-self: flex-start;
-}
-
-.demo-prompt__text {
-  color: var(--gray-600);
-  font-size: 0.875rem;
-}
-
-.demo-prompt__btn {
-  background: transparent;
-  color: var(--blue-300);
-  border: 1px solid var(--gray-700);
-  border-radius: 6px;
-  padding: 6px 14px;
-  font-size: 0.85rem;
-  cursor: pointer;
-  transition: background 0.15s, border-color 0.15s;
-}
-
-.demo-prompt__btn:hover:not(:disabled) {
-  background: var(--navy-800);
-  border-color: var(--blue-400);
-}
-
-.demo-prompt__btn:disabled {
-  opacity: 0.6;
-  cursor: not-allowed;
 }
 
 /* Demo banner */
@@ -2452,11 +2810,13 @@ a.app-header__hiw-btn {
   .cat-visibility__toggle,
   .cat-visibility__show-all,
   .tx-filters__clear,
-  .budget-action-btn {
+  .budget-action-btn,
+  .welcome__guide {
     min-height: 44px;
   }
 
-  a.app-header__hiw-btn {
+  a.app-header__hiw-btn,
+  .welcome__guide {
     display: inline-flex;
     align-items: center;
   }

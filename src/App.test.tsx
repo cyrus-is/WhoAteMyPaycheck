@@ -3,7 +3,7 @@
  * (docs/classification-improvement-fable.md §2.C, docs/product-review-fable.md §5 PR-2).
  */
 import { describe, it, expect, vi, beforeAll, beforeEach, afterAll, afterEach } from 'vitest'
-import { act, render, screen, fireEvent, waitFor, configure } from '@testing-library/react'
+import { act, render, screen, fireEvent, waitFor, configure, within } from '@testing-library/react'
 import '@testing-library/jest-dom/vitest'
 import { readFileSync } from 'fs'
 import { resolve } from 'path'
@@ -80,6 +80,12 @@ async function dropFile(container: HTMLElement, file: File) {
   fireEvent.change(input)
 }
 
+/** The welcome's box, before any file is read; the drop zone once one is */
+const welcomeBox = () => document.querySelector('.welcome__box') as HTMLElement
+const dropZone = () => screen.getByRole('button', { name: 'Drop CSV files here or click to browse' })
+/** How it works at the top of the page: the welcome has it in its privacy line too */
+const howItWorks = () => within(screen.getByRole('banner')).getByRole('button', { name: 'How it works' })
+
 describe('App — offline-first categorization', () => {
   let fetchSpy: ReturnType<typeof vi.fn>
 
@@ -104,7 +110,7 @@ describe('App — offline-first categorization', () => {
 
     // Sankey rendered from offline-only categorization (no API key was ever set)
     await waitFor(() => {
-      expect(container.querySelector('svg')).toBeInTheDocument()
+      expect(container.querySelector('.sankey-wrap svg')).toBeInTheDocument()
     })
 
     // TransactionTable (not RawTable) is showing, confirming hasCategorized flipped true
@@ -216,7 +222,7 @@ describe('App — offline-first categorization', () => {
     await dropFile(container, file)
 
     await waitFor(() => {
-      expect(container.querySelector('svg')).toBeInTheDocument()
+      expect(container.querySelector('.sankey-wrap svg')).toBeInTheDocument()
     })
 
     // TransactionTable (not RawTable) renders even though hasCategorized is false
@@ -304,20 +310,19 @@ describe('App — offline-first categorization', () => {
 
   it('names a dropped file that is not a CSV file, loads the CSV beside it, and clears the message on the next load', async () => {
     render(<App />)
-    const zone = screen.getByRole('button', { name: 'Drop CSV files here or click to browse' })
     const pdf = new File(['%PDF-1.7'], 'statement.pdf', { type: 'application/pdf' })
     const notCsv = /statement\.pdf isn't a CSV file\. On your bank's website, look for Download or Export and choose CSV\./
 
-    // Every file rejected: the message is all that shows
-    fireEvent.drop(zone, { dataTransfer: { files: [pdf] } })
+    // Every file rejected: the message is all that shows, on the welcome
+    fireEvent.drop(welcomeBox(), { dataTransfer: { files: [pdf] } })
     expect(screen.getByText(notCsv)).toBeInTheDocument()
     expect(screen.queryByText(/file loaded/)).not.toBeInTheDocument()
 
-    fireEvent.drop(zone, { dataTransfer: { files: [loadSampleFile('bofa-credit-card.csv'), pdf] } })
+    fireEvent.drop(welcomeBox(), { dataTransfer: { files: [loadSampleFile('bofa-credit-card.csv'), pdf] } })
     expect(await screen.findByText('1 file loaded')).toBeInTheDocument()
     expect(screen.getByText(notCsv)).toBeInTheDocument()
 
-    fireEvent.drop(zone, { dataTransfer: { files: [loadSampleFile('chase-checking.csv')] } })
+    fireEvent.drop(dropZone(), { dataTransfer: { files: [loadSampleFile('chase-checking.csv')] } })
     expect(await screen.findByText('2 files loaded')).toBeInTheDocument()
     expect(screen.queryByText(notCsv)).not.toBeInTheDocument()
   })
@@ -328,19 +333,25 @@ describe('App — offline-first categorization', () => {
 
     it('loads a CSV dropped outside the drop box, over the page shown while files are dragged, and names a PDF', async () => {
       render(<App />)
-      const zone = screen.getByRole('button', { name: 'Drop CSV files here or click to browse' })
+      const box = welcomeBox()
       expect(screen.queryByText('Drop to add these files')).not.toBeInTheDocument()
 
       fireEvent.dragEnter(document.body, files([]))
-      // Over the page for sighted users only: the drop box's button stays the way to add files
+      // Over the page for sighted users only: the box's Choose files button stays the way to add files
       expect(screen.getByText('Drop to add these files').closest('[aria-hidden="true"]')).not.toBeNull()
-      expect(zone).toHaveClass('drop-zone--dragging')
+      expect(box).toHaveClass('welcome__box--dragging')
       // false: the default prevented, so the browser doesn't open the file in place of the app
       expect(fireEvent.dragOver(document.body, files([]))).toBe(false)
       expect(fireEvent.drop(document.body, files([loadSampleFile('bofa-credit-card.csv')]))).toBe(false)
       expect(screen.queryByText('Drop to add these files')).not.toBeInTheDocument()
-      expect(zone).not.toHaveClass('drop-zone--dragging')
+      expect(box).not.toHaveClass('welcome__box--dragging')
       expect(await screen.findByText('1 file loaded')).toBeInTheDocument()
+
+      // Once files are loaded, the drop zone lights up the same way
+      fireEvent.dragEnter(document.body, files([]))
+      expect(dropZone()).toHaveClass('drop-zone--dragging')
+      fireEvent.dragLeave(document.body, files([]))
+      expect(dropZone()).not.toHaveClass('drop-zone--dragging')
 
       fireEvent.drop(document.body, files([new File(['%PDF-1.7'], 'statement.pdf', { type: 'application/pdf' })]))
       expect(screen.getByText(/^statement\.pdf isn't a CSV file\./)).toBeInTheDocument()
@@ -364,7 +375,7 @@ describe('App — offline-first categorization', () => {
 
     it('closes How it works on a drop, so the files show loaded', async () => {
       render(<App />)
-      fireEvent.click(screen.getByRole('button', { name: 'How it works' }))
+      fireEvent.click(howItWorks())
       expect(screen.getByRole('dialog', { name: 'How WhoAteMyPaycheck works' })).toBeInTheDocument()
 
       fireEvent.dragEnter(document.body, files([]))
@@ -376,7 +387,7 @@ describe('App — offline-first categorization', () => {
     it("closes How it works on a drop while files are read, so the note that they weren't taken shows", async () => {
       render(<App />)
       fireEvent.drop(document.body, files([loadSampleFile('bofa-credit-card.csv')]))
-      fireEvent.click(screen.getByRole('button', { name: 'How it works' }))
+      fireEvent.click(howItWorks())
       fireEvent.drop(document.body, files([loadSampleFile('chase-checking.csv')]))
       expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
       expect(screen.getByText("Still working on your files. Drop these again when it's done.")).toBeInTheDocument()
@@ -385,7 +396,7 @@ describe('App — offline-first categorization', () => {
 
     it("leaves the logo dragged over the page to the browser, rather than naming favicon.svg", () => {
       render(<App />)
-      const logo = document.querySelector('.app-header__logo') as HTMLImageElement
+      const logo = document.querySelector('.welcome__logo') as HTMLImageElement
       // Chrome says a drag of an image on the page carries files
       fireEvent.dragStart(logo)
       expect(fireEvent.dragEnter(document.body, files([]))).toBe(true)
@@ -413,7 +424,7 @@ describe('App — offline-first categorization', () => {
     await dropFile(container, loadSampleFile('bofa-credit-card.csv'))
 
     await waitFor(() => {
-      expect(container.querySelector('svg')).toBeInTheDocument()
+      expect(container.querySelector('.sankey-wrap svg')).toBeInTheDocument()
     })
 
     const button = await screen.findByRole('button', { name: /Categorize remaining \d+ with Claude/ })
@@ -429,9 +440,102 @@ describe('App — offline-first categorization', () => {
   })
 })
 
+describe('App — the welcome screen', () => {
+  const demoCsv = readFileSync(resolve(__dirname, '../public/samples/sfbay-mid-career-tech-couple/checking.csv'), 'utf8')
+  const keyField = () => screen.queryByLabelText(/Claude API key/)
+
+  beforeEach(() => {
+    vi.stubGlobal('localStorage', createMemoryStorage())
+    vi.stubGlobal('sessionStorage', createMemoryStorage())
+    vi.stubGlobal('fetch', vi.fn((url: string) => {
+      if (url === DEMO_SAMPLE_PATH) return Promise.resolve(new Response(demoCsv))
+      return Promise.reject(new Error('unexpected network request in test'))
+    }))
+  })
+
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  it('asks for no API key before files load, and still has the key field once they have', async () => {
+    const { container } = render(<App />)
+    expect(screen.getByRole('heading', { level: 1, name: 'See where your paycheck went' })).toBeInTheDocument()
+    expect(keyField()).not.toBeInTheDocument()
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+
+    await dropFile(container, loadSampleFile('bofa-credit-card.csv'))
+    expect(await screen.findByText('1 file loaded')).toBeInTheDocument()
+    expect(keyField()).toBeInTheDocument()
+    expect(screen.queryByText('See where your paycheck went')).not.toBeInTheDocument()
+  })
+
+  it('shows the example from "Show me an example first"', async () => {
+    render(<App />)
+    fireEvent.click(screen.getByRole('button', { name: 'Show me an example first' }))
+    expect(await screen.findByText(/Viewing sample data/)).toBeInTheDocument()
+    expect(screen.getByText('1 file loaded')).toBeInTheDocument()
+    expect(fetch).toHaveBeenCalledWith(DEMO_SAMPLE_PATH)
+  })
+
+  it('opens the guide to downloading bank files in a new tab', () => {
+    render(<App />)
+    const link = screen.getByRole('link', { name: 'How to download these files from your bank' })
+    expect(link).toHaveAttribute('href', '/bank-files')
+    expect(link).toHaveAttribute('target', '_blank')
+  })
+
+  it("keeps a file that couldn't be read on the welcome, with what was read of it, until it is removed", async () => {
+    const { container } = render(<App />)
+    await dropFile(container, new File(['Date,Description,Notes\n01/02/2024,CORNER GROCER,weekly\n'], 'notes.csv', { type: 'text/csv' }))
+    expect(await screen.findByText(/notes\.csv \(no amount column/)).toBeInTheDocument()
+    expect(screen.getByText('1 rows — format not detected')).toBeInTheDocument()
+    expect(screen.getByText('See where your paycheck went')).toBeInTheDocument()
+    expect(keyField()).not.toBeInTheDocument()
+    // The example isn't offered over it: putting the example away would remove the user's file
+    expect(screen.queryByRole('button', { name: 'Show me an example first' })).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Remove notes.csv' }))
+    expect(screen.queryByText('1 rows — format not detected')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Show me an example first' })).toBeInTheDocument()
+  })
+
+  it('moves the focus to the file summary once files chosen from the keyboard load, and only then', async () => {
+    const { container } = render(<App />)
+    // The keyboard's way in: the focus on Choose files, which goes with the welcome
+    screen.getByRole('button', { name: 'Choose files' }).focus()
+    await dropFile(container, loadSampleFile('bofa-credit-card.csv'))
+    expect(await screen.findByText('1 file loaded')).toBeInTheDocument()
+    const summary = container.querySelector('.file-summary')!
+    expect(summary).toHaveFocus()
+    expect(summary).toHaveAttribute('tabindex', '-1')
+
+    // Not on later changes: a second file leaves the focus where the user put it
+    const search = screen.getByRole('searchbox')
+    search.focus()
+    await dropFile(container, loadSampleFile('chase-checking.csv'))
+    expect(await screen.findByText('2 files loaded')).toBeInTheDocument()
+    expect(search).toHaveFocus()
+  })
+
+  it('keeps How it works open on its slide when the files finish loading under it', async () => {
+    render(<App />)
+    fireEvent.drop(document.body, { dataTransfer: { types: ['Files'], files: [loadSampleFile('bofa-credit-card.csv')] } })
+    expect(screen.getByText('Reading files…')).toBeInTheDocument()
+    fireEvent.click(howItWorks())
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }))
+    expect(screen.getByText('Auto-categorize in seconds')).toBeInTheDocument()
+
+    expect(await screen.findByText('1 file loaded')).toBeInTheDocument()
+    expect(screen.getByRole('dialog', { name: 'How WhoAteMyPaycheck works' })).toBeInTheDocument()
+    expect(screen.getByText('Auto-categorize in seconds')).toBeInTheDocument()
+    // Not moved behind the dialog to the files
+    expect(document.querySelector('.file-summary')).not.toHaveFocus()
+  })
+})
+
 /**
- * Component test for demo mode (docs/product-review-fable.md §5 PR-3) — the "Try with
- * sample data" button must fetch the shipped sample through the same handleFiles pipeline
+ * Component test for demo mode (docs/product-review-fable.md §5 PR-3) — the welcome's "Show
+ * me an example first" button must fetch the shipped sample through the same handleFiles pipeline
  * a real drop uses, not a parallel one.
  */
 describe('App — demo mode', () => {
@@ -460,14 +564,14 @@ describe('App — demo mode', () => {
 
     expect(screen.queryByText('Transactions')).not.toBeInTheDocument()
 
-    fireEvent.click(screen.getByRole('button', { name: 'Try with sample data' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Show me an example first' }))
 
     await waitFor(() => {
       expect(fetchSpy).toHaveBeenCalledWith(DEMO_SAMPLE_PATH)
     })
 
     await waitFor(() => {
-      expect(document.querySelector('svg')).toBeInTheDocument()
+      expect(document.querySelector('.sankey-wrap svg')).toBeInTheDocument()
     })
     expect(screen.getByText('Transactions')).toBeInTheDocument()
 
@@ -479,15 +583,15 @@ describe('App — demo mode', () => {
 
     expect(screen.queryByText(/Viewing sample data/)).not.toBeInTheDocument()
     expect(screen.queryByText('Transactions')).not.toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Try with sample data' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Show me an example first' })).toBeInTheDocument()
   })
 
   it('opens a first visit on the page, not on How it works, and shows How it works when asked', () => {
     render(<App />)
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Try with sample data' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Show me an example first' })).toBeInTheDocument()
 
-    fireEvent.click(screen.getByRole('button', { name: 'How it works' }))
+    fireEvent.click(howItWorks())
     expect(screen.getByRole('dialog', { name: 'How WhoAteMyPaycheck works' })).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Close' }))
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
@@ -496,7 +600,7 @@ describe('App — demo mode', () => {
   it('clears the demo transactions (not just the label) once the user drops their own file', async () => {
     const { container } = render(<App />)
 
-    fireEvent.click(screen.getByRole('button', { name: 'Try with sample data' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Show me an example first' }))
     await waitFor(() => {
       expect(screen.getByText(/Viewing sample data/)).toBeInTheDocument()
     })
@@ -517,7 +621,7 @@ describe('App — demo mode', () => {
 
     // The dropped file's own data renders — proves the stale date range didn't blank it out
     await waitFor(() => {
-      expect(container.querySelector('svg')).toBeInTheDocument()
+      expect(container.querySelector('.sankey-wrap svg')).toBeInTheDocument()
     })
     expect(screen.queryByText(/No income or expenses to display/)).not.toBeInTheDocument()
   })
@@ -525,7 +629,7 @@ describe('App — demo mode', () => {
   it('resets the stale demo date range on explicit Dismiss so a subsequently dropped file renders', async () => {
     const { container } = render(<App />)
 
-    fireEvent.click(screen.getByRole('button', { name: 'Try with sample data' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Show me an example first' }))
     await waitFor(() => {
       expect(screen.getByText(/Viewing sample data/)).toBeInTheDocument()
     })
@@ -538,14 +642,14 @@ describe('App — demo mode', () => {
     await dropFile(container, loadSampleFile('bofa-credit-card.csv'))
 
     await waitFor(() => {
-      expect(container.querySelector('svg')).toBeInTheDocument()
+      expect(container.querySelector('.sankey-wrap svg')).toBeInTheDocument()
     })
     expect(screen.queryByText(/No income or expenses to display/)).not.toBeInTheDocument()
   })
 
   it("doesn't keep a correction made to the sample data", async () => {
     render(<App />)
-    fireEvent.click(screen.getByRole('button', { name: 'Try with sample data' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Show me an example first' }))
     await waitFor(() => {
       expect(screen.getByText(/Viewing sample data/)).toBeInTheDocument()
     })
@@ -558,7 +662,7 @@ describe('App — demo mode', () => {
   it('hides "Generate Budget" while demo data is active, so a fictional budget can never be saved', async () => {
     render(<App />)
 
-    fireEvent.click(screen.getByRole('button', { name: 'Try with sample data' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Show me an example first' }))
     await waitFor(() => {
       expect(screen.getByText(/Viewing sample data/)).toBeInTheDocument()
     })
@@ -570,13 +674,13 @@ describe('App — demo mode', () => {
     fetchSpy.mockImplementation(() => Promise.reject(new Error('network down')))
     render(<App />)
 
-    fireEvent.click(screen.getByRole('button', { name: 'Try with sample data' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Show me an example first' }))
 
     await waitFor(() => {
       expect(screen.getByText('network down')).toBeInTheDocument()
     })
     expect(screen.queryByText(/Viewing sample data/)).not.toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Try with sample data' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Show me an example first' })).toBeInTheDocument()
   })
 
   it('rejects an HTML response (e.g. an SPA-fallback 200) instead of entering demo mode', async () => {
@@ -587,13 +691,13 @@ describe('App — demo mode', () => {
     )
     render(<App />)
 
-    fireEvent.click(screen.getByRole('button', { name: 'Try with sample data' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Show me an example first' }))
 
     await waitFor(() => {
       expect(screen.getByText(/Failed to load sample data/)).toBeInTheDocument()
     })
     expect(screen.queryByText(/Viewing sample data/)).not.toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Try with sample data' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Show me an example first' })).toBeInTheDocument()
   })
 })
 
@@ -745,7 +849,7 @@ describe('App — saving between visits', () => {
     const leave = () => act(() => window.dispatchEvent(new Event('pagehide')))
     const { container } = render(<App saved={await savedVisits.load()} />)
 
-    fireEvent.click(screen.getByRole('button', { name: 'Try with sample data' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Show me an example first' }))
     await waitFor(() => expect(fetchSpy).toHaveBeenCalledWith(DEMO_SAMPLE_PATH))
     leave()
     expect(save).not.toHaveBeenCalled()
@@ -787,13 +891,14 @@ describe('App — the budget with the sample data', () => {
     vi.unstubAllGlobals()
   })
 
-  it('says budgets are made from your own files, with no Generate Budget, while the sample loads and once it shows', async () => {
+  it('says budgets are made from your own files, with no Generate Budget, once the sample shows', async () => {
     render(<App />)
     expect(screen.queryByText(sampleMessage)).not.toBeInTheDocument()
 
-    fireEvent.click(screen.getByRole('button', { name: 'Try with sample data' }))
-    expect(await screen.findByRole('button', { name: 'Loading sample data…' })).toBeInTheDocument()
-    expect(screen.getByText(sampleMessage)).toBeInTheDocument()
+    // While it loads, the welcome is still up: no budget there to make
+    fireEvent.click(screen.getByRole('button', { name: 'Show me an example first' }))
+    expect(await screen.findByRole('button', { name: 'Loading the example…' })).toBeDisabled()
+    expect(screen.queryByRole('heading', { name: 'Budget' })).not.toBeInTheDocument()
 
     sendSample()
     expect(await screen.findByText(/Viewing sample data/)).toBeInTheDocument()

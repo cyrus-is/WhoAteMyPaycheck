@@ -27,15 +27,16 @@ import { useChart } from './hooks/useChart'
 import { useInsights } from './hooks/useInsights'
 import { useVisitActions } from './hooks/useVisitActions'
 import { usePageDrop } from './hooks/usePageDrop'
+import { useFocusOnArrival } from './hooks/useFocusOnArrival'
 import { SavedVisitNote } from './components/SavedVisitNote'
 import type { SavedVisit, VisitOnLoad } from './lib/savedVisit'
 import { PeoplePanel } from './components/PeoplePanel'
-import { HowItWorksModal } from './components/HowItWorksModal'
 import { AnomalyInsights } from './components/AnomalyInsights'
 import { RecurringPanel } from './components/RecurringPanel'
 import { CategoryVisibilityToggle } from './components/CategoryVisibilityToggle'
 import { ErrorBoundary } from './components/ErrorBoundary'
-import { PageDropOverlay } from './components/PageDropOverlay'
+import { Welcome } from './components/Welcome'
+import { AppFrame } from './components/AppFrame'
 
 interface AppProps {
   /** The visit kept from last time (main.tsx loads it). Without one, nothing is kept */
@@ -128,8 +129,66 @@ export function App({ saved = NOTHING_KEPT }: AppProps) {
     categorized: cat.hasCategorized, lens: activeLens,
   })
 
+  // Where the focus goes once the files load and the welcome, with the control used, is gone
+  const summaryRef = useFocusOnArrival<HTMLDivElement>(cat.allTransactions.length > 0, showHowItWorks)
+
+  const totalSkipped = cat.files.reduce((sum, f) => sum + (f.skippedRows ?? 0), 0)
+  // What came of the files added, on the welcome screen and once files are loaded
+  const notices = (
+    <>
+      {cat.appState === 'loading' && (
+        <div className="loading-state">
+          <span className="loading-spinner" />
+          Reading files…
+        </div>
+      )}
+
+      {cat.error && (
+        <div className="error-banner">
+          <span>{cat.error}</span>
+          <button className="error-banner__dismiss" onClick={() => cat.setError(null)} aria-label="Dismiss">✕</button>
+        </div>
+      )}
+
+      {cat.parseFailedFiles.length > 0 && (
+        <div className="warn-banner">
+          <strong>Format detection failed</strong> for:{' '}
+          {cat.parseFailedFiles.map((f) => (f.parseError ? `${f.name} (${f.parseError})` : f.name)).join('; ')}.
+          {' '}Check that it is a transaction export from your bank.
+        </div>
+      )}
+
+      {totalSkipped > 0 && (
+        <div className="warn-banner">
+          <strong>{totalSkipped} row{totalSkipped !== 1 ? 's' : ''} skipped</strong>: their date or amount couldn't be read.
+          {' '}These transactions were excluded from the analysis.
+        </div>
+      )}
+
+      {cat.duplicateCount > 0 && (
+        <div className="warn-banner">
+          <strong>{cat.duplicateCount} row{cat.duplicateCount !== 1 ? 's' : ''} counted once</strong>: another
+          {' '}loaded export of the same account already has {cat.duplicateCount !== 1 ? 'them' : 'it'}.
+        </div>
+      )}
+    </>
+  )
+
+  // No files read yet: the welcome, with no key box. A file that couldn't be read shows under its box
+  if (cat.allTransactions.length === 0) {
+    return (
+      <AppFrame howItWorks={showHowItWorks} onCloseHowItWorks={handleCloseHowItWorks} dragging={dragging}>
+        <Welcome onFiles={actions.handleDroppedFiles} onExample={actions.handleTryDemo} offerExample={cat.files.length === 0}
+          exampleLoading={demoLoading} dragging={dragging} busy={busy} onHowItWorks={() => setShowHowItWorks(true)}>
+          {notices}
+          <RawTable files={cat.files} onRemove={cat.handleRemove} />
+        </Welcome>
+      </AppFrame>
+    )
+  }
+
   return (
-    <div className="app">
+    <AppFrame howItWorks={showHowItWorks} onCloseHowItWorks={handleCloseHowItWorks} dragging={dragging}>
       <header className="app-header">
         <img className="app-header__logo" src="/favicon.svg" alt="" width={56} height={56} />
         <div className="app-header__text">
@@ -150,19 +209,6 @@ export function App({ saved = NOTHING_KEPT }: AppProps) {
 
         <DropZone onFiles={actions.handleDroppedFiles} dragging={dragging} disabled={busy} />
 
-        {cat.files.length === 0 && cat.appState !== 'loading' && (
-          <div className="demo-prompt">
-            <span className="demo-prompt__text">Don't have a CSV handy?</span>
-            <button
-              className="demo-prompt__btn"
-              onClick={actions.handleTryDemo}
-              disabled={demoLoading}
-            >
-              {demoLoading ? 'Loading sample data…' : 'Try with sample data'}
-            </button>
-          </div>
-        )}
-
         {isDemoMode && (
           <div className="demo-banner" role="status" aria-live="polite">
             <span>
@@ -174,65 +220,26 @@ export function App({ saved = NOTHING_KEPT }: AppProps) {
           </div>
         )}
 
-        {cat.appState === 'loading' && (
-          <div className="loading-state">
-            <span className="loading-spinner" />
-            Reading files…
-          </div>
-        )}
+        {notices}
 
-        {cat.error && (
-          <div className="error-banner">
-            <span>{cat.error}</span>
-            <button className="error-banner__dismiss" onClick={() => cat.setError(null)} aria-label="Dismiss">✕</button>
-          </div>
-        )}
+        <div className="file-summary" ref={summaryRef} tabIndex={-1}>
+          <span>{cat.files.length} file{cat.files.length !== 1 ? 's' : ''} loaded</span>
+          <span className="file-summary__sep">·</span>
+          <span>{cat.allTransactions.length} transactions</span>
+          {cat.hasCategorized && filteredTransactions.length !== cat.allTransactions.length && (
+            <>
+              <span className="file-summary__sep">·</span>
+              <span>
+                {filteredTransactions.length}{' '}
+                {people.person === null ? 'in range' : people.person ? `for ${people.person}` : 'with no one named'}
+                {people.person !== null && (dateRange.start !== minDate || dateRange.end !== maxDate) && ' in range'}
+              </span>
+            </>
+          )}
+          {!isDemoMode && <SavedVisitNote status={keeping.status} onForget={actions.handleForgetVisit} />}
+        </div>
 
-        {cat.parseFailedFiles.length > 0 && (
-          <div className="warn-banner">
-            <strong>Format detection failed</strong> for:{' '}
-            {cat.parseFailedFiles.map((f) => (f.parseError ? `${f.name} (${f.parseError})` : f.name)).join('; ')}.
-            {' '}Check that it is a transaction export from your bank.
-          </div>
-        )}
-
-        {(() => {
-          const totalSkipped = cat.files.reduce((sum, f) => sum + (f.skippedRows ?? 0), 0)
-          return totalSkipped > 0 ? (
-            <div className="warn-banner">
-              <strong>{totalSkipped} row{totalSkipped !== 1 ? 's' : ''} skipped</strong>: their date or amount couldn't be read.
-              {' '}These transactions were excluded from the analysis.
-            </div>
-          ) : null
-        })()}
-
-        {cat.duplicateCount > 0 && (
-          <div className="warn-banner">
-            <strong>{cat.duplicateCount} row{cat.duplicateCount !== 1 ? 's' : ''} counted once</strong>: another
-            {' '}loaded export of the same account already has {cat.duplicateCount !== 1 ? 'them' : 'it'}.
-          </div>
-        )}
-
-        {cat.allTransactions.length > 0 && (
-          <div className="file-summary">
-            <span>{cat.files.length} file{cat.files.length !== 1 ? 's' : ''} loaded</span>
-            <span className="file-summary__sep">·</span>
-            <span>{cat.allTransactions.length} transactions</span>
-            {cat.hasCategorized && filteredTransactions.length !== cat.allTransactions.length && (
-              <>
-                <span className="file-summary__sep">·</span>
-                <span>
-                  {filteredTransactions.length}{' '}
-                  {people.person === null ? 'in range' : people.person ? `for ${people.person}` : 'with no one named'}
-                  {people.person !== null && (dateRange.start !== minDate || dateRange.end !== maxDate) && ' in range'}
-                </span>
-              </>
-            )}
-            {!isDemoMode && <SavedVisitNote status={keeping.status} onForget={actions.handleForgetVisit} />}
-          </div>
-        )}
-
-        {cat.allTransactions.length > 0 && apiKey && cat.appState !== 'categorizing' && (
+        {apiKey && cat.appState !== 'categorizing' && (
           <CategorizationModeSelector
             mode={cat.categorizationMode}
             onChange={cat.setCategorizationMode}
@@ -262,7 +269,7 @@ export function App({ saved = NOTHING_KEPT }: AppProps) {
           </div>
         )}
 
-        {!apiKey && cat.allTransactions.length > 0 && cat.uncategorizedCount > 0 && (
+        {!apiKey && cat.uncategorizedCount > 0 && (
           <div className="warn-banner">
             {cat.percentCategorized}% categorized on-device. Add a Claude API key to categorize
             the rest.
@@ -299,20 +306,18 @@ export function App({ saved = NOTHING_KEPT }: AppProps) {
           </div>
         )}
 
-        {cat.allTransactions.length > 0 && (
-          <LensSwitcher
-            active={activeLens}
-            onChange={actions.handleLensChange}
-            taxReady={cat.hasCategorized && (!!apiKey || tax.taxResults !== null)}
-            taxDisabledReason={
-              !apiKey
-                ? 'Add a Claude API key to unlock the Tax lens'
-                : 'Categorize at least one transaction first to unlock the Tax lens'
-            }
-          />
-        )}
+        <LensSwitcher
+          active={activeLens}
+          onChange={actions.handleLensChange}
+          taxReady={cat.hasCategorized && (!!apiKey || tax.taxResults !== null)}
+          taxDisabledReason={
+            !apiKey
+              ? 'Add a Claude API key to unlock the Tax lens'
+              : 'Categorize at least one transaction first to unlock the Tax lens'
+          }
+        />
 
-        {cat.allTransactions.length > 0 && minDate && (
+        {minDate && (
           <DateFilter
             range={dateRange}
             minDate={minDate}
@@ -443,40 +448,33 @@ export function App({ saved = NOTHING_KEPT }: AppProps) {
         </ErrorBoundary>
         </div>
 
-        {cat.allTransactions.length > 0 ? (
-          <TransactionTable
-            ref={tableRef}
-            transactions={tableFilters.shown}
-            total={filteredTransactions.length}
-            filters={
-              <TransactionFilters
-                search={tableFilters.search}
-                onSearch={tableFilters.setSearch}
-                category={tableFilters.category}
-                categories={tableFilters.categories}
-                onCategory={tableFilters.setCategory}
-                flow={tableFilters.flow}
-                onClearFlow={tableFilters.clearFlow}
-                onClear={tableFilters.clear}
-              />
-            }
-            overrides={cat.overrides}
-            correctionInfo={cat.correctionInfo}
-            correctionCount={cat.correctionCount}
-            correctionsKept={cat.correctionsKept}
-            onOverride={cat.handleOverride}
-            onRemember={cat.handleRemember}
-            onUndo={cat.handleUndo}
-            onForget={cat.handleForget}
-            onForgetAll={cat.handleForgetAll}
-          />
-        ) : (
-          <RawTable files={cat.files} onRemove={cat.handleRemove} />
-        )}
+        <TransactionTable
+          ref={tableRef}
+          transactions={tableFilters.shown}
+          total={filteredTransactions.length}
+          filters={
+            <TransactionFilters
+              search={tableFilters.search}
+              onSearch={tableFilters.setSearch}
+              category={tableFilters.category}
+              categories={tableFilters.categories}
+              onCategory={tableFilters.setCategory}
+              flow={tableFilters.flow}
+              onClearFlow={tableFilters.clearFlow}
+              onClear={tableFilters.clear}
+            />
+          }
+          overrides={cat.overrides}
+          correctionInfo={cat.correctionInfo}
+          correctionCount={cat.correctionCount}
+          correctionsKept={cat.correctionsKept}
+          onOverride={cat.handleOverride}
+          onRemember={cat.handleRemember}
+          onUndo={cat.handleUndo}
+          onForget={cat.handleForget}
+          onForgetAll={cat.handleForgetAll}
+        />
       </main>
-
-      <HowItWorksModal open={showHowItWorks} onClose={handleCloseHowItWorks} />
-      <PageDropOverlay shown={dragging} />
-    </div>
+    </AppFrame>
   )
 }
