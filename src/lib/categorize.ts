@@ -36,7 +36,7 @@ Health:        Pharmacy | Doctor/Medical | Dentist | Vision | Gym
 Subscriptions: Streaming | Software/SaaS | News/Media | Cloud Storage
 Income:        Payroll | Freelance | Interest | Tax Refund | Other Income
 Transfer:      Transfer
-Other:         Other | Peer Payment | Card Payment
+Other:         Other | Peer Payment | Card Payment | Donation | Gifts
 
 Category rules:
 - Income: salary, payroll, direct deposits, interest earned, tax refunds, side job payments, freelance deposits
@@ -52,7 +52,7 @@ Category rules:
 - Health: CVS, Walgreens, pharmacies, doctors, dentists, gym memberships (Equinox, Planet Fitness)
 - Subscriptions: Netflix, Spotify, Hulu, Apple.com/bill, Adobe, Zoom, Notion, ANTHROPIC *API, recurring SaaS
 - Transfer: Zelle, Venmo, account-to-account transfers, savings transfers. Do NOT use Transfer for credit card autopay.
-- Other: truly unrecognizable merchants only. When in doubt, pick the most likely category above.
+- Other: donations to charities (Donation), personal gifts (Gifts), and truly unrecognizable merchants. When in doubt, pick the most likely category above.
 
 Each transaction includes an amount in dollars, and a type: "debit" is money going out, "credit" is money coming in. Use them as context when the merchant name is ambiguous:
 - A small Starbucks charge ($5) is Coffee Shop; a large one ($200+) might be catering

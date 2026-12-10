@@ -5,12 +5,14 @@ interface TransactionRowProps {
   row: TableRow
   /** Its category, to change (CategoryPick) */
   pick: ReactNode
+  /** Its subcategory, to change (SubcategoryPick), when its category has parts */
+  part: ReactNode
   /** What can be done with its correction (CorrectionActions) */
   actions: ReactNode
 }
 
-/** A row of the transaction table: the date, the store over the bank's line, the category, the amount */
-export function TransactionRow({ row, pick, actions }: TransactionRowProps) {
+/** A row of the transaction table: the date, the store over the bank's line, the category and its part, the amount */
+export function TransactionRow({ row, pick, part, actions }: TransactionRowProps) {
   return (
     <tr className={row.unsorted ? 'tx-row--unsorted' : undefined}>
       <td className="tx-date">{row.date}</td>
@@ -20,7 +22,7 @@ export function TransactionRow({ row, pick, actions }: TransactionRowProps) {
       </td>
       <td className="tx-category">
         {pick}
-        {row.subcategory && <span className="tx-subcategory"> · {row.subcategory}</span>}
+        {part && <><span className="tx-subcategory" aria-hidden="true"> · </span>{part}</>}
         {actions}
       </td>
       <td className={`tx-amount tx-amount--${row.tx.type}`}>{row.amount}</td>

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { isUnclassifiedDefault, displayCategory, defaultCategory, categoryLabel, UNSORTED } from './classification'
+import { isUnclassifiedDefault, displayCategory, displaySubcategory, defaultCategory, categoryLabel, UNSORTED } from './classification'
 import type { Transaction } from './types'
 
 function makeTx(overrides: Partial<Transaction>): Transaction {
@@ -68,5 +68,21 @@ describe('categoryLabel', () => {
     expect(categoryLabel('Uncategorized')).toBe('Not sorted yet')
     expect(categoryLabel('Other')).toBe('Other')
     expect(categoryLabel('Business Expenses')).toBe('Business Expenses')
+  })
+})
+
+describe('displaySubcategory', () => {
+  const tutoring = { ...makeTx({ category: 'Education' }), id: 'tx-1', subcategory: 'Tutoring' }
+
+  it("gives the user's pick, None included, over the app's", () => {
+    expect(displaySubcategory(tutoring, 'Education', { 'tx-1': 'Tuition' })).toBe('Tuition')
+    expect(displaySubcategory(tutoring, 'Education', { 'tx-1': '' })).toBe('')
+  })
+
+  it("gives the app's only under its category, or one whose list has it", () => {
+    expect(displaySubcategory(tutoring, 'Education', {})).toBe('Tutoring')
+    expect(displaySubcategory(tutoring, 'Dining', {})).toBe('')
+    // Words off the list stay with the app's category, as the table has shown them
+    expect(displaySubcategory({ ...tutoring, subcategory: 'Food & Drink', category: 'Dining' }, 'Dining', {})).toBe('Food & Drink')
   })
 })

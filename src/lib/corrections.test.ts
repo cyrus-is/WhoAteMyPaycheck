@@ -1,8 +1,9 @@
 import { afterEach, describe, it, expect, vi } from 'vitest'
 import type { Transaction } from './types'
+import type { Corrections } from './corrections'
 import {
-  NO_CORRECTIONS, correctedCategories, correctionInfo, loadCorrections, merchantHash, merchantName, rowHash, saveCorrections,
-  watchCorrections,
+  NO_CORRECTIONS, correctedCategories, correctedSubcategories, correctionInfo, loadCorrections, merchantHash, merchantName, rowHash,
+  saveCorrections, uncorrected, watchCorrections, withMerchantCorrection, withPick, withRemembered, withRowCorrection,
 } from './corrections'
 
 function tx(id: string, description: string, amount: number, type: Transaction['type'] = 'debit', day = 5, category?: string): Transaction {
@@ -137,5 +138,129 @@ describe('corrections', () => {
     stop()
     window.dispatchEvent(new StorageEvent('storage', { key: 'whoatemypaycheck:corrections' }))
     expect(seen).toEqual([{ rows: { a: 'Dining' }, merchants: {} }])
+  })
+})
+
+describe('corrections kept before subcategories and store names without payment words', () => {
+  // As the app on main kept them: the hashes are main's own for these rows (Jan 5, $10, money out)
+  const keptByMain = { v: 1, rows: { '1b33rbil5zc': 'Dining' }, merchants: { '1h4rmuah316': 'Shopping', '37uo4xqvcn': 'Groceries' } }
+  const grocerRow = tx('tx-1', 'SQ *CORNER GROCER', 10)
+  const walletRow = tx('tx-2', 'APLPAY SOME STORE CITY ST', 10)
+
+  it('load as they were, and apply to the same rows', () => {
+    const storage = memoryStorage()
+    storage.setItem('whoatemypaycheck:corrections', JSON.stringify(keptByMain))
+    const loaded = loadCorrections(storage)
+    expect(loaded).toEqual({ rows: keptByMain.rows, merchants: keptByMain.merchants })
+    const rows = [
+      grocerRow, walletRow, tx('tx-3', 'APLPAY SOME STORE CITY ST', 25, 'debit', 9), tx('tx-4', 'CORNER GROCER', 4, 'debit', 7),
+      tx('tx-5', 'SOME STORE CITY ST', 12, 'debit', 7),
+    ]
+    // The row's own, and the merchants' under main's hashes: "CORNER GROCER" was main's name for both grocer rows
+    expect(correctedCategories(rows, loaded)).toEqual({ 'tx-1': 'Dining', 'tx-2': 'Shopping', 'tx-3': 'Shopping', 'tx-4': 'Groceries' })
+    expect(correctedSubcategories(rows, loaded)).toEqual({})
+    // Written back as they were read: no subcategory maps
+    saveCorrections(loaded, storage)
+    expect(JSON.parse(storage.getItem('whoatemypaycheck:corrections') ?? '')).toEqual(keptByMain)
+  })
+
+  it("gives a store's new correction to it with and without the payment words, and forgets the one from before with it", () => {
+    const plain = tx('tx-5', 'SOME STORE CITY ST', 12, 'debit', 7)
+    const kept = { rows: {}, merchants: keptByMain.merchants }
+    expect(merchantName(walletRow)).toBe('SOME STORE CITY ST')
+    expect(merchantHash(walletRow)).toBe(merchantHash(plain))
+    const made = withMerchantCorrection(kept, walletRow, { category: 'Shopping', subcategory: 'Electronics' }, [walletRow, plain])
+    expect(made.merchants['1h4rmuah316']).toBeUndefined()
+    expect(correctedCategories([walletRow, plain], made)).toEqual({ 'tx-2': 'Shopping', 'tx-5': 'Shopping' })
+    expect(correctedSubcategories([walletRow, plain], made)).toEqual({ 'tx-2': 'Electronics', 'tx-5': 'Electronics' })
+    // A correction on "APLPAY X" covers "X", and a later row paid by phone
+    const later = tx('tx-6', 'GPAY SOME STORE CITY ST', 40, 'debit', 20)
+    expect(correctedCategories([later], made)).toEqual({ 'tx-6': 'Shopping' })
+    const forgotten = withMerchantCorrection(made, plain, undefined, [walletRow, plain])
+    expect(correctedCategories([walletRow, plain, later], forgotten)).toEqual({})
+    expect(forgotten.merchants).toEqual({ '37uo4xqvcn': 'Groceries' })
+  })
+})
+
+describe('subcategory corrections', () => {
+  // A made-up school whose charges are tuition on some rows and a donation on others
+  const school = (id: string, amount: number, day: number): Transaction =>
+    ({ ...tx(id, 'QWZX ACADEMY BURSAR', amount, 'debit', day), category: 'Education', subcategory: 'Tutoring' })
+  const tuition = school('tx-1', 4200, 3)
+  const donation = school('tx-2', 250, 10)
+  const later = school('tx-3', 4200, 28)
+  const rows = [tuition, donation, later]
+
+  it('keeps a subcategory picked with a category, row by row, so two rows of one store each keep theirs', () => {
+    let corrections: Corrections = withPick(NO_CORRECTIONS, tuition, 'Education', 'Tuition')
+    corrections = withPick(corrections, donation, 'Other', 'Donation')
+    expect(correctedCategories(rows, corrections)).toEqual({ 'tx-1': 'Education', 'tx-2': 'Other' })
+    expect(correctedSubcategories(rows, corrections)).toEqual({ 'tx-1': 'Tuition', 'tx-2': 'Donation' })
+
+    // The store's correction, from the tuition row: the donation keeps its own, and the later charge takes the store's
+    corrections = withRemembered(corrections, tuition, rows)
+    expect(correctedCategories(rows, corrections)).toEqual({ 'tx-1': 'Education', 'tx-2': 'Other', 'tx-3': 'Education' })
+    expect(correctedSubcategories(rows, corrections)).toEqual({ 'tx-1': 'Tuition', 'tx-2': 'Donation', 'tx-3': 'Tuition' })
+    // A store-wide pick (the Sort screen's) is its category alone, and still loses to a row's own
+    corrections = withMerchantCorrection(corrections, later, { category: 'Education' }, rows)
+    expect(correctedSubcategories(rows, corrections)).toEqual({ 'tx-1': 'Tuition', 'tx-2': 'Donation' })
+    expect(uncorrected(later, corrections)).toEqual({ category: 'Education', subcategory: 'Tutoring' })
+
+    // Kept between visits as they were made
+    const storage = memoryStorage()
+    saveCorrections(corrections, storage)
+    expect(loadCorrections(storage)).toEqual(corrections)
+  })
+
+  it("clears the subcategory with a category alone: to the app's where it fits the category, else to none", () => {
+    const picked = withPick(NO_CORRECTIONS, tuition, 'Education', 'Tuition')
+    const moved = withPick(picked, tuition, 'Dining')
+    expect(correctedCategories([tuition], moved)).toEqual({ 'tx-1': 'Dining' })
+    expect(correctedSubcategories([tuition], moved)).toEqual({})
+    expect(moved.rowSubcategories).toBeUndefined()
+    // Back to the app's category: undone, the app's subcategory with it
+    expect(withPick(moved, tuition, 'Education')).toEqual({ rows: {}, merchants: {} })
+    // So is a pick of what it shows without a correction; None is a pick of its own
+    expect(withPick(picked, tuition, 'Education', 'Tutoring')).toEqual({ rows: {}, merchants: {} })
+    expect(correctedSubcategories([tuition], withPick(picked, tuition, 'Education', ''))).toEqual({ 'tx-1': '' })
+  })
+
+  it('undoes and forgets the subcategory with the category', () => {
+    let corrections = withPick(NO_CORRECTIONS, tuition, 'Education', 'Tuition')
+    corrections = withRemembered(corrections, tuition, rows)
+    expect(corrections.merchantSubcategories).toEqual({ [merchantHash(tuition)]: 'Tuition' })
+    const undone = withRowCorrection(corrections, tuition)
+    expect(undone.rows).toEqual({})
+    expect(undone.rowSubcategories).toBeUndefined()
+    // Still the store's
+    expect(correctedSubcategories([tuition], undone)).toEqual({ 'tx-1': 'Tuition' })
+    expect(withMerchantCorrection(undone, tuition, undefined, rows)).toEqual({ rows: {}, merchants: {} })
+  })
+
+  it("counts the rows a store's correction would change by their subcategory too", () => {
+    const picked = withPick(NO_CORRECTIONS, tuition, 'Education', 'Tuition')
+    // Both other rows show Education › Tutoring: Tuition for the store changes both
+    expect(correctionInfo(rows, picked)['tx-1']).toMatchObject({ others: 2, source: 'row', subcategory: 'Tuition' })
+    const remembered = withRemembered(picked, tuition, rows)
+    expect(correctionInfo(rows, remembered)['tx-1']).toMatchObject({ others: 0, merchantCategory: 'Education', merchantSubcategory: 'Tuition' })
+    // A category alone leaves the rows showing the app's subcategory for it as they are
+    const moved = withPick(NO_CORRECTIONS, tuition, 'Dining')
+    expect(correctionInfo(rows, moved)['tx-1'].others).toBe(2)
+    const store = withMerchantCorrection(NO_CORRECTIONS, tuition, { category: 'Education', subcategory: 'Test Prep' }, rows)
+    const own = withRowCorrection(store, tuition, { category: 'Education' })
+    // Its own correction is Education alone: the others show Test Prep, which it would take away
+    expect(correctionInfo(rows, own)['tx-1']).toMatchObject({ others: 2, source: 'row' })
+  })
+
+  it('reads back only subcategories of the category kept with them', () => {
+    const storage = memoryStorage()
+    storage.setItem('whoatemypaycheck:corrections', JSON.stringify({
+      v: 1, rows: { a: 'Education', b: 'Dining', c: 'Other' }, merchants: { m: 'Other' },
+      rowSubcategories: { a: 'Tuition', b: 'Tuition', c: '', d: 'Tuition', e: 5 }, merchantSubcategories: { m: 'Donation', n: 'Gifts' },
+    }))
+    expect(loadCorrections(storage)).toEqual({
+      rows: { a: 'Education', b: 'Dining', c: 'Other' }, merchants: { m: 'Other' },
+      rowSubcategories: { a: 'Tuition', c: '' }, merchantSubcategories: { m: 'Donation' },
+    })
   })
 })

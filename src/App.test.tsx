@@ -419,7 +419,7 @@ describe('App — offline-first categorization', () => {
     for (const store of ['Qwzx Hold 41', 'Qwzx Fee 77']) {
       const row = within(table).getByRole('row', { name: new RegExp(store) })
       expect(row).not.toHaveClass('tx-row--unsorted')
-      expect(within(row).getByRole('combobox')).toHaveDisplayValue('Other')
+      expect(within(row).getByRole('combobox', { name: /^Category for/ })).toHaveDisplayValue('Other')
     }
   })
 

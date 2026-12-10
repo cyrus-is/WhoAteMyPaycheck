@@ -184,7 +184,8 @@ Lenses live in `src/lib/lenses/`. Each lens remaps category strings for the Sank
 
 ### Data flow rules
 - CSV parsing: `lib/parser.ts`
-- Categorization: `lib/categorize.ts` (Claude API) + `lib/merchantLookup.ts` (offline pre-classification) + `lib/corrections.ts` (the user's corrections, by row and merchant)
+- Categorization: `lib/categorize.ts` (Claude API) + `lib/merchantLookup.ts` (offline pre-classification) + `lib/corrections.ts` (the user's corrections, by row and merchant, each a category and optionally a subcategory)
+- Payment words before a store's name (`SQ *`, `APLPAY`, `POS DEBIT`…): `stripPaymentPrefix` in `lib/paymentPrefix.ts`, shared by the lookup, a store's correction and the name the table shows
 - What's left to sort: `lib/unsorted.ts`, grouped by the merchant a store's correction is kept for. Its total is the chart's Not sorted yet node's
 - The example's answers: `public/samples/sfbay-mid-career-tech-couple/answers.json`, read by `lib/exampleAnswers.ts`. `exampleAnswers.test.ts` fails if the example's CSV changes without them
 - Subcategory list: `lib/taxonomy.ts`, shared by `categorize.ts` and the chart, which opens a category into it. Keep it out of `categorize.ts`, whose SDK import must stay out of the first-load bundle

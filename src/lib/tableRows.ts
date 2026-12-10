@@ -4,6 +4,8 @@ import { formatMoney } from './money'
 import { rangeLabel } from './dateRange'
 import { localIso } from './spending'
 import { isUnsortedPurchase, storeName, tableCategory } from './unsorted'
+import { displaySubcategory } from './classification'
+import { normalizeSubcategory, subcategoriesOf } from './taxonomy'
 
 /** A transaction as the transaction table lists it */
 export interface TableRow {
@@ -20,22 +22,31 @@ export interface TableRow {
   category: string
   /** A purchase no one has sorted yet, so its category is still to choose. Money in that isn't sorted is Income */
   unsorted: boolean
-  /** The app's subcategory; '' once the row is corrected, as it belonged to the app's category */
-  subcategory: string
+  /**
+   * The parts its category can be split into, to pick from (subcategoriesOf), and after them the
+   * words it shows for its part where they're off that list (a bank's own); none for a category
+   * with no parts, or a row not sorted yet
+   */
+  parts: string[]
+  /**
+   * The part it shows under, as the list names it: the user's pick, else the app's
+   * (displaySubcategory); '' for none, which the chart draws under the category's own name
+   */
+  part: string
 }
 
 /**
  * The rows as the transaction table lists them: newest first, rows of one day in the order given.
- * A day leaves its year out when every row listed is of that one year.
+ * A day leaves its year out when every row listed is of that one year. `subcategories` are the ones
+ * picked with corrections, by row id.
  */
-export function tableRows(rows: Transaction[], overrides: Record<string, string>): TableRow[] {
+export function tableRows(rows: Transaction[], overrides: Record<string, string>, subcategories: Record<string, string> = {}): TableRow[] {
   const sorted = [...rows].sort((a, b) => b.date.getTime() - a.date.getTime())
   const years = new Set(sorted.map((tx) => String(tx.date.getFullYear())))
   const knownYear = years.size === 1 ? [...years][0] : undefined
   return sorted.map((tx) => {
     const day = localIso(tx.date)
     const category = tableCategory(tx, overrides)
-    const override = overrides[tx.id]
     const store = storeName(tx)
     const bank = decodeEntities(tx.description).trim()
     return {
@@ -46,9 +57,23 @@ export function tableRows(rows: Transaction[], overrides: Record<string, string>
       amount: formatMoney(tx.type === 'credit' ? tx.amount : -tx.amount, { cents: true, signed: true }),
       category,
       unsorted: isUnsortedPurchase(tx, overrides),
-      subcategory: override === undefined || override === tx.category ? tx.subcategory : '',
+      ...partsOf(category, displaySubcategory(tx, category, subcategories)),
     }
   })
+}
+
+/**
+ * A category's parts to pick from, and the one a row shows (`shown`) as the list names it. None,
+ * the category's own name or words off the list all fold into the category's name in the chart:
+ * none of them is a part, but words off the list stay in view, as the app's answer
+ */
+function partsOf(category: string, shown: string): Pick<TableRow, 'parts' | 'part'> {
+  const parts = subcategoriesOf(category)
+  if (parts.length === 0) return { parts, part: '' }
+  const named = normalizeSubcategory(category, shown || category)
+  if (named !== category) return { parts, part: named }
+  if (shown === '' || shown.toLowerCase() === category.toLowerCase()) return { parts, part: '' }
+  return { parts: [...parts, shown], part: shown }
 }
 
 /** Whether two names are the same words, whatever their case and spacing: "NETFLIX" and "Netflix" */

@@ -2240,6 +2240,11 @@ body {
   font-size: 0.75rem;
 }
 
+/* A row's part, beside its category: quieter, as the part is */
+.tx-category-select--part {
+  color: var(--gray-400);
+}
+
 /* What can be done with a row's correction, under its category */
 .tx-actions {
   display: flex;
@@ -2960,6 +2965,7 @@ a.app-header__hiw-btn {
 
 .tax-flag-item {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
@@ -2989,6 +2995,14 @@ a.app-header__hiw-btn {
   color: var(--blue-300);
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
+}
+
+/* Why a row the app flagged itself needs a look: on a line of its own, under it */
+.tax-flag-item__why {
+  flex-basis: 100%;
+  margin-top: -6px;
+  font-size: 12px;
+  color: var(--gray-500);
 }
 
 .tax-flag-item__select-wrap {

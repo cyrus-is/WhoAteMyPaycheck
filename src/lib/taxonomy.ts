@@ -16,8 +16,17 @@ export const SUBCATEGORY_TAXONOMY: Record<string, string[]> = {
   Health:        ['Pharmacy', 'Doctor/Medical', 'Dentist', 'Vision', 'Gym'],
   Subscriptions: ['Streaming', 'Software/SaaS', 'News/Media', 'Cloud Storage'],
   Income:        ['Payroll', 'Freelance', 'Interest', 'Tax Refund', 'Other Income'],
-  Other:         ['Other', 'Peer Payment', 'Card Payment'],
+  Other:         ['Other', 'Peer Payment', 'Card Payment', 'Donation', 'Gifts'],
   Transfer:      ['Transfer'],
+}
+
+/**
+ * The parts a category can be split into, to pick from: its fixed list, less the category's own
+ * name, which stands for none ("Other" in Other, "Transfer" in Transfer). None for a category
+ * with no list, or no part but its own name
+ */
+export function subcategoriesOf(category: string): string[] {
+  return (SUBCATEGORY_TAXONOMY[category] ?? []).filter((part) => part !== category)
 }
 
 /**

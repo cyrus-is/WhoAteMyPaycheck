@@ -86,6 +86,11 @@ export interface TaxResult {
   ambiguous: boolean
   /** Claude declined this row's batch: flagged ambiguous for review, and not cached */
   declined?: true
+  /**
+   * Given by the donation rule (taxAreas.ts taxAnswers), not by Claude: a donation is deductible
+   * only if it went to a qualifying 501(c)(3) organization, so it is flagged for review
+   */
+  donation?: true
 }
 
 export type EssentialsBucket = 'fixed-essential' | 'variable-essential' | 'easy-cut' | 'discretionary'

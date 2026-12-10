@@ -13,9 +13,12 @@ const NONE: ReadonlySet<string> = new Set()
  * chart node or flow last clicked. A clicked one lists what the chart now draws for it, so it
  * follows the dates, files and corrections, and it is dropped once the chart no longer has it.
  * Listing only what's not sorted yet, a row picked a category stays listed, with its Undo, until a
- * filter changes.
+ * filter changes. A search finds a row's subcategory as the table shows it (`subcategories`, the
+ * ones picked with corrections).
  */
-export function useTableFilters(rows: Transaction[], overrides: Record<string, string>, chart: SankeyData | null) {
+export function useTableFilters(
+  rows: Transaction[], overrides: Record<string, string>, chart: SankeyData | null, subcategories: Record<string, string> = {},
+) {
   const [search, setSearch] = useState('')
   const [category, setCategory] = useState('')
   const [picked, setPicked] = useState<ChartPick | null>(null)
@@ -34,7 +37,7 @@ export function useTableFilters(rows: Transaction[], overrides: Record<string, s
   const listingUnsorted = unsorted || category === UNSORTED
   const filters = JSON.stringify([search, category, picked, unsorted])
   const kept = listingUnsorted && held?.filters === filters ? held.ids : NONE
-  const shown = filterTransactions(rows, { search, category, ids, unsorted, held: kept }, overrides)
+  const shown = filterTransactions(rows, { search, category, ids, unsorted, held: kept }, overrides, subcategories)
   if (held?.filters !== filters) setHeld({ filters, ids: listingUnsorted ? new Set(shown.map((tx) => tx.id)) : NONE })
   // The rows that filter lists, as the Not sorted yet line counts them (unsortedSummary)
   const unsortedCount = useMemo(() => rows.filter((tx) => isUnsortedPurchase(tx, overrides)).length, [rows, overrides])

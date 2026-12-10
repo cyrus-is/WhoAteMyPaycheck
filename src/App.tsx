@@ -117,13 +117,13 @@ export function App({ saved = NOTHING_KEPT }: AppProps) {
     () => { setShowHowItWorks(false); actions.handleDropWhileBusy() },
   )
 
-  const { data: sankeyData, empty: sankeyIsEmpty, spendingCategories, expanded, toggle, totals } = useChart({
+  const { data: sankeyData, empty: sankeyIsEmpty, spendingCategories, expanded, toggle, totals, taxResults } = useChart({
     loaded: cat.allTransactions.length > 0, rows: filteredTransactions, overrides: cat.overrides, lens: activeLens,
-    hidden: hiddenCategories, tax,
+    hidden: hiddenCategories, tax, subcategories: cat.subcategories,
   })
 
   // The table's own filters, and the chart node or flow clicked to list its rows
-  const tableFilters = useTableFilters(filteredTransactions, cat.overrides, sankeyData)
+  const tableFilters = useTableFilters(filteredTransactions, cat.overrides, sankeyData, cat.subcategories)
   const { listRef, select: listFromChart, open: openInChart } = useChartClicks(expanded, toggle, tableFilters.pick, setTab)
   const chartClicks = { onSelect: listFromChart, onToggle: openInChart, onSort: sorting.open }
 
@@ -234,9 +234,9 @@ export function App({ saved = NOTHING_KEPT }: AppProps) {
           )
         )}
 
-        {activeLens === 'tax-us' && tax.taxResults && (
+        {activeLens === 'tax-us' && taxResults && (
           <LazyPart>
-            <TaxPanel rows={filteredTransactions} taxResults={tax.taxResults} taxOverrides={tax.taxOverrides} onOverride={tax.handleTaxOverride}
+            <TaxPanel rows={filteredTransactions} taxResults={taxResults} taxOverrides={tax.taxOverrides} onOverride={tax.handleTaxOverride}
               deductible={sankeyData?.totalDeductible ?? 0} nonDeductible={sankeyData?.totalNonDeductible ?? 0} />
           </LazyPart>
         )}

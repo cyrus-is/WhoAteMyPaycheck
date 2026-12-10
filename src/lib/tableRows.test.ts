@@ -44,13 +44,32 @@ describe('tableRows', () => {
     expect(before.map((r) => [r.tx.id, r.category, r.unsorted])).toEqual([
       ['deposit', 'Income', false], ['unsorted', 'Uncategorized', true], ['sorted', 'Shopping', false],
     ])
-    expect(before[2].subcategory).toBe('Pet Supplies')
+    // The app's words off Shopping's list stay in view, after its parts
+    expect(before[2].part).toBe('Pet Supplies')
+    expect(before[2].parts).toEqual(['Online Retail', 'Department Store', 'Electronics', 'Clothing', 'Pet Supplies'])
+    // Nothing to pick for a row not sorted yet
+    expect(before[1].parts).toEqual([])
 
     const after = tableRows(rows, { unsorted: 'Health', sorted: 'Groceries' })
-    expect(after.map((r) => [r.tx.id, r.category, r.unsorted, r.subcategory])).toEqual([
+    expect(after.map((r) => [r.tx.id, r.category, r.unsorted, r.part])).toEqual([
       ['deposit', 'Income', false, ''], ['unsorted', 'Health', false, ''], ['sorted', 'Groceries', false, ''],
     ])
+    expect(after[2].parts).toEqual(['Supermarket', 'Warehouse Club', 'Grocery Delivery', 'Specialty Food'])
     // A correction to the app's own category keeps its subcategory
-    expect(tableRows([rows[0]], { sorted: 'Shopping' })[0].subcategory).toBe('Pet Supplies')
+    expect(tableRows([rows[0]], { sorted: 'Shopping' })[0].part).toBe('Pet Supplies')
+  })
+
+  it('shows the part picked with a correction, and none for a category with no parts', () => {
+    const school = tx('fee', new Date(2026, 0, 9), { description: 'QWZX ACADEMY BURSAR', category: 'Education', subcategory: 'Tutoring' })
+    expect(tableRows([school], {})[0].part).toBe('Tutoring')
+    const [picked] = tableRows([school], { fee: 'Education' }, { fee: 'Tuition' })
+    expect([picked.category, picked.part]).toEqual(['Education', 'Tuition'])
+    expect(picked.parts).toEqual(['Tuition', 'Student Loan', 'Tutoring', 'Online Course', 'Test Prep'])
+    expect(tableRows([school], { fee: 'Other' }, { fee: 'Donation' })[0].part).toBe('Donation')
+    // None, or the category's own name, is no part
+    expect(tableRows([school], { fee: 'Education' }, { fee: '' })[0].part).toBe('')
+    expect(tableRows([{ ...school, category: 'Other', subcategory: 'Other' }], {})[0].part).toBe('')
+    const [moved] = tableRows([school], { fee: 'Transfer' })
+    expect([moved.parts, moved.part]).toEqual([[], ''])
   })
 })

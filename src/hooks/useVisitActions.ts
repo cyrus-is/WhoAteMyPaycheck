@@ -3,6 +3,7 @@ import { fetchExample } from '../lib/demoData'
 import { notCsvMessage, splitDropped } from '../lib/droppedFiles'
 import { clearCache } from '../lib/categorizationCache'
 import { clearTaxCache } from '../lib/lenses/taxCache'
+import { taxRuled } from '../lib/lenses/taxAreas'
 import type { CategorizationState } from './useCategorization'
 import type { TaxLensState } from './useTaxLens'
 
@@ -122,10 +123,13 @@ export function useVisitActions({
     forgetKept().catch(() => cat.setError("This browser couldn't forget the saved visit. Try again, or clear this site's data."))
   }
 
-  // One run of Claude's at a time: sorting's shares the abort ref and the state
+  // One run of Claude's at a time: sorting's shares the abort ref and the state. A donation's or
+  // gift's area is its category's (taxRuled), so Claude isn't asked about it
   async function handleTaxRun(key: string) {
     if (cat.appState === 'categorizing') return
-    await tax.fetchTaxResults(cat.allTransactions, key, cat.abortRef, cat.setError, cat.setAppState)
+    const asked = cat.allTransactions.filter((tx) => !taxRuled(tx, cat.overrides, cat.subcategories))
+    if (asked.length === 0) tax.adopt([])
+    else await tax.fetchTaxResults(asked, key, cat.abortRef, cat.setError, cat.setAppState)
   }
 
   async function handleLensChange(lens: LensId) {

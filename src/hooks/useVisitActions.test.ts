@@ -315,6 +315,32 @@ describe('useVisitActions — changing the view', () => {
     expect(result.current.tax.taxResults).not.toBeNull()
   })
 
+  it("doesn't ask Claude about a donation, whose tax area its category gives", async () => {
+    const mockCreate = await getMockCreate()
+    mockCreate.mockReset()
+    mockCreate.mockResolvedValue({ stop_reason: 'end_turn', content: [{ type: 'text', text: '[]' }] })
+    const { result, loaded } = renderActions()
+    const school = new File([['Date,Description,Debit,Credit', '01/03/2024,QWZX ACADEMY BURSAR,4200.00,', '01/10/2024,QWZX ACADEMY BURSAR,250.00,'].join('\n')],
+      'school.csv', { type: 'text/csv' })
+    act(() => result.current.actions.handleDroppedFiles([school]))
+    await waitFor(() => expect(loaded()).toEqual(['school.csv']))
+    const [tuition, donation] = [4200, 250].map((amount) => result.current.cat.allTransactions.find((tx) => tx.amount === amount)!)
+    act(() => result.current.cat.handleOverride(donation.id, 'Other', 'Donation'))
+
+    await act(() => result.current.actions.handleTaxRun('sk-ant-test-key'))
+    const asked = JSON.parse((mockCreate.mock.calls[0][0] as { messages: { content: string }[] }).messages[0].content) as { id: string }[]
+    expect(asked.map((row) => row.id)).toEqual([tuition.id])
+    expect(result.current.tax.taxResults).not.toBeNull()
+
+    // Every row a donation: nothing to ask, and the view has its answers
+    mockCreate.mockClear()
+    act(() => result.current.tax.reset())
+    act(() => result.current.cat.handleOverride(tuition.id, 'Other', 'Donation'))
+    await act(() => result.current.actions.handleTaxRun('sk-ant-test-key'))
+    expect(mockCreate).not.toHaveBeenCalled()
+    expect(result.current.tax.taxResults).toEqual([])
+  })
+
   it("starts no run of Claude's while another is going, from the tax view or from sorting", async () => {
     const mockCreate = await getMockCreate()
     mockCreate.mockReset()
