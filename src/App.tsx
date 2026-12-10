@@ -20,6 +20,7 @@ import { getStoredApiKey } from './lib/apiKey'
 import { fetchDemoFile } from './lib/demoData'
 import { buildSankeyData } from './lib/sankey'
 import type { ChartPick } from './lib/sankey'
+import { spendingByCategory } from './lib/spending'
 import { useCategorization } from './hooks/useCategorization'
 import { useTaxLens } from './hooks/useTaxLens'
 import { useBudget } from './hooks/useBudget'
@@ -119,19 +120,15 @@ export function App({ saved = NOTHING_KEPT }: AppProps) {
   // hidden while one person's rows are shown
   const filteredTransactions = useMemo(() => inRange(people.shown, dateRange), [people.shown, dateRange])
 
-  // Categories present in the current filtered view (for the visibility toggle) — uses the
-  // same displayCategory relabel as the Sankey and TransactionTable so "Uncategorized" spend
-  // is listed (and hideable) as its own entry instead of hiding under "Other".
+  // Categories present in the current filtered view (for the visibility toggle), with the totals
+  // the Sankey draws them with: net of refunds, by the same displayCategory relabel, so
+  // "Uncategorized" spend is listed (and hideable) as its own entry instead of hiding under "Other".
+  // From every row in view, not the Sankey's: a hidden category is still listed, to be shown again.
+  // A category whose refunds cancel its spending isn't drawn, so isn't listed.
   const spendingCategories = useMemo(() => {
     if (cat.allTransactions.length === 0 || activeLens !== 'spending') return []
-    const totals = new Map<string, number>()
-    for (const tx of filteredTransactions) {
-      const c = displayCategory(tx, cat.overrides)
-      if (c !== 'Uncategorized' && !EXPENSE_CATEGORIES.has(c)) continue
-      if (tx.type !== 'debit') continue
-      totals.set(c, (totals.get(c) ?? 0) + tx.amount)
-    }
-    return [...totals.entries()]
+    return [...spendingByCategory(filteredTransactions, cat.overrides)]
+      .filter(([name, amount]) => amount > 0 && (name === 'Uncategorized' || EXPENSE_CATEGORIES.has(name)))
       .map(([name, amount]) => ({ name, amount }))
       .sort((a, b) => b.amount - a.amount)
   }, [cat.allTransactions.length, activeLens, filteredTransactions, cat.overrides])

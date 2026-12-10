@@ -2,6 +2,7 @@ import type { Transaction } from './types'
 import { EXPENSE_CATEGORIES } from './types'
 import { normalizeVendorName, normalizeSource } from './normalize'
 import { isUnclassifiedDefault } from './classification'
+import { spendingByCategory } from './spending'
 
 export interface VendorTotal {
   name: string
@@ -136,21 +137,21 @@ export function buildSankeyData(
   const idsByCategory = new Map<string, string[]>()
   for (const tx of [...expenseTransactions, ...refundTransactions]) pushId(idsByCategory, tx.category, tx.id)
 
-  // Group expenses by category, and track vendor totals within each category
-  const expenseByCategory = new Map<string, number>()
+  // Each category's expenses, net of its refunds: the same totals the category filter lists
+  const expenseByCategory = spendingByCategory(transactions, overrides)
+
+  // Track vendor totals within each category
   const vendorsByCategory = new Map<string, Map<string, number>>()
   for (const tx of expenseTransactions) {
-    expenseByCategory.set(tx.category, (expenseByCategory.get(tx.category) ?? 0) + tx.amount)
     if (!vendorsByCategory.has(tx.category)) vendorsByCategory.set(tx.category, new Map())
     const vendorName = normalizeVendorName(tx.description)
     const vendors = vendorsByCategory.get(tx.category)!
     vendors.set(vendorName, (vendors.get(vendorName) ?? 0) + tx.amount)
   }
 
-  // Net refunds against their expense category (and vendor totals)
+  // Net refunds against their vendor totals
   for (const tx of refundTransactions) {
     const cat = tx.category
-    expenseByCategory.set(cat, (expenseByCategory.get(cat) ?? 0) - tx.amount)
     if (!vendorsByCategory.has(cat)) vendorsByCategory.set(cat, new Map())
     const vendorName = normalizeVendorName(tx.description)
     const vendors = vendorsByCategory.get(cat)!

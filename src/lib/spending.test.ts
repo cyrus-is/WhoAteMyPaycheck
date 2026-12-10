@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest'
-import { spendingAmount, monthKey, localIso, dataRange } from './spending'
+import { spendingAmount, spendingByCategory, monthKey, localIso, dataRange } from './spending'
+import { buildSankeyData } from './sankey'
 import type { Transaction } from './types'
 
 const tx = (type: Transaction['type'], amount: number): Transaction => ({
@@ -27,6 +28,58 @@ describe('spendingAmount', () => {
     expect(spendingAmount(tx('credit', 500), 'Uncategorized')).toBe(0)
     expect(spendingAmount(tx('debit', 500), 'Transfer')).toBe(0)
     expect(spendingAmount(tx('credit', 500), 'Transfer')).toBe(0)
+  })
+})
+
+describe('spendingByCategory', () => {
+  const row = (id: string, type: Transaction['type'], amount: number, category: string, subcategory = 'Misc'): Transaction =>
+    ({ ...tx(type, amount), id, category, subcategory })
+
+  it("nets each category's refunds against its purchases", () => {
+    const totals = spendingByCategory([
+      row('a', 'debit', 120, 'Shopping'),
+      row('b', 'credit', 45, 'Shopping'),
+      row('c', 'debit', 30, 'Dining'),
+    ], {})
+    expect([...totals]).toEqual([['Shopping', 75], ['Dining', 30]])
+  })
+
+  it('lists categories by the first purchase, then those with refunds only, whatever their totals', () => {
+    const totals = spendingByCategory([
+      row('a', 'credit', 20, 'Health'),
+      row('b', 'debit', 10, 'Dining'),
+      row('c', 'debit', 5, 'Travel'),
+      row('d', 'credit', 5, 'Travel'),
+    ], {})
+    expect([...totals]).toEqual([['Dining', 10], ['Travel', 0], ['Health', -20]])
+  })
+
+  it('counts each row under the category it shows as, and leaves out income and transfers', () => {
+    const totals = spendingByCategory([
+      row('a', 'debit', 50, 'Dining'),
+      row('b', 'debit', 15, 'Other', ''),
+      row('c', 'credit', 900, 'Income', 'Salary'),
+      row('d', 'credit', 25, 'Income', ''),
+      row('e', 'debit', 400, 'Transfer', 'Card payment'),
+      row('f', 'debit', 60, 'Dining'),
+    ], { a: 'Groceries', f: 'Transfer' })
+    expect([...totals]).toEqual([['Groceries', 50], ['Uncategorized', 15]])
+  })
+
+  it('gives the totals the Sankey draws its categories with', () => {
+    const rows = [
+      row('a', 'debit', 120.1, 'Shopping'),
+      row('b', 'credit', 45.05, 'Shopping'),
+      row('c', 'debit', 30, 'Dining'),
+      row('d', 'credit', 40, 'Dining'),
+      row('e', 'debit', 12, 'Other', ''),
+      row('f', 'credit', 2000, 'Income', 'Salary'),
+    ]
+    const drawn = buildSankeyData(rows, {}).nodes
+      .filter((n) => n.id.startsWith('cat:') && n.id !== 'cat:Savings')
+      .map((n) => [n.label, n.value])
+    const listed = [...spendingByCategory(rows, {})].filter(([, amount]) => amount > 0)
+    expect(listed).toEqual(drawn)
   })
 })
 

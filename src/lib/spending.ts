@@ -1,5 +1,6 @@
 import type { Transaction } from './types'
 import { EXPENSE_CATEGORIES } from './types'
+import { displayCategory } from './classification'
 
 /**
  * What a transaction adds to spending in `category`, the category it shows as (displayCategory):
@@ -10,6 +11,27 @@ export function spendingAmount(tx: Transaction, category: string): number {
   if (category === 'Transfer') return 0
   if (tx.type === 'debit') return tx.amount
   return EXPENSE_CATEGORIES.has(category) ? -tx.amount : 0
+}
+
+/**
+ * Each category's spending as the Sankey draws it: its debits less its refunds, by the category
+ * each transaction shows as (displayCategory under `overrides`). Every category with a debit or a
+ * refund is listed, whatever its total; the Sankey draws those above zero. Debits' categories come
+ * first, in the order of their first debit, then categories with refunds only: the order the
+ * Sankey lists its category nodes in.
+ */
+export function spendingByCategory(transactions: Transaction[], overrides: Record<string, string>): Map<string, number> {
+  const totals = new Map<string, number>()
+  for (const type of ['debit', 'credit'] as const) {
+    for (const tx of transactions) {
+      if (tx.type !== type) continue
+      const category = displayCategory(tx, overrides)
+      // Not spending: a transfer, or money coming in that isn't a refund
+      if (category === 'Transfer' || (type === 'credit' && !EXPENSE_CATEGORIES.has(category))) continue
+      totals.set(category, (totals.get(category) ?? 0) + spendingAmount(tx, category))
+    }
+  }
+  return totals
 }
 
 /** "YYYY-MM" for a date, in local time. */
