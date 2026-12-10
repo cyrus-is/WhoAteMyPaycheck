@@ -1,6 +1,6 @@
 import type { Transaction } from './types'
 import { EXPENSE_CATEGORIES } from './types'
-import type { DateRange } from '../components/DateFilter'
+import type { DateRange } from './dateRange'
 import { displayCategory } from './classification'
 import { dataRange, localIso, monthKey, spendingAmount } from './spending'
 

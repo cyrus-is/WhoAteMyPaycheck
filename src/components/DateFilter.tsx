@@ -1,9 +1,7 @@
 import type { ChangeEvent } from 'react'
+import type { DateRange } from '../lib/dateRange'
 
-export interface DateRange {
-  start: string  // YYYY-MM-DD
-  end: string    // YYYY-MM-DD
-}
+export type { DateRange } from '../lib/dateRange'
 
 interface DateFilterProps {
   range: DateRange

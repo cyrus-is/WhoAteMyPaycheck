@@ -1,7 +1,7 @@
 import { useCallback, useMemo, useState } from 'react'
 import type { Transaction } from '../lib/types'
 import type { Budget } from '../lib/budget-types'
-import type { DateRange } from '../components/DateFilter'
+import type { DateRange } from '../lib/dateRange'
 import { generateBudget, compareBudgetToActual, countMonths, budgetSource, budgetOverlay } from '../lib/budget'
 import { dataRange } from '../lib/spending'
 import type { BudgetComparisonResult } from '../lib/budget-types'

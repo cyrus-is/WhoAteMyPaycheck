@@ -2,7 +2,7 @@
  * Component test for offline-first categorization + partial Sankey rendering
  * (docs/classification-improvement-fable.md §2.C, docs/product-review-fable.md §5 PR-2).
  */
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, vi, beforeAll, beforeEach, afterAll, afterEach } from 'vitest'
 import { act, render, screen, fireEvent, waitFor, configure } from '@testing-library/react'
 import '@testing-library/jest-dom/vitest'
 import { readFileSync } from 'fs'
@@ -174,6 +174,27 @@ describe('App — offline-first categorization', () => {
     // The checking file starts earlier and ends later: an All time view grows to show all of it
     await dropFile(container, loadSampleFile('chase-checking.csv'))
     await waitFor(() => expect(range()).toEqual(['2024-01-01', '2024-12-31']))
+  })
+
+  describe('east of UTC', () => {
+    beforeAll(() => {
+      vi.stubEnv('TZ', 'Asia/Tokyo')
+    })
+    afterAll(() => {
+      vi.unstubAllEnvs()
+    })
+
+    it("shows the file's first and last days, and All time keeps every row", async () => {
+      expect(new Date(2024, 0, 1).getTimezoneOffset()).toBe(-540)
+      const { container } = render(<App />)
+      const range = () => [...container.querySelectorAll<HTMLInputElement>('input[type="date"]')].map((i) => i.value)
+
+      await dropFile(container, loadSampleFile('amex-gold.csv'))
+      await waitFor(() => expect(range()).toEqual(['2024-01-04', '2024-12-27']))
+      expect(screen.getByRole('button', { name: 'All time' })).toHaveClass('date-filter__btn--active')
+      // No count "in range": the rows on the last day are in view too
+      expect(container.querySelector('.file-summary')).not.toHaveTextContent(/in range/)
+    })
   })
 
   it('still renders a Sankey via the Uncategorized sink when a CSV has zero offline merchant hits', async () => {
