@@ -2151,6 +2151,33 @@ body {
   z-index: 1;
 }
 
+/* A column's header lists the rows by it: the one they're listed by is brighter, with an arrow */
+.tx-sort {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0;
+  background: none;
+  border: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.tx-sort:hover,
+.tx-sort--active {
+  color: var(--gray-300);
+}
+
+.tx-sort:focus-visible {
+  outline: 2px solid var(--blue-400);
+  outline-offset: 2px;
+}
+
+.tx-sort__arrow {
+  font-size: 0.625rem;
+}
+
 .tx-table td {
   padding: 10px 12px;
   border-bottom: 1px solid var(--gray-800);
@@ -3931,6 +3958,7 @@ a.app-header__hiw-btn {
   .results-view__mode,
   .tx-filters__field,
   .tx-filters__unsorted,
+  .tx-sort,
   .tx-category-select,
   .tx-correction-btn,
   .budget-action-btn,

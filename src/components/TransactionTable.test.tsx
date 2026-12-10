@@ -11,9 +11,10 @@ function tx(id: string, description: string, amount: number, day: number): Trans
 type TableProps = Parameters<typeof TransactionTable>[0]
 
 function renderTable(props: Partial<TableProps> & Pick<TableProps, 'transactions'>) {
-  const handlers = { onOverride: vi.fn(), onRemember: vi.fn(), onUndo: vi.fn(), onForget: vi.fn(), onForgetAll: vi.fn() }
+  const handlers = { onOverride: vi.fn(), onRemember: vi.fn(), onUndo: vi.fn(), onForget: vi.fn(), onForgetAll: vi.fn(), onSort: vi.fn() }
   const all: TableProps = {
-    total: props.transactions.length, overrides: {}, correctionInfo: {}, correctionCount: 0, correctionsKept: true, ...handlers, ...props,
+    total: props.transactions.length, sort: 'newest', listing: '', overrides: {}, correctionInfo: {}, correctionCount: 0, correctionsKept: true,
+    ...handlers, ...props,
   }
   const view = render(<TransactionTable {...all} />)
   return { ...handlers, rerender: (next: Partial<TableProps>) => view.rerender(<TransactionTable {...all} {...next} />) }
@@ -137,7 +138,7 @@ describe('TransactionTable columns', () => {
       { ...tx('tx-2', 'WHOLEFDS #10 MARKET ST', 17520.55, 2), type: 'credit' as const, category: 'Income' },
     ]
     renderTable({ transactions: rows })
-    expect(screen.getAllByRole('columnheader').map((th) => th.textContent)).toEqual(['Date', 'Merchant', 'Category', 'Amount'])
+    expect(screen.getAllByRole('columnheader').map((th) => th.textContent)).toEqual(['Date▼', 'Store', 'Category', 'Amount'])
     const [, newest, oldest] = screen.getAllByRole('row')
     expect([...newest.querySelectorAll('td')].map(shown)).toEqual(['Jan 2', 'Whole FoodsWHOLEFDS #10 MARKET ST', ' · Misc', '+$17,520.55'])
     expect(within(newest).getByRole('combobox', { name: 'Category for Whole Foods on Jan 2' })).toHaveDisplayValue('Income')

@@ -93,4 +93,97 @@ describe('TransactionsTab', () => {
     fireEvent.change(screen.getByLabelText('Search'), { target: { value: 'plonk' } })
     expect(screen.getByText('No transactions match.')).toBeInTheDocument()
   })
+
+  describe('the order', () => {
+    const sortMenu = () => screen.getByRole('combobox', { name: 'Sort' })
+    const header = (name: string) => screen.getByRole('button', { name })
+    const sortedBy = () => screen.getAllByRole('columnheader').filter((th) => th.hasAttribute('aria-sort'))
+      .map((th) => [th.textContent, th.getAttribute('aria-sort')])
+
+    it('lists the rows in the order the Sort menu chooses, newest first to start', async () => {
+      await renderTab()
+      expect(sortMenu()).toHaveDisplayValue('Newest first')
+      expect(within(sortMenu()).getAllByRole('option').map((o) => o.textContent)).toEqual([
+        'Newest first', 'Oldest first', 'Largest amount', 'Smallest amount', 'Store A–Z', 'Category A–Z',
+      ])
+      expect(listed()).toEqual(['PayrollACME PAYROLL', 'Zqxw Plonk', 'Zqxw Vlorp'])
+      const orders = { oldest: 'Oldest first', largest: 'Largest amount', smallest: 'Smallest amount', 'store-az': 'Store A–Z', 'category-az': 'Category A–Z' }
+      const lists = Object.entries(orders).map(([sort, label]) => {
+        fireEvent.change(sortMenu(), { target: { value: sort } })
+        expect(sortMenu()).toHaveDisplayValue(label)
+        return listed()
+      })
+      expect(lists).toEqual([
+        ['Zqxw Vlorp', 'Zqxw Plonk', 'PayrollACME PAYROLL'],
+        // By size, money in beside money out
+        ['PayrollACME PAYROLL', 'Zqxw Vlorp', 'Zqxw Plonk'],
+        ['Zqxw Plonk', 'Zqxw Vlorp', 'PayrollACME PAYROLL'],
+        ['PayrollACME PAYROLL', 'Zqxw Plonk', 'Zqxw Vlorp'],
+        // Income, the deposit with no subcategory first, then Not sorted yet
+        ['Zqxw Vlorp', 'PayrollACME PAYROLL', 'Zqxw Plonk'],
+      ])
+    })
+
+    it("sets the order from a column's header, the other way on a second click, and says which way", async () => {
+      await renderTab()
+      expect(sortedBy()).toEqual([['Date▼', 'descending']])
+      fireEvent.click(header('Amount'))
+      expect(sortMenu()).toHaveDisplayValue('Largest amount')
+      expect(sortedBy()).toEqual([['Amount▼', 'descending']])
+      expect(listed()).toEqual(['PayrollACME PAYROLL', 'Zqxw Vlorp', 'Zqxw Plonk'])
+      fireEvent.click(header('Amount'))
+      expect(sortMenu()).toHaveDisplayValue('Smallest amount')
+      expect(sortedBy()).toEqual([['Amount▲', 'ascending']])
+
+      // Store Z–A is no choice of the menu's, but it shows while the rows are in that order
+      fireEvent.click(header('Store'))
+      fireEvent.click(header('Store'))
+      expect(sortMenu()).toHaveDisplayValue('Store Z–A')
+      expect(sortedBy()).toEqual([['Store▼', 'descending']])
+      expect(listed()).toEqual(['Zqxw Vlorp', 'Zqxw Plonk', 'PayrollACME PAYROLL'])
+      fireEvent.change(sortMenu(), { target: { value: 'oldest' } })
+      expect(sortedBy()).toEqual([['Date▲', 'ascending']])
+      expect(within(sortMenu()).queryByRole('option', { name: 'Store Z–A' })).toBeNull()
+    })
+
+    it('keeps the order through Show all, which clears only the filters', async () => {
+      await renderTab()
+      fireEvent.change(sortMenu(), { target: { value: 'largest' } })
+      fireEvent.change(categoryFilter(), { target: { value: 'Income' } })
+      expect(listed()).toEqual(['PayrollACME PAYROLL', 'Zqxw Vlorp'])
+      fireEvent.click(screen.getByRole('button', { name: 'Show all' }))
+      expect(categoryFilter()).toHaveDisplayValue('All categories')
+      expect(sortMenu()).toHaveDisplayValue('Largest amount')
+      expect(listed()).toEqual(['PayrollACME PAYROLL', 'Zqxw Vlorp', 'Zqxw Plonk'])
+    })
+
+    it("keeps a row picked a category in its place, with its Undo, until the order or a filter changes", async () => {
+      await renderTab()
+      fireEvent.click(header('Category'))
+      expect(listed()).toEqual(['Zqxw Vlorp', 'PayrollACME PAYROLL', 'Zqxw Plonk'])
+      // Dining comes before Income, but the row stays where it was picked
+      fireEvent.change(screen.getByRole('combobox', { name: /^Category for Zqxw Plonk/ }), { target: { value: 'Dining' } })
+      expect(listed()).toEqual(['Zqxw Vlorp', 'PayrollACME PAYROLL', 'Zqxw Plonk'])
+      fireEvent.click(screen.getByRole('button', { name: 'Undo the correction to Dining' }))
+      fireEvent.change(screen.getByRole('combobox', { name: /^Category for Zqxw Plonk/ }), { target: { value: 'Dining' } })
+      expect(listed()).toEqual(['Zqxw Vlorp', 'PayrollACME PAYROLL', 'Zqxw Plonk'])
+
+      fireEvent.change(screen.getByLabelText('Search'), { target: { value: 'zqxw' } })
+      expect(listed()).toEqual(['Zqxw Plonk', 'Zqxw Vlorp'])
+      fireEvent.change(screen.getByLabelText('Search'), { target: { value: '' } })
+      expect(listed()).toEqual(['Zqxw Plonk', 'Zqxw Vlorp', 'PayrollACME PAYROLL'])
+    })
+
+    it('lists the rows on a phone in the order the Sort menu chooses', async () => {
+      vi.stubGlobal('matchMedia', (query: string) => ({ matches: query === '(max-width: 599px)', media: query }))
+      await renderTab()
+      expect(screen.queryByRole('table')).toBeNull()
+      const stores = () => screen.getAllByRole('listitem').map((item) => item.querySelector('.tx-item__store')?.textContent)
+      expect(stores()).toEqual(['Payroll', 'Zqxw Plonk', 'Zqxw Vlorp'])
+      fireEvent.change(sortMenu(), { target: { value: 'smallest' } })
+      expect(stores()).toEqual(['Zqxw Plonk', 'Zqxw Vlorp', 'Payroll'])
+      fireEvent.change(sortMenu(), { target: { value: 'store-az' } })
+      expect(stores()).toEqual(['Payroll', 'Zqxw Plonk', 'Zqxw Vlorp'])
+    })
+  })
 })

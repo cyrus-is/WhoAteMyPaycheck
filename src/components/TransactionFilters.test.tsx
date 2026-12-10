@@ -1,5 +1,5 @@
 import { afterEach, describe, it, expect, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import '@testing-library/jest-dom/vitest'
 import { TransactionFilters } from './TransactionFilters'
 import type { TransactionFiltersProps } from './TransactionFilters'
@@ -7,7 +7,7 @@ import type { TransactionFiltersProps } from './TransactionFilters'
 function renderFilters(props: Partial<TransactionFiltersProps> = {}) {
   const all: TransactionFiltersProps = {
     search: '', onSearch: vi.fn(), category: '', categories: ['Dining', 'Uncategorized', 'Travel'], onCategory: vi.fn(),
-    unsorted: false, unsortedCount: 0, onUnsorted: vi.fn(), flow: null, onClearFlow: vi.fn(), onClear: vi.fn(), ...props,
+    sort: 'newest', onSort: vi.fn(), unsorted: false, unsortedCount: 0, onUnsorted: vi.fn(), flow: null, onClearFlow: vi.fn(), onClear: vi.fn(), ...props,
   }
   render(<TransactionFilters {...all} />)
   return all
@@ -18,7 +18,7 @@ describe('TransactionFilters', () => {
 
   it('names the rows not sorted yet as such, and picks them by their key', () => {
     const { onCategory } = renderFilters()
-    const options = screen.getAllByRole('option').map((o) => o.textContent)
+    const options = within(screen.getByRole('combobox', { name: 'Category' })).getAllByRole('option').map((o) => o.textContent)
     expect(options).toEqual(['All categories', 'Dining', 'Not sorted yet', 'Travel'])
     fireEvent.change(screen.getByRole('combobox', { name: 'Category' }), { target: { value: 'Uncategorized' } })
     expect(onCategory).toHaveBeenCalledWith('Uncategorized')
