@@ -58,10 +58,10 @@ describe('TransactionsTab', () => {
     // The deposit counts as what came in, as Income, untinted, with nothing to choose
     const deposit = screen.getByRole('row', { name: /Zqxw Vlorp/ })
     expect(deposit).not.toHaveClass('tx-row--unsorted')
-    expect(within(deposit).getByRole('combobox')).toHaveDisplayValue('Income')
+    expect(within(deposit).getByRole('combobox', { name: /^Category for/ })).toHaveDisplayValue('Income')
     const purchase = screen.getByRole('row', { name: /Zqxw Plonk/ })
     expect(purchase).toHaveClass('tx-row--unsorted')
-    expect(within(purchase).getByRole('combobox')).toHaveDisplayValue('Choose a category')
+    expect(within(purchase).getByRole('combobox', { name: /^Category for/ })).toHaveDisplayValue('Choose a category')
     expect(screen.getAllByRole('row').filter((row) => row.classList.contains('tx-row--unsorted'))).toHaveLength(1)
 
     const button = screen.getByRole('button', { name: 'Not sorted yet (1)' })

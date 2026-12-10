@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { categorizeTransactions } from './categorize'
 import { clearCache, getCached, setCached } from './categorizationCache'
 import type { Transaction } from './types'
+import { SUBCATEGORY_TAXONOMY } from './taxonomy'
 
 // Mock the Anthropic SDK
 vi.mock('@anthropic-ai/sdk', () => {
@@ -315,6 +316,10 @@ describe('categorizeTransactions — the subcategory list', () => {
     expect(callArgs.system).toContain('Rent/Mortgage')
     expect(callArgs.system).toContain('Software/SaaS')
     expect(callArgs.system).toContain('"debit" is money going out, "credit" is money coming in')
+    // Every category's list, as the chart opens it and the table offers it
+    for (const [category, parts] of Object.entries(SUBCATEGORY_TAXONOMY)) {
+      expect(callArgs.system).toMatch(new RegExp(`^${category}:\\s+${parts.map((p) => p.replace('/', '\\/')).join(' \\| ')}$`, 'm'))
+    }
   })
 })
 

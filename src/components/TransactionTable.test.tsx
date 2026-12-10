@@ -13,7 +13,8 @@ type TableProps = Parameters<typeof TransactionTable>[0]
 function renderTable(props: Partial<TableProps> & Pick<TableProps, 'transactions'>) {
   const handlers = { onOverride: vi.fn(), onRemember: vi.fn(), onUndo: vi.fn(), onForget: vi.fn(), onForgetAll: vi.fn() }
   const all: TableProps = {
-    total: props.transactions.length, overrides: {}, correctionInfo: {}, correctionCount: 0, correctionsKept: true, ...handlers, ...props,
+    total: props.transactions.length, overrides: {}, subcategories: {}, correctionInfo: {}, correctionCount: 0, correctionsKept: true,
+    ...handlers, ...props,
   }
   const view = render(<TransactionTable {...all} />)
   return { ...handlers, rerender: (next: Partial<TableProps>) => view.rerender(<TransactionTable {...all} {...next} />) }
@@ -66,8 +67,9 @@ describe('TransactionTable corrections', () => {
     // Nothing offers to send the bank's description anywhere, such as a public issue
     expect(screen.queryByRole('link')).toBeNull()
     expect(screen.getByText(/1 correction kept in this browser/)).toBeTruthy()
-    // The corrected row's subcategory was the app's: it goes; the others keep theirs
-    expect(screen.getAllByText(/· Misc/)).toHaveLength(2)
+    // The corrected row's subcategory was the app's: it goes; the others keep theirs, the app's words off Other's list
+    const parts = screen.getAllByRole('combobox', { name: /^Subcategory for/ }) as HTMLSelectElement[]
+    expect(parts.map((part) => part.value)).toEqual(['Misc', 'Misc', ''])
   })
 
   it("says which rows take their merchant's correction, and forgets it or every correction on request", () => {
@@ -118,6 +120,50 @@ describe('TransactionTable corrections', () => {
     expect(screen.queryByRole('option', { name: 'Choose a category' })).toBeNull()
   })
 
+  it("picks a row's subcategory beside its category, from its category's parts or none", () => {
+    const school = [
+      { ...tx('tx-1', 'QWZX ACADEMY BURSAR', 4200, 3), category: 'Education', subcategory: 'Tutoring' },
+      { ...tx('tx-2', 'QWZX ACADEMY BURSAR', 250, 10), category: 'Education', subcategory: 'Tutoring' },
+      { ...tx('tx-3', 'ONLINE TRANSFER', 500, 11), category: 'Transfer', subcategory: 'Transfer' },
+    ]
+    const { onOverride } = renderTable({
+      transactions: school, overrides: { 'tx-2': 'Other' }, subcategories: { 'tx-2': 'Donation' }, correctionCount: 1,
+      correctionInfo: {
+        'tx-1': { merchant: 'QWZX ACADEMY BURSAR', others: 0 },
+        'tx-2': { merchant: 'QWZX ACADEMY BURSAR', others: 1, source: 'row', subcategory: 'Donation' },
+      },
+    })
+    const tuition = screen.getByRole('combobox', { name: 'Subcategory for Qwzx Academy Bursar on Jan 3' })
+    expect(tuition).toHaveDisplayValue('Tutoring')
+    expect(within(tuition).getAllByRole('option').map((o) => o.textContent)).toEqual(['None', 'Tuition', 'Student Loan', 'Tutoring', 'Online Course', 'Test Prep'])
+    fireEvent.change(tuition, { target: { value: 'Tuition' } })
+    expect(onOverride).toHaveBeenCalledWith('tx-1', 'Education', 'Tuition')
+    fireEvent.change(tuition, { target: { value: '' } })
+    expect(onOverride).toHaveBeenLastCalledWith('tx-1', 'Education', '')
+    // A category change is the category's alone
+    fireEvent.change(screen.getByRole('combobox', { name: 'Category for Qwzx Academy Bursar on Jan 3' }), { target: { value: 'Dining' } })
+    expect(onOverride).toHaveBeenLastCalledWith('tx-1', 'Dining')
+
+    expect(screen.getByRole('combobox', { name: 'Subcategory for Qwzx Academy Bursar on Jan 10' })).toHaveDisplayValue('Donation')
+    expect(screen.getByRole('button', { name: 'Undo the correction to Other › Donation' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Apply to 1 more from QWZX ACADEMY BURSAR' })).toHaveAttribute('title', expect.stringContaining('category and subcategory'))
+    // A transfer has no parts to pick
+    expect(screen.queryByRole('combobox', { name: 'Subcategory for Online Transfer on Jan 11' })).toBeNull()
+  })
+
+  it("offers a row's correction to its merchant while the merchant's differs in its subcategory", () => {
+    const rows2 = [{ ...tx('tx-1', 'QWZX ACADEMY BURSAR', 4200, 3), category: 'Education', subcategory: 'Tutoring' }]
+    const info = { merchant: 'QWZX ACADEMY BURSAR', others: 1, source: 'row' as const, subcategory: 'Tuition', merchantCategory: 'Education' }
+    renderTable({ transactions: rows2, overrides: { 'tx-1': 'Education' }, subcategories: { 'tx-1': 'Tuition' }, correctionInfo: { 'tx-1': info } })
+    expect(screen.getByRole('button', { name: /Apply to 1 more/ })).toBeInTheDocument()
+    cleanup()
+    renderTable({
+      transactions: rows2, overrides: { 'tx-1': 'Education' }, subcategories: { 'tx-1': 'Tuition' },
+      correctionInfo: { 'tx-1': { ...info, merchantSubcategory: 'Tuition' } },
+    })
+    expect(screen.queryByRole('button', { name: /Apply to/ })).toBeNull()
+  })
+
   it('shows no correction count when there is none, and says when corrections are not kept', () => {
     renderTable({ transactions: rows })
     expect(screen.queryByText(/corrections?/)).toBeNull()
@@ -139,8 +185,9 @@ describe('TransactionTable columns', () => {
     renderTable({ transactions: rows })
     expect(screen.getAllByRole('columnheader').map((th) => th.textContent)).toEqual(['Date', 'Merchant', 'Category', 'Amount'])
     const [, newest, oldest] = screen.getAllByRole('row')
-    expect([...newest.querySelectorAll('td')].map(shown)).toEqual(['Jan 2', 'Whole FoodsWHOLEFDS #10 MARKET ST', ' · Misc', '+$17,520.55'])
+    expect([...newest.querySelectorAll('td')].map(shown)).toEqual(['Jan 2', 'Whole FoodsWHOLEFDS #10 MARKET ST', ' · ', '+$17,520.55'])
     expect(within(newest).getByRole('combobox', { name: 'Category for Whole Foods on Jan 2' })).toHaveDisplayValue('Income')
+    expect(within(newest).getByRole('combobox', { name: 'Subcategory for Whole Foods on Jan 2' })).toHaveDisplayValue('Misc')
     expect(within(oldest).getByText('−$2,818.63')).toBeInTheDocument()
     // The type and the file are no column of their own
     expect(screen.queryByText('debit')).toBeNull()
@@ -181,9 +228,9 @@ describe('TransactionTable on a phone', () => {
     expect(screen.queryByRole('table')).toBeNull()
     const items = screen.getAllByRole('listitem')
     expect(items.map(shown)).toEqual([
-      'Whole FoodsGroceries, Jan 29−$178.95',
+      'Whole FoodsGroceries › Misc, Jan 29−$178.95',
       'Qwzx Pet SpaNot sorted yet: tap to choose−$128.00',
-      'PayrollIncome, Jan 25+$3,225.00',
+      'PayrollIncome › Misc, Jan 25+$3,225.00',
     ])
     expect(items[1]).toHaveClass('tx-item--unsorted')
   })
@@ -201,8 +248,39 @@ describe('TransactionTable on a phone', () => {
     expect(onUndo).toHaveBeenCalledWith('tx-2')
     const pick = within(unsorted).getByRole('combobox', { name: 'Category for Qwzx Pet Spa on Jan 28' })
     expect(pick).toHaveDisplayValue('Choose a category')
-    fireEvent.change(pick, { target: { value: 'Shopping' } })
-    expect(onOverride).toHaveBeenCalledWith('tx-1', 'Shopping')
+    fireEvent.change(pick, { target: { value: 'Shopping|' } })
+    expect(onOverride).toHaveBeenCalledWith('tx-1', 'Shopping', undefined)
+  })
+
+  it("goes back to the app's category with the category alone, and to no part with the category shown", () => {
+    const report = atWidth(358)
+    const { onOverride } = renderTable({ transactions: rows, overrides: { 'tx-2': 'Dining' }, subcategories: { 'tx-2': 'Restaurant' } })
+    report()
+    const pick = screen.getByRole('combobox', { name: 'Category for Whole Foods on Jan 29' })
+    expect(pick).toHaveDisplayValue('Dining › Restaurant')
+    // Groceries alone, as the desktop's category pick: the app's category, so the correction is undone
+    fireEvent.change(pick, { target: { value: 'Groceries|' } })
+    expect(onOverride).toHaveBeenLastCalledWith('tx-2', 'Groceries', undefined)
+    // Dining alone, the category it shows: Dining with no part
+    fireEvent.change(pick, { target: { value: 'Dining|' } })
+    expect(onOverride).toHaveBeenLastCalledWith('tx-2', 'Dining', '')
+  })
+
+  it('chooses the category and its part in one pick, each category grouped under its name', () => {
+    const report = atWidth(358)
+    const school = { ...tx('tx-7', 'QWZX ACADEMY BURSAR', 4200, 20), category: 'Education', subcategory: 'Tutoring' }
+    const { onOverride } = renderTable({ transactions: [school], overrides: { 'tx-7': 'Education' }, subcategories: { 'tx-7': 'Tuition' } })
+    report()
+    expect(screen.getByRole('listitem')).toHaveTextContent('Education › Tuition, Jan 20')
+    const pick = screen.getByRole('combobox', { name: 'Category for Qwzx Academy Bursar on Jan 20' })
+    expect(pick).toHaveDisplayValue('Education › Tuition')
+    const education = within(pick).getByRole('group', { name: 'Education' })
+    expect(within(education).getAllByRole('option').map((o) => o.textContent)).toEqual([
+      'Education', 'Education › Tuition', 'Education › Student Loan', 'Education › Tutoring', 'Education › Online Course', 'Education › Test Prep',
+    ])
+    expect(within(within(pick).getByRole('group', { name: 'Other' })).getByRole('option', { name: 'Other › Donation' })).toBeInTheDocument()
+    fireEvent.change(pick, { target: { value: 'Other|Donation' } })
+    expect(onOverride).toHaveBeenCalledWith('tx-7', 'Other', 'Donation')
   })
 
   it('lists the rows from the first frame in a phone-wide window, before the table is measured', () => {

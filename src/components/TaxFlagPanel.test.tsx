@@ -107,4 +107,20 @@ describe('TaxFlagPanel', () => {
     )
     expect(container.firstChild).toBeNull()
   })
+
+  it('says why a donation needs a look, and suggests Itemized Deductions for it', () => {
+    const onOverride = vi.fn()
+    render(
+      <TaxFlagPanel
+        transactions={[makeTx('tx-1', 'QWZX ACADEMY BURSAR'), makeTx('tx-2', 'QWZX TOOLS')]}
+        taxResults={[{ id: 'tx-1', taxArea: 'schedule-a', ambiguous: true, donation: true }, makeTaxResult('tx-2', 'schedule-c', true)]}
+        taxOverrides={{}}
+        onOverride={onOverride}
+      />,
+    )
+    expect(screen.getAllByText(/qualifying 501\(c\)\(3\) organization/)).toHaveLength(1)
+    expect(screen.getByRole('combobox', { name: 'Tax category for QWZX ACADEMY BURSAR' })).toHaveDisplayValue('Itemized Deductions')
+    fireEvent.click(screen.getAllByTitle('Accept suggestion')[0])
+    expect(onOverride).toHaveBeenCalledWith('tx-1', 'schedule-a')
+  })
 })

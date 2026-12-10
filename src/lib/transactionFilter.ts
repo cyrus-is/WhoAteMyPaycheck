@@ -1,5 +1,5 @@
 import type { Transaction } from './types'
-import { categoryLabel } from './classification'
+import { categoryLabel, displaySubcategory } from './classification'
 import { decodeEntities } from './htmlEntities'
 import { isUnsortedPurchase, storeName, tableCategory } from './unsorted'
 
@@ -20,11 +20,15 @@ export interface TransactionQuery {
   held?: ReadonlySet<string>
 }
 
-/** The rows that match every part of the query that is set, in their order. */
+/**
+ * The rows that match every part of the query that is set, in their order. `subcategories` are the
+ * ones picked with corrections, by row id, which a search finds in place of the app's.
+ */
 export function filterTransactions(
   rows: Transaction[],
   query: TransactionQuery,
   overrides: Record<string, string>,
+  subcategories: Record<string, string> = {},
 ): Transaction[] {
   const words = query.search
     .toLowerCase()
@@ -39,7 +43,7 @@ export function filterTransactions(
     if (query.unsorted && !isUnsortedPurchase(tx, overrides)) return false
     const category = tableCategory(tx, overrides)
     if (query.category !== '' && category !== query.category) return false
-    const text = searchText(tx, category, overrides)
+    const text = searchText(tx, category, subcategories)
     return words.every((w) => text.includes(w))
   })
 }
@@ -50,12 +54,10 @@ export function categoriesIn(rows: Transaction[], overrides: Record<string, stri
     .sort((a, b) => categoryLabel(a).localeCompare(categoryLabel(b)))
 }
 
-function searchText(tx: Transaction, category: string, overrides: Record<string, string>): string {
-  // A corrected row loses the app's subcategory with the app's category, as tableRows.ts shows it
-  const override = overrides[tx.id]
-  const subcategory = override === undefined || override === tx.category ? tx.subcategory : ''
-  // The store's name and the description as the table shows them, HTML entities decoded, and the
-  // category by its name on screen
+function searchText(tx: Transaction, category: string, subcategories: Record<string, string>): string {
+  // The store's name and the description as the table shows them, HTML entities decoded, the
+  // category by its name on screen, and the subcategory it shows (displaySubcategory, as tableRows.ts)
+  const subcategory = displaySubcategory(tx, category, subcategories)
   return [storeName(tx), decodeEntities(tx.description), categoryLabel(category), subcategory, tx.sourceFile, tx.amount.toFixed(2)]
     .join(' ').toLowerCase()
 }

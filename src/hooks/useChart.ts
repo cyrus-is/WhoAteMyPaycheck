@@ -3,6 +3,7 @@ import type { Transaction } from '../lib/types'
 import type { LensId } from '../lib/lenses/types'
 import { lensChart } from '../lib/lenses/lensChart'
 import { categoryChips, flowTotals } from '../lib/spending'
+import { taxAnswers } from '../lib/lenses/taxAreas'
 import type { TaxLensState } from './useTaxLens'
 
 interface ChartInput {
@@ -11,11 +12,16 @@ interface ChartInput {
   /** The rows in view: the chosen person's, in the date range */
   rows: Transaction[]
   overrides: Record<string, string>
+  /** The subcategories picked with corrections, by row id: what an opened category splits by */
+  subcategories?: Record<string, string>
   lens: LensId
   /** The categories hidden from the spending chart */
   hidden: Set<string>
   tax: Pick<TaxLensState, 'taxResults' | 'taxOverrides'>
 }
+
+/** No subcategories picked: the same each time, as with NO_CATEGORIES */
+const NO_SUBCATEGORIES: Record<string, string> = {}
 
 /** Listed off the spending view: the same list each time, so nothing redraws for a new empty one */
 const NO_CATEGORIES: { name: string; amount: number }[] = []
@@ -36,8 +42,12 @@ interface Opened {
  *
  * One category or group at a time is opened into its parts (`toggle`). It isn't kept: it's
  * closed when the view changes, or once the chart no longer opens it.
+ *
+ * `taxResults` are the tax view's answers for the rows in view, as the chart, the tax panel and the
+ * CPA export all take them: Claude's, with a donation's or gift's area given by its category
+ * (taxAnswers). Null until there are answers.
  */
-export function useChart({ loaded, rows, overrides, lens, hidden, tax }: ChartInput) {
+export function useChart({ loaded, rows, overrides, subcategories = NO_SUBCATEGORIES, lens, hidden, tax }: ChartInput) {
   const { taxResults, taxOverrides } = tax
   const [opened, setOpened] = useState<Opened | null>(null)
   const expanded = opened?.lens === lens ? opened.id : null
@@ -48,11 +58,13 @@ export function useChart({ loaded, rows, overrides, lens, hidden, tax }: ChartIn
   )
 
   // Gated on data existing, not on any offline hit: the Not sorted yet node takes whatever the
-  // offline layers didn't sort, so even a CSV none of whose rows they know still renders
-  const data = useMemo(
-    () => (loaded ? lensChart(lens, rows, overrides, hidden, { results: taxResults, picks: taxOverrides }, expanded) : null),
-    [loaded, lens, rows, overrides, hidden, taxResults, taxOverrides, expanded],
-  )
+  // offline layers didn't sort, so even a CSV none of whose rows they know still renders. The tax
+  // view's answers are worked out with it, so the chart and what's given the panel are the same
+  const { data, answers } = useMemo(() => {
+    const answers = taxResults ? taxAnswers(rows, taxResults, overrides, subcategories) : null
+    const data = loaded ? lensChart(lens, rows, overrides, hidden, { results: answers, picks: taxOverrides }, expanded, subcategories) : null
+    return { data, answers }
+  }, [loaded, lens, rows, overrides, hidden, taxResults, taxOverrides, expanded, subcategories])
 
   const totals = useMemo(() => flowTotals(rows, overrides), [rows, overrides])
 
@@ -66,5 +78,5 @@ export function useChart({ loaded, rows, overrides, lens, hidden, tax }: ChartIn
     [lens],
   )
 
-  return { data, empty: data !== null && data.nodes.length <= 1, spendingCategories, expanded, toggle, totals }
+  return { data, empty: data !== null && data.nodes.length <= 1, spendingCategories, expanded, toggle, totals, taxResults: answers }
 }

@@ -4,7 +4,9 @@
  * (recurring detection and budget generation).
  */
 
-import { classifyByMerchant } from './merchantLookup'
+import { classifyAsWritten, classifyByMerchant } from './merchantLookup'
+import type { ClassificationResult } from './merchantLookup'
+import { stripPaymentPrefix } from './paymentPrefix'
 import { peerParty } from './transfers'
 import { normalizeMerchant } from './merchant'
 import { decodeEntities } from './htmlEntities'
@@ -40,19 +42,35 @@ function peerVendor(description: string): string | undefined {
  * different apartment complexes, two different clinics) into one vendor bucket. Those fall
  * through to the canonical text instead, same as an unmatched description.
  *
- * A name to show and group by, which nothing kept is matched against: HTML entities some banks
- * write ("&AMP;") are decoded first, before the name is shortened. classifyByMerchant decodes the
- * description itself, so it is given the text as written: nothing is decoded twice.
+ * A name to show and group by: HTML entities some banks write ("&AMP;") are decoded first, before
+ * the name is shortened. classifyByMerchant decodes the description itself, so it is given the text
+ * as written: nothing is decoded twice. The payment words before a store's name (stripPaymentPrefix)
+ * are left out, so a store paid by phone is the same store: "APLPAY SOME STORE" is "SOME STORE".
+ * Budget line types are kept by it (storeTypes.ts), and found by legacyVendorName's too.
  */
 export function normalizeVendorName(description: string): string {
-  const match = classifyByMerchant(description)
   const text = decodeEntities(description)
+  return vendorName(text, classifyByMerchant(description), stripPaymentPrefix(text))
+}
+
+/**
+ * normalizeVendorName as it was before it took the payment words off a store's name: "Aplpay Some
+ * Store", where it is now "Some Store". Budget line types picked then are kept by it (storeTypes.ts),
+ * so they are still found (budgetStores.ts)
+ */
+export function legacyVendorName(description: string): string {
+  const text = decodeEntities(description)
+  return vendorName(text, classifyAsWritten(description), text)
+}
+
+/** The vendor's name: the merchant matched, else a peer payment's, else the store's name (`store`) as normalizeMerchant has it */
+function vendorName(text: string, match: ClassificationResult | null, store: string): string {
   if (match && !match.generic) return cleanDisplayName(match.merchant)
   const peer = peerVendor(text)
   if (peer) return peer
 
-  const { canonical } = normalizeMerchant(text)
-  if (!canonical) return text.trim()
+  const { canonical } = normalizeMerchant(store)
+  if (!canonical) return store.trim()
   return canonical.length > 28 ? canonical.substring(0, 28) + '…' : canonical
 }
 

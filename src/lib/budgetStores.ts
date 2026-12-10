@@ -1,7 +1,7 @@
 import type { Transaction } from './types'
 import type { RecurringMerchant } from './budget-types'
 import { detectRecurring } from './recurring'
-import { normalizeVendorName } from './normalize'
+import { legacyVendorName, normalizeVendorName } from './normalize'
 import { spendingAmount } from './spending'
 import { groupStores, storeKey } from './storeKey'
 
@@ -14,7 +14,12 @@ export interface BudgetStores {
    * (normalizeVendorName), or else its store's, whose spellings are one (groupStores)
    */
   storeOf: Map<Transaction, string>
-  /** Each store's spellings' keys (storeKey), by its name: the type picked for it is kept by them */
+  /**
+   * Each store's spellings' keys (storeKey), by its name: the type picked for it is kept by them.
+   * After them, the keys of its rows' names from before the payment words came off them
+   * (legacyVendorName: "APLPAY SOME STORE"), so a type picked then is still found, and goes with
+   * the store's once it is picked again
+   */
   keysOf: Map<string, string[]>
 }
 
@@ -34,7 +39,12 @@ export function budgetStores(transactions: Transaction[]): BudgetStores {
   for (const [tx, vendor] of vendorOf) {
     const group = recurringNames.has(vendor) ? undefined : groups.get(vendor)
     storeOf.set(tx, group?.name ?? vendor)
-    if (group) keysOf.set(group.name, group.keys)
+    if (group && !keysOf.has(group.name)) keysOf.set(group.name, [...group.keys])
+  }
+  for (const [tx, store] of storeOf) {
+    const keys = keysOf.get(store)!
+    const legacy = storeKey(legacyVendorName(tx.description))
+    if (!keys.includes(legacy)) keys.push(legacy)
   }
   return { recurring, storeOf, keysOf }
 }

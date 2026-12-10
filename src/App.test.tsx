@@ -210,7 +210,7 @@ describe('App — offline-first categorization', () => {
     expect(screen.queryByText('Whose accounts are these?')).not.toBeInTheDocument()
     const whose = screen.getByRole('combobox', { name: 'Whose spending' })
     openTab('Budget')
-    expect(screen.getByRole('button', { name: /generate budget/i })).toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: /generate budget/i })).toBeInTheDocument()
     const recurring = () => container.querySelector('.recurring-panel')?.textContent ?? ''
     expect(recurring()).toMatch(/notion/i)
     fireEvent.click(screen.getByRole('button', { name: 'Generate Budget' }))
@@ -419,7 +419,7 @@ describe('App — offline-first categorization', () => {
     for (const store of ['Qwzx Hold 41', 'Qwzx Fee 77']) {
       const row = within(table).getByRole('row', { name: new RegExp(store) })
       expect(row).not.toHaveClass('tx-row--unsorted')
-      expect(within(row).getByRole('combobox')).toHaveDisplayValue('Other')
+      expect(within(row).getByRole('combobox', { name: /^Category for/ })).toHaveDisplayValue('Other')
     }
   })
 

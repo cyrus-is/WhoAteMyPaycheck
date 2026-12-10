@@ -12,8 +12,8 @@ import type { SavedVisit } from '../lib/savedVisit'
 import { declinedNotice } from '../lib/claudeRequest'
 import type { CorrectionInfo, Corrections } from '../lib/corrections'
 import {
-  NO_CORRECTIONS, correctedCategories, correctionCount, correctionInfo, loadCorrections, merchantHash, rowHash, saveCorrections,
-  uncorrectedCategory, watchCorrections,
+  NO_CORRECTIONS, correctedCategories, correctedSubcategories, correctionCount, correctionInfo, loadCorrections, saveCorrections,
+  watchCorrections, withMerchantCorrection, withPick, withRemembered, withRowCorrection,
 } from '../lib/corrections'
 
 type AppState = 'idle' | 'loading' | 'categorizing' | 'done'
@@ -29,6 +29,8 @@ export interface CategorizationState {
   progress: { done: number; total: number } | null
   /** The user's corrections (lib/corrections.ts) as categories by transaction id */
   overrides: Record<string, string>
+  /** The subcategories picked with them, by transaction id ('' for none): only where one was picked */
+  subcategories: Record<string, string>
   /** Each counted transaction's merchant, how many others share it, and its correction's source */
   correctionInfo: Record<string, CorrectionInfo>
   /** How many corrections there are */
@@ -45,9 +47,12 @@ export interface CategorizationState {
   handleFiles: (newFiles: File[]) => Promise<Transaction[]>
   handleRemove: (id: string) => void
   handleClearAll: () => void
-  /** Correct one transaction's category, kept for that row in later visits; its original category undoes it */
-  handleOverride: (id: string, category: string) => void
-  /** Give every transaction of this one's merchant its category, now and in later visits */
+  /**
+   * Correct one transaction's category, and its subcategory with it if one is given ('' for none),
+   * kept for that row in later visits; what it shows without the correction undoes it
+   */
+  handleOverride: (id: string, category: string, subcategory?: string) => void
+  /** Give every transaction of this one's merchant its category and subcategory, now and in later visits */
   handleRemember: (id: string) => void
   /** Give every transaction of this one's merchant (its store) `category`, now and in later visits */
   handleSortStore: (id: string, category: string) => void
@@ -95,11 +100,11 @@ export function useCategorization(apiKey: string, keepCorrections = true, saved:
   )
 
   // Every row, duplicates included, so a row that counts in place of its removed twin keeps the
-  // twin's correction: they share a row hash
-  const overrides = useMemo(
-    () => correctedCategories(files.flatMap((f) => f.transactions), corrections),
-    [files, corrections],
-  )
+  // twin's correction: they share a row hash. The subcategories picked come with the categories
+  const { overrides, subcategories } = useMemo(() => {
+    const rows = files.flatMap((f) => f.transactions)
+    return { overrides: correctedCategories(rows, corrections), subcategories: correctedSubcategories(rows, corrections) }
+  }, [files, corrections])
   const info = useMemo(() => correctionInfo(allTransactions, corrections), [allTransactions, corrections])
 
   const take = useCallback((next: Corrections) => {
@@ -238,49 +243,34 @@ export function useCategorization(apiKey: string, keepCorrections = true, saved:
     setError(null)
   }, [])
 
-  const handleOverride = useCallback((id: string, category: string) => {
+  // Back to what it would show anyway: the correction is undone, not pinned. A row no classifier
+  // has touched shows Uncategorized, so Other (or Income) for it is a choice
+  const handleOverride = useCallback((id: string, category: string, subcategory?: string) => {
     const tx = findTransaction(id)
-    if (!tx) return
-    change((prev) => {
-      const rows = { ...prev.rows }
-      // Back to the category it would show anyway: the correction is undone, not pinned. A row no
-      // classifier has touched shows Uncategorized, so Other (or Income) for it is a choice
-      if (category === uncorrectedCategory(tx, prev)) delete rows[rowHash(tx)]
-      else rows[rowHash(tx)] = category
-      return { ...prev, rows }
-    })
+    if (tx) change((prev) => withPick(prev, tx, category, subcategory))
   }, [findTransaction, change])
 
+  // A store's pick (the Sort screen's) is its category alone. Every loaded row is given, so a
+  // correction kept for one of the merchant's under its name from before goes (withMerchantCorrection)
   const handleSortStore = useCallback((id: string, category: string) => {
     const tx = findTransaction(id)
-    if (!tx) return
-    change((prev) => ({ ...prev, merchants: { ...prev.merchants, [merchantHash(tx)]: category } }))
-  }, [findTransaction, change])
+    if (tx) change((prev) => withMerchantCorrection(prev, tx, { category }, files.flatMap((f) => f.transactions)))
+  }, [findTransaction, change, files])
 
   const handleRemember = useCallback((id: string) => {
     const tx = findTransaction(id)
-    if (tx) handleSortStore(id, overrides[id] ?? tx.category)
-  }, [findTransaction, overrides, handleSortStore])
+    if (tx) change((prev) => withRemembered(prev, tx, files.flatMap((f) => f.transactions)))
+  }, [findTransaction, change, files])
 
   const handleUndo = useCallback((id: string) => {
     const tx = findTransaction(id)
-    if (!tx) return
-    change((prev) => {
-      const rows = { ...prev.rows }
-      delete rows[rowHash(tx)]
-      return { ...prev, rows }
-    })
+    if (tx) change((prev) => withRowCorrection(prev, tx))
   }, [findTransaction, change])
 
   const handleForget = useCallback((id: string) => {
     const tx = findTransaction(id)
-    if (!tx) return
-    change((prev) => {
-      const merchants = { ...prev.merchants }
-      delete merchants[merchantHash(tx)]
-      return { ...prev, merchants }
-    })
-  }, [findTransaction, change])
+    if (tx) change((prev) => withMerchantCorrection(prev, tx, undefined, files.flatMap((f) => f.transactions)))
+  }, [findTransaction, change, files])
 
   const handleForgetAll = useCallback(() => change(() => NO_CORRECTIONS), [change])
 
@@ -344,6 +334,7 @@ export function useCategorization(apiKey: string, keepCorrections = true, saved:
     appState,
     progress,
     overrides,
+    subcategories,
     correctionInfo: info,
     correctionCount: correctionCount(corrections),
     correctionsKept: keepCorrections && storageWorks,

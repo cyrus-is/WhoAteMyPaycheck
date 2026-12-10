@@ -6,6 +6,13 @@ import { flowTotals, toCents } from './spending'
 import { essentialsGroups } from './lenses/essentials'
 import { taxGroups } from './lenses/taxAreas'
 import type { TaxArea } from './lenses/types'
+import { readFileSync } from 'fs'
+import { resolve } from 'path'
+import { decodeCsv, parseCsvText } from './readCsv'
+import { detectFormat, parseTransactions } from './parser'
+import { classifyOffline } from './classifyOffline'
+import type { Corrections } from './corrections'
+import { NO_CORRECTIONS, correctedCategories, correctedSubcategories, withPick } from './corrections'
 
 function makeTx(overrides: Partial<Transaction>): Transaction {
   return {
@@ -172,6 +179,30 @@ describe('buildSankeyData — a category opened into its parts', () => {
     ]
     expect(partsOf(buildSankeyData(txns, { 'tx-1': 'Groceries' }, { expand: 'cat:Groceries' }), 'cat:Groceries')).toEqual({ Groceries: 40, Supermarket: 10 })
     expect(partsOf(buildSankeyData(txns, { 'tx-1': 'Dining' }, { expand: 'cat:Dining' }), 'cat:Dining')).toEqual({ 'Coffee Shop': 40, Restaurant: 10 })
+  })
+
+  it('splits by the subcategory picked with a correction, a sample file read as the app reads it', () => {
+    const { headers, rows } = parseCsvText(decodeCsv(new Uint8Array(readFileSync(resolve(__dirname, '../../sample-data/chase-checking.csv')))))
+    const { transactions } = parseTransactions('chase-checking.csv', rows, detectFormat(headers, rows))
+    const [file] = classifyOffline([{ id: 'f', name: 'chase-checking.csv', rawHeaders: headers, transactions }])
+    const shown = (corrections: Corrections) => {
+      const data = buildSankeyData(file.transactions, correctedCategories(file.transactions, corrections), {
+        expand: 'cat:Dining', subcategories: correctedSubcategories(file.transactions, corrections),
+      })
+      return { parts: partsOf(data, 'cat:Dining'), data }
+    }
+    const before = shown(NO_CORRECTIONS)
+    const coffee = file.transactions.find((tx) => tx.description.startsWith('STARBUCKS'))!
+    expect(coffee).toMatchObject({ category: 'Dining', subcategory: 'Coffee Shop' })
+    // The coffee moves from Coffee Shop to Restaurant; Dining's total stays as it was
+    const moved = shown(withPick(NO_CORRECTIONS, coffee, 'Dining', 'Restaurant'))
+    expect(moved.parts['Coffee Shop'] ?? 0).toBeCloseTo((before.parts['Coffee Shop'] ?? 0) - coffee.amount, 2)
+    expect(moved.parts.Restaurant).toBeCloseTo((before.parts.Restaurant ?? 0) + coffee.amount, 2)
+    expect(moved.data.nodes.find((n) => n.id === 'sub:Dining/Restaurant')?.transactionIds).toContain(coffee.id)
+    expect(moved.data.nodes.find((n) => n.id === 'cat:Dining')?.value).toBe(before.data.nodes.find((n) => n.id === 'cat:Dining')?.value)
+    // None folds it into Dining's own name, as a part off the list does
+    const none = shown(withPick(NO_CORRECTIONS, coffee, 'Dining', ''))
+    expect(none.data.nodes.find((n) => n.id === 'sub:Dining/Dining')?.transactionIds).toContain(coffee.id)
   })
 
   it("gives each part its own top vendors", () => {

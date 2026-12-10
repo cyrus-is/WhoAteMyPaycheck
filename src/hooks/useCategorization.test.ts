@@ -774,6 +774,77 @@ describe('useCategorization — sorting a store', () => {
   })
 })
 
+describe('useCategorization — subcategories picked with corrections', () => {
+  // A made-up school whose charges are tuition on some rows and a donation on others
+  const school = () => debitCreditFile('school.csv', [
+    '01/03/2024,QWZX ACADEMY BURSAR,4200.00,', '01/10/2024,QWZX ACADEMY BURSAR,250.00,', '02/03/2024,QWZX ACADEMY BURSAR,4100.00,',
+  ])
+  const byAmount = (txs: Transaction[], amount: number) => txs.find((tx) => tx.amount === amount)!.id
+
+  it('keeps per-row picks on one store apart, carries a pick to the store, and keeps both between visits', async () => {
+    const first = renderHook(() => useCategorization(''))
+    await act(async () => {
+      await first.result.current.handleFiles([school()])
+    })
+    const [tuition, donation, later] = [4200, 250, 4100].map((amount) => byAmount(first.result.current.allTransactions, amount))
+    act(() => first.result.current.handleOverride(tuition, 'Education', 'Tuition'))
+    act(() => first.result.current.handleOverride(donation, 'Other', 'Donation'))
+    expect(first.result.current.overrides).toEqual({ [tuition]: 'Education', [donation]: 'Other' })
+    expect(first.result.current.subcategories).toEqual({ [tuition]: 'Tuition', [donation]: 'Donation' })
+    // Apply to 1 more: the later charge (the donation has its own correction, so isn't counted)
+    expect(first.result.current.correctionInfo[tuition]).toMatchObject({ others: 1, source: 'row', subcategory: 'Tuition' })
+    act(() => first.result.current.handleRemember(tuition))
+    expect(first.result.current.overrides).toEqual({ [tuition]: 'Education', [donation]: 'Other', [later]: 'Education' })
+    expect(first.result.current.subcategories).toEqual({ [tuition]: 'Tuition', [donation]: 'Donation', [later]: 'Tuition' })
+    first.unmount()
+
+    const next = renderHook(() => useCategorization(''))
+    await act(async () => {
+      await next.result.current.handleFiles([school()])
+    })
+    const [tuition2, donation2, later2] = [4200, 250, 4100].map((amount) => byAmount(next.result.current.allTransactions, amount))
+    expect(next.result.current.subcategories).toEqual({ [tuition2]: 'Tuition', [donation2]: 'Donation', [later2]: 'Tuition' })
+    // Undo gives the donation the store's correction, subcategory and all; Forget takes that away too
+    act(() => next.result.current.handleUndo(donation2))
+    expect([next.result.current.overrides[donation2], next.result.current.subcategories[donation2]]).toEqual(['Education', 'Tuition'])
+    act(() => next.result.current.handleForget(donation2))
+    expect(next.result.current.overrides).toEqual({ [tuition2]: 'Education' })
+    expect(next.result.current.subcategories).toEqual({ [tuition2]: 'Tuition' })
+  })
+
+  it("gives a store's pick on the Sort screen its category alone, and a row's own pick still wins", async () => {
+    const { result } = renderHook(() => useCategorization(''))
+    await act(async () => {
+      await result.current.handleFiles([school()])
+    })
+    const [tuition, donation, later] = [4200, 250, 4100].map((amount) => byAmount(result.current.allTransactions, amount))
+    act(() => result.current.handleOverride(donation, 'Other', 'Donation'))
+    act(() => result.current.handleOverride(tuition, 'Education', 'Tuition'))
+    act(() => result.current.handleRemember(tuition))
+    act(() => result.current.handleSortStore(later, 'Education'))
+    expect(result.current.overrides).toEqual({ [tuition]: 'Education', [donation]: 'Other', [later]: 'Education' })
+    expect(result.current.subcategories).toEqual({ [tuition]: 'Tuition', [donation]: 'Donation' })
+    const kept = JSON.parse(localStorage.getItem('whoatemypaycheck:corrections')!) as Record<string, unknown>
+    expect(kept.merchantSubcategories).toBeUndefined()
+  })
+
+  it('applies corrections the app kept before, under the names it kept them by', async () => {
+    // As main kept them: "APLPAY SOME STORE CITY ST" under main's hash of its name, with the payment word
+    localStorage.setItem('whoatemypaycheck:corrections', JSON.stringify({ v: 1, rows: {}, merchants: { '1h4rmuah316': 'Shopping' } }))
+    const { result } = renderHook(() => useCategorization(''))
+    await act(async () => {
+      await result.current.handleFiles([debitCreditFile('card.csv', ['01/05/2024,APLPAY SOME STORE CITY ST,10.00,', '01/07/2024,SOME STORE CITY ST,12.00,'])])
+    })
+    const [wallet, plain] = [10, 12].map((amount) => byAmount(result.current.allTransactions, amount))
+    expect(result.current.overrides).toEqual({ [wallet]: 'Shopping' })
+    // A store's pick now covers it with and without the payment word, and takes the place of the one from before
+    act(() => result.current.handleSortStore(wallet, 'Groceries'))
+    expect(result.current.overrides).toEqual({ [wallet]: 'Groceries', [plain]: 'Groceries' })
+    expect(JSON.parse(localStorage.getItem('whoatemypaycheck:corrections')!).merchants['1h4rmuah316']).toBeUndefined()
+    expect(result.current.correctionCount).toBe(1)
+  })
+})
+
 describe('useCategorization — answers that come with the rows', () => {
   it('answers the rows of files loaded just before, as Claude would, and their duplicates too', async () => {
     const { result } = renderHook(() => useCategorization(''))
