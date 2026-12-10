@@ -59,6 +59,15 @@ describe('merchantDict', () => {
       expect(classifyByDictionary('UBER EATS*THAI KITCHEN #12')).toEqual({ category: 'Dining', subcategory: 'Food Delivery' })
       expect(classifyByDictionary('UBER *EATS')).toEqual({ category: 'Dining', subcategory: 'Food Delivery' })
       expect(classifyByDictionary('UBER* EATS PENDING')).toEqual({ category: 'Dining', subcategory: 'Food Delivery' })
+      expect(classifyByDictionary('UBER*EATS PENDING')).toEqual({ category: 'Dining', subcategory: 'Food Delivery' })
+    })
+
+    it("doesn't let the restaurant after a delivery platform's asterisk answer for the row", () => {
+      // The dictionary has no entry for these platforms: merchantLookup answers for them
+      expect(classifyByDictionary('POSTMATES*CHIPOTLE 1234')).toBeNull()
+      expect(classifyByDictionary('SEAMLESS*SWEETGREEN')).toBeNull()
+      expect(classifyByDictionary('CAVIAR*CHIPOTLE')).toBeNull()
+      expect(classifyByDictionary('DOORDASH*CHIPOTLE')).toEqual({ category: 'Dining', subcategory: 'Food Delivery' })
     })
 
     it('never fires on the §1.4a adversarial probes (bare ambiguous words are excluded)', () => {

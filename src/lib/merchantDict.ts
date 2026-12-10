@@ -71,12 +71,22 @@ export function isMerchantDictLoaded(): boolean {
   return dictIndex !== null
 }
 
+interface Word {
+  text: string
+  /** Whether an entry may start here: not after an asterisk inside a token */
+  starts: boolean
+}
+
 // A merchant's *own* asterisk usage ("UBER* PENDING", "UBER *TRIP", "UBER EATS*RAMEN NAGI") is
 // not a recognized processor prefix ("PAYPAL *DUNKIN" already has its prefix stripped by
-// normalizeMerchant), so it survives. It separates words as a space does: "EATS*RAMEN" kept
-// whole would never equal the "EATS" of "UBER EATS", and the bare "UBER" fallback would win.
-function splitOnAsterisks(tokens: string[]): string[] {
-  return tokens.flatMap((token) => token.split('*')).filter((token) => token !== '')
+// normalizeMerchant), so it survives. Inside a token it parts two words, so "EATS*RAMEN" can
+// finish the "UBER EATS" entry; kept whole it never would, and the bare "UBER" fallback would win.
+// What follows that asterisk can finish an entry but not start one: in "POSTMATES*CHIPOTLE" the
+// restaurant is what was ordered, not who was paid, so it mustn't answer for the row.
+function wordsOf(tokens: string[]): Word[] {
+  return tokens.flatMap((token) =>
+    token.split('*').filter((part) => part !== '').map((text, i) => ({ text, starts: i === 0 })),
+  )
 }
 
 function tokensMatchAt(tokens: string[], start: number, entryTokens: string[]): boolean {
@@ -111,9 +121,11 @@ export function classifyByDictionary(
   const { tokens } = normalizeMerchant(rawDescription)
   if (tokens.length === 0) return null
 
-  const cleaned = splitOnAsterisks(tokens)
+  const words = wordsOf(tokens)
+  const cleaned = words.map((word) => word.text)
 
   for (let i = 0; i < cleaned.length; i++) {
+    if (!words[i].starts) continue
     const candidates = dictIndex[cleaned[i]]
     if (!candidates) continue
     for (const entry of candidates) {

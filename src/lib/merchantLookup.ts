@@ -249,7 +249,9 @@ const TRANSPORT: MerchantRule[] = [
 
   // --- Rideshare ---
   { name: 'Uber (ride)',          pattern: /UBER\s*\*?\s*TRIP|UBER\s*(?:BV|RIDE)|UBER\s+HELP\.UBER/i, category: 'Transport', subcategory: 'Rideshare' },
-  { name: 'Uber (generic)',       pattern: /\bUBER\b(?!.*EAT)/i,                            category: 'Transport', subcategory: 'Rideshare' },
+  // Tried before Dining's Uber Eats rule, so it leaves out any word starting EAT and "UBEREATS"
+  // ("UBER *EATS", "UBER CANADA/UBEREATS"), but not EAT inside a word ("UBER PENDING SEATTLE WA")
+  { name: 'Uber (generic)',       pattern: /\bUBER\b(?!.*(?:\bEAT|UBEREAT))/i,              category: 'Transport', subcategory: 'Rideshare' },
   { name: 'Lyft',                 pattern: /\bLYFT\b/i,                                     category: 'Transport', subcategory: 'Rideshare' },
 
   // --- Public Transit ---
@@ -355,8 +357,11 @@ const SHOPPING: MerchantRule[] = [
   { name: 'Williams-Sonoma',      pattern: /WILLIAMS[\s-]*SONOMA/i,                         category: 'Shopping', subcategory: 'Department Store' },
 
   // --- Pet ---
-  // Petco and PetSmart are stores (grooming, too), not online retail; no Shopping subcategory
-  // fits, so they take the category's own name, as categorize.ts's taxonomy allows
+  // Petco's and PetSmart's websites are online retail, as Chewy is
+  { name: 'Petco',                pattern: /PETCO\.COM/i,                                   category: 'Shopping', subcategory: 'Online Retail' },
+  { name: 'PetSmart',             pattern: /PETSMART\.COM/i,                                category: 'Shopping', subcategory: 'Online Retail' },
+  // Their stores (grooming, too) are not; no Shopping subcategory fits them, so they take the
+  // category's own name, as categorize.ts's taxonomy allows
   { name: 'Petco',                pattern: /\bPETCO\b/i,                                    category: 'Shopping', subcategory: 'Shopping' },
   { name: 'PetSmart',             pattern: /PETSMART/i,                                     category: 'Shopping', subcategory: 'Shopping' },
   { name: 'Chewy',                pattern: /\bCHEWY\b/i,                                    category: 'Shopping', subcategory: 'Online Retail' },

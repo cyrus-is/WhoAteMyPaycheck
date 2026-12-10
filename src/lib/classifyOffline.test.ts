@@ -145,7 +145,9 @@ describe('classifyOffline', () => {
     ['UBEREATS', 'Dining', 'Food Delivery'],
     ['UBER *TRIP', 'Transport', 'Rideshare'],
     ['UBER* PENDING', 'Transport', 'Rideshare'],
+    ['UBER PENDING SEATTLE WA', 'Transport', 'Rideshare'],
     ['PETSMART GROOMING #0712', 'Shopping', 'Shopping'],
+    ['PETCO.COM 877-738-6742', 'Shopping', 'Online Retail'],
   ])('files %j under %s / %s, with the dictionary loaded', async (description, category, subcategory) => {
     await loadMerchantDict()
     const spent: Transaction = {
