@@ -41,11 +41,12 @@ function peerVendor(description: string): string | undefined {
  * through to the canonical text instead, same as an unmatched description.
  *
  * A name to show and group by, which nothing kept is matched against: HTML entities some banks
- * write ("&AMP;") are decoded first, before the name is shortened.
+ * write ("&AMP;") are decoded first, before the name is shortened. classifyByMerchant decodes the
+ * description itself, so it is given the text as written: nothing is decoded twice.
  */
 export function normalizeVendorName(description: string): string {
+  const match = classifyByMerchant(description)
   const text = decodeEntities(description)
-  const match = classifyByMerchant(text)
   if (match && !match.generic) return cleanDisplayName(match.merchant)
   const peer = peerVendor(text)
   if (peer) return peer
@@ -87,10 +88,23 @@ export function isMerchantCredit(description: string): boolean {
   return VENDOR_INDICATOR_PATTERNS.some((pattern) => pattern.test(text))
 }
 
+/** An `&…;` run, as an HTML entity is written */
+const ENTITY_RUN = /&#?[0-9a-z]+;/gi
+
+/** Where to cut text to `length` characters: past the ";" of an `&…;` run the cut would land inside */
+function cutAt(text: string, length: number): number {
+  for (const run of text.matchAll(ENTITY_RUN)) {
+    const end = run.index + run[0].length
+    if (run.index < length && end > length) return end
+  }
+  return length
+}
+
 /**
  * Normalize an income source description to a clean label. Left as the bank wrote it, HTML
  * entities included: a saved budget's income lines are matched to this visit's income by it.
- * Decode it where it is shown.
+ * Decode it where it is shown. A long one is shortened to 28 characters, or to the end of an
+ * entity the cut would split, so it still decodes whole ("&AMP;…", not "&AM…").
  */
 export function normalizeSource(description: string): string {
   if (/payroll|salary|direct.dep|employer|ach.credit/i.test(description)) return 'Salary'
@@ -98,5 +112,7 @@ export function normalizeSource(description: string): string {
   if (/dividend/i.test(description)) return 'Dividends'
   if (/zelle|venmo|cashapp|paypal/i.test(description)) return 'Peer Transfer'
   if (/refund|return/i.test(description)) return 'Refunds'
-  return description.length > 28 ? description.substring(0, 28) + '…' : description
+  if (description.length <= 28) return description
+  const end = cutAt(description, 28)
+  return end < description.length ? description.substring(0, end) + '…' : description
 }
