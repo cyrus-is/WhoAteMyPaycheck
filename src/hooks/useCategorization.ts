@@ -100,15 +100,11 @@ export function useCategorization(apiKey: string, keepCorrections = true, saved:
   )
 
   // Every row, duplicates included, so a row that counts in place of its removed twin keeps the
-  // twin's correction: they share a row hash
-  const overrides = useMemo(
-    () => correctedCategories(files.flatMap((f) => f.transactions), corrections),
-    [files, corrections],
-  )
-  const subcategories = useMemo(
-    () => correctedSubcategories(files.flatMap((f) => f.transactions), corrections),
-    [files, corrections],
-  )
+  // twin's correction: they share a row hash. The subcategories picked come with the categories
+  const { overrides, subcategories } = useMemo(() => {
+    const rows = files.flatMap((f) => f.transactions)
+    return { overrides: correctedCategories(rows, corrections), subcategories: correctedSubcategories(rows, corrections) }
+  }, [files, corrections])
   const info = useMemo(() => correctionInfo(allTransactions, corrections), [allTransactions, corrections])
 
   const take = useCallback((next: Corrections) => {
@@ -254,18 +250,17 @@ export function useCategorization(apiKey: string, keepCorrections = true, saved:
     if (tx) change((prev) => withPick(prev, tx, category, subcategory))
   }, [findTransaction, change])
 
-  // A store's pick (the Sort screen's) is its category alone. Every loaded row of the merchant is
-  // given, so a correction kept for one of them under its name from before goes (withMerchantCorrection)
-  const loaded = useCallback(() => files.flatMap((f) => f.transactions), [files])
+  // A store's pick (the Sort screen's) is its category alone. Every loaded row is given, so a
+  // correction kept for one of the merchant's under its name from before goes (withMerchantCorrection)
   const handleSortStore = useCallback((id: string, category: string) => {
     const tx = findTransaction(id)
-    if (tx) change((prev) => withMerchantCorrection(prev, tx, { category }, loaded()))
-  }, [findTransaction, change, loaded])
+    if (tx) change((prev) => withMerchantCorrection(prev, tx, { category }, files.flatMap((f) => f.transactions)))
+  }, [findTransaction, change, files])
 
   const handleRemember = useCallback((id: string) => {
     const tx = findTransaction(id)
-    if (tx) change((prev) => withRemembered(prev, tx, loaded()))
-  }, [findTransaction, change, loaded])
+    if (tx) change((prev) => withRemembered(prev, tx, files.flatMap((f) => f.transactions)))
+  }, [findTransaction, change, files])
 
   const handleUndo = useCallback((id: string) => {
     const tx = findTransaction(id)
@@ -274,8 +269,8 @@ export function useCategorization(apiKey: string, keepCorrections = true, saved:
 
   const handleForget = useCallback((id: string) => {
     const tx = findTransaction(id)
-    if (tx) change((prev) => withMerchantCorrection(prev, tx, undefined, loaded()))
-  }, [findTransaction, change, loaded])
+    if (tx) change((prev) => withMerchantCorrection(prev, tx, undefined, files.flatMap((f) => f.transactions)))
+  }, [findTransaction, change, files])
 
   const handleForgetAll = useCallback(() => change(() => NO_CORRECTIONS), [change])
 

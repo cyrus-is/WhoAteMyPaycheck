@@ -249,7 +249,21 @@ describe('TransactionTable on a phone', () => {
     const pick = within(unsorted).getByRole('combobox', { name: 'Category for Qwzx Pet Spa on Jan 28' })
     expect(pick).toHaveDisplayValue('Choose a category')
     fireEvent.change(pick, { target: { value: 'Shopping|' } })
-    expect(onOverride).toHaveBeenCalledWith('tx-1', 'Shopping', '')
+    expect(onOverride).toHaveBeenCalledWith('tx-1', 'Shopping', undefined)
+  })
+
+  it("goes back to the app's category with the category alone, and to no part with the category shown", () => {
+    const report = atWidth(358)
+    const { onOverride } = renderTable({ transactions: rows, overrides: { 'tx-2': 'Dining' }, subcategories: { 'tx-2': 'Restaurant' } })
+    report()
+    const pick = screen.getByRole('combobox', { name: 'Category for Whole Foods on Jan 29' })
+    expect(pick).toHaveDisplayValue('Dining › Restaurant')
+    // Groceries alone, as the desktop's category pick: the app's category, so the correction is undone
+    fireEvent.change(pick, { target: { value: 'Groceries|' } })
+    expect(onOverride).toHaveBeenLastCalledWith('tx-2', 'Groceries', undefined)
+    // Dining alone, the category it shows: Dining with no part
+    fireEvent.change(pick, { target: { value: 'Dining|' } })
+    expect(onOverride).toHaveBeenLastCalledWith('tx-2', 'Dining', '')
   })
 
   it('chooses the category and its part in one pick, each category grouped under its name', () => {

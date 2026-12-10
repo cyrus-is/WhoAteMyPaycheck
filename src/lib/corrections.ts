@@ -24,7 +24,9 @@ export interface Corrections {
    * parts (subcategoriesOf), or '' for none. A correction made by its category alone has no entry,
    * nor has one kept before a subcategory could be picked: it shows the app's subcategory, where
    * that is of its category (appSubcategory). Kept apart from `rows`, so corrections kept before
-   * read as they did, and a tab still on that version reads the categories of these
+   * read as they did, and a tab still on that version reads the categories of these. That tab
+   * saves without these maps, so a save from it drops the subcategories picked. VERSION stays 1
+   * all the same: a new one would make that tab drop every correction, not only these
    */
   rowSubcategories?: Record<string, string>
   /** The subcategory picked with a merchant's correction, by the same merchant hash, as rowSubcategories */
@@ -92,9 +94,8 @@ export function merchantHash(tx: Transaction): string {
 
 /**
  * The merchant hash corrections were kept under before the payment words came off the name
- * (stripPaymentPrefix): normalizeMerchant's text alone. A correction kept under it still applies
- * to the rows it did, until one is made under merchantHash, which goes first. The same as
- * merchantHash for a description with no such words.
+ * (stripPaymentPrefix): normalizeMerchant's text alone. The same as merchantHash for a description
+ * with no such words. A correction kept under it still applies to the rows it did.
  */
 function legacyMerchantHash(tx: Transaction): string {
   const text = merchantText(tx)
@@ -122,10 +123,17 @@ function rowCorrection(tx: Transaction, corrections: Corrections): Correction | 
   return entry(corrections.rows, corrections.rowSubcategories, rowHash(tx))
 }
 
-/** Its merchant's correction, if it applies to it: under merchantHash, else under the legacy hash */
+/**
+ * Its merchant's correction, if it applies to it. One kept under the legacy hash, where that isn't
+ * merchantHash, goes first: it was made for the name with the payment words ("APLPAY SOME STORE"),
+ * which is narrower than the name without them, so the row shows what it did before. A correction
+ * made for the store since drops it for the rows loaded then (withMerchantCorrection).
+ */
 function merchantCorrection(tx: Transaction, corrections: Corrections): Correction | undefined {
   const { merchants, merchantSubcategories } = corrections
-  const correction = entry(merchants, merchantSubcategories, merchantHash(tx)) ?? entry(merchants, merchantSubcategories, legacyMerchantHash(tx))
+  const key = merchantHash(tx)
+  const legacy = legacyMerchantHash(tx)
+  const correction = (legacy === key ? undefined : entry(merchants, merchantSubcategories, legacy)) ?? entry(merchants, merchantSubcategories, key)
   return correction !== undefined && merchantApplies(tx, correction.category) ? correction : undefined
 }
 
@@ -204,8 +212,10 @@ export function withRowCorrection(corrections: Corrections, tx: Transaction, cor
 /**
  * The corrections with the correction for the transaction's merchant set to `correction`, or
  * dropped for undefined. It is kept under merchantHash. Any kept under the legacy hash of a row of
- * the merchant's (this one, or one of `loaded`) is dropped, so it doesn't come back once this is
- * forgotten.
+ * the merchant's (this one, or one of `loaded`) is dropped, so this one reaches those rows, and the
+ * old one doesn't come back once this is forgotten. One kept under the legacy hash of a spelling
+ * not loaded stays, and still applies to that spelling when it is: it was a store of its own when
+ * it was made.
  */
 export function withMerchantCorrection(
   corrections: Corrections, tx: Transaction, correction?: Correction, loaded: Transaction[] = [],
@@ -360,7 +370,7 @@ export function loadCorrections(storage?: Storage): Corrections {
  * Keep the corrections in this browser; none kept is no entry. Whether they were kept: storage
  * that is full or blocked (site data off, private browsing) keeps nothing. Subcategories go in maps
  * of their own beside the categories, so the entry reads as it did to a tab of the app from before
- * they could be picked.
+ * they could be picked; that tab drops them when it saves (Corrections.rowSubcategories).
  */
 export function saveCorrections(corrections: Corrections, storage?: Storage): boolean {
   try {

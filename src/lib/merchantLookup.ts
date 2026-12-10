@@ -1014,6 +1014,19 @@ export function classifyByMerchant(
   rawDescription: string,
   type?: 'debit' | 'credit',
 ): ClassificationResult | null {
+  return classify(rawDescription, type, true)
+}
+
+/**
+ * classifyByMerchant without the last passes, on the store's name without the payment words: as
+ * it was before them, which the names budget line types were kept by come from (normalize.ts
+ * legacyVendorName)
+ */
+export function classifyAsWritten(rawDescription: string, type?: 'debit' | 'credit'): ClassificationResult | null {
+  return classify(rawDescription, type, false)
+}
+
+function classify(rawDescription: string, type: 'debit' | 'credit' | undefined, withoutPaymentWords: boolean): ClassificationResult | null {
   const description = decodeEntities(rawDescription)
   const raw = description.trim().toUpperCase()
   if (!raw) return null
@@ -1026,6 +1039,7 @@ export function classifyByMerchant(
     const canonicalMatch = matchRules(canonical, type, true)
     if (canonicalMatch) return canonicalMatch
   }
+  if (!withoutPaymentWords) return null
 
   // Last, the store's name without the payment words before it (stripPaymentPrefix): a known
   // store paid by phone ("APLPAY ...") or through a channel code normalizeMerchant leaves on. Not

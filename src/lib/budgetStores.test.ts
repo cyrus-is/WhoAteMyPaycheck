@@ -1,5 +1,8 @@
 import { describe, it, expect } from 'vitest'
 import { budgetStores, storeKeys, storeNamed } from './budgetStores'
+import { budgetExpenses } from './budget'
+import { hash } from './corrections'
+import { loadStoreTypes, pickedType, withoutPick, withPick } from './storeTypes'
 import type { Transaction } from './types'
 
 let seq = 0
@@ -41,3 +44,40 @@ describe('budgetStores', () => {
     expect(storeKeys(stores, "Marlo's Deli")).toEqual(['MARLOS DELI'])
   })
 })
+
+describe('budgetStores: a store paid by phone or through a channel', () => {
+  // A made-up shop, paid three ways
+  const shop = [
+    tx('APLPAY QWZX TOY BARN', 0, 40, 'Shopping'),
+    tx('QWZX TOY BARN', 1, 25, 'Shopping'),
+    tx('POS DEBIT QWZX TOY BARN', 3, 35, 'Shopping'),
+  ]
+  const shopStores = budgetStores(shop)
+
+  it('is one store, with or without the payment words, and one budget line once it is picked a type', () => {
+    expect([...shopStores.storeOf.values()]).toEqual(['QWZX TOY BARN', 'QWZX TOY BARN', 'QWZX TOY BARN'])
+    // After its own key, the ones its rows' names had before the words came off: POS DEBIT came off then too
+    expect(shopStores.keysOf.get('QWZX TOY BARN')).toEqual(['QWZX TOY BARN', 'APLPAY QWZX TOY BARN'])
+    expect(storeNamed(shopStores, 'Aplpay Qwzx Toy Barn')).toBe('QWZX TOY BARN')
+    const picks = withPick({}, storeKeys(shopStores, 'QWZX TOY BARN'), 'variable-predictable')
+    const lines = budgetExpenses(shopStores, 4, picks).filter((line) => line.merchant !== undefined)
+    expect(lines).toEqual([expect.objectContaining({ merchant: 'QWZX TOY BARN', type: 'variable-predictable', category: 'Shopping' })])
+  })
+
+  it('still finds a type picked for a spelling with the payment words, as it was kept before', () => {
+    // As #93's build kept a pick for "APLPAY QWZX TOY BARN", then a store of its own
+    const storage = new Map<string, string>()
+    storage.set('whoatemypaycheck:store-types', JSON.stringify({ v: 1, stores: { [hash('APLPAY QWZX TOY BARN')]: { type: 'fixed', seq: 4 } } }))
+    const kept = loadStoreTypes({ getItem: (key: string) => storage.get(key) ?? null } as Storage)
+    const keys = shopStores.keysOf.get('QWZX TOY BARN')!
+    expect(pickedType(kept, keys)).toBe('fixed')
+    expect(budgetExpenses(shopStores, 4, kept).filter((line) => line.merchant !== undefined)).toEqual([
+      expect.objectContaining({ merchant: 'QWZX TOY BARN', type: 'fixed' }),
+    ])
+    // A pick made now goes over it; dropping the pick drops the one from before too
+    const repicked = withPick(kept, keys, 'one-time')
+    expect(pickedType(repicked, keys)).toBe('one-time')
+    expect(withoutPick(repicked, keys)).toEqual({})
+  })
+})
+

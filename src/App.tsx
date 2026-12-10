@@ -7,7 +7,6 @@ import { useTableFilters } from './hooks/useTableFilters'
 import { ControlsRow } from './components/ControlsRow'
 import { MoneyTotals } from './components/MoneyTotals'
 import { ResultTabs } from './components/ResultTabs'
-import { BudgetTab } from './components/BudgetTab'
 import type { LensId } from './lib/lenses/types'
 import { getStoredApiKey } from './lib/apiKey'
 import { inRange } from './lib/dateRange'
@@ -44,8 +43,9 @@ import { LazyPart } from './components/LazyPart'
 // Each opens on a click, so each loads then, not with the page
 const SortScreen = lazy(() => import('./components/SortScreen').then((m) => ({ default: m.SortScreen })))
 const AiSetupCard = lazy(() => import('./components/AiSetupCard').then((m) => ({ default: m.AiSetupCard })))
-// Shows in Tax deductions once it has answers
+// One shows in Tax deductions once it has answers; the other once the results do, in a tab hidden until opened
 const TaxPanel = lazy(() => import('./components/TaxPanel').then((m) => ({ default: m.TaxPanel })))
+const BudgetTab = lazy(() => import('./components/BudgetTab').then((m) => ({ default: m.BudgetTab })))
 
 interface AppProps {
   /** The visit kept from last time (main.tsx loads it). Without one, nothing is kept */
@@ -248,8 +248,8 @@ export function App({ saved = NOTHING_KEPT }: AppProps) {
           {
             id: 'budget',
             label: 'Budget',
-            panel: <BudgetTab insights={anomalies} budget={budget} categorized={cat.hasCategorized} onePerson={people.person !== null}
-              spendingView={activeLens === 'spending'} example={isDemoMode || demoLoading} />,
+            panel: <LazyPart><BudgetTab insights={anomalies} budget={budget} categorized={cat.hasCategorized} onePerson={people.person !== null}
+              spendingView={activeLens === 'spending'} example={isDemoMode || demoLoading} /></LazyPart>,
           },
         ]} />
       </main>

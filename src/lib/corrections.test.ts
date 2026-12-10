@@ -184,6 +184,26 @@ describe('corrections kept before subcategories and store names without payment 
     expect(correctedCategories([walletRow, plain, later], forgotten)).toEqual({})
     expect(forgotten.merchants).toEqual({ '37uo4xqvcn': 'Groceries' })
   })
+
+  it('keeps apart the spellings with and without the payment words that main kept apart', () => {
+    // Main kept "SOME STORE CITY ST" (28pja4f6ejw) and "APLPAY SOME STORE CITY ST" (1h4rmuah316) as two stores
+    const kept = { rows: {}, merchants: { '28pja4f6ejw': 'Groceries', '1h4rmuah316': 'Shopping' } }
+    const plain = tx('tx-5', 'SOME STORE CITY ST', 12, 'debit', 7)
+    const later = tx('tx-6', 'GPAY SOME STORE CITY ST', 40, 'debit', 20)
+    // Each as before; a spelling main never saw takes the one for the name without the words
+    expect(correctedCategories([walletRow, plain, later], kept)).toEqual({ 'tx-2': 'Shopping', 'tx-5': 'Groceries', 'tx-6': 'Groceries' })
+    expect(uncorrected(walletRow, kept)).toEqual({ category: 'Shopping', subcategory: '' })
+
+    // A correction for the store reaches every spelling loaded, and drops theirs from before
+    const made = withMerchantCorrection(kept, plain, { category: 'Dining' }, [walletRow, plain, later])
+    expect(made.merchants).toEqual({ '28pja4f6ejw': 'Dining' })
+    expect(correctedCategories([walletRow, plain, later], made)).toEqual({ 'tx-2': 'Dining', 'tx-5': 'Dining', 'tx-6': 'Dining' })
+
+    // One made while the spelling with the words wasn't loaded leaves that spelling's: it was a store of its own
+    const alone = withMerchantCorrection(kept, plain, undefined, [plain])
+    expect(alone.merchants).toEqual({ '1h4rmuah316': 'Shopping' })
+    expect(correctedCategories([walletRow, plain], alone)).toEqual({ 'tx-2': 'Shopping' })
+  })
 })
 
 describe('subcategory corrections', () => {

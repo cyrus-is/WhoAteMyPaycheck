@@ -8,6 +8,7 @@ import { useTaxLens } from './useTaxLens'
 import { STILL_WORKING, useVisitActions } from './useVisitActions'
 import { DEMO_ANSWERS_PATH, DEMO_SAMPLE_PATH } from '../lib/demoData'
 import { displayCategory, UNSORTED } from '../lib/classification'
+import { taxAnswers } from '../lib/lenses/taxAreas'
 import type { LensId } from '../lib/lenses/types'
 
 vi.mock('@anthropic-ai/sdk', () => {
@@ -315,7 +316,7 @@ describe('useVisitActions — changing the view', () => {
     expect(result.current.tax.taxResults).not.toBeNull()
   })
 
-  it("doesn't ask Claude about a donation, whose tax area its category gives", async () => {
+  it('asks Claude about every row, so a donation moved back to tuition after a run has its answer', async () => {
     const mockCreate = await getMockCreate()
     mockCreate.mockReset()
     mockCreate.mockResolvedValue({ stop_reason: 'end_turn', content: [{ type: 'text', text: '[]' }] })
@@ -329,16 +330,25 @@ describe('useVisitActions — changing the view', () => {
 
     await act(() => result.current.actions.handleTaxRun('sk-ant-test-key'))
     const asked = JSON.parse((mockCreate.mock.calls[0][0] as { messages: { content: string }[] }).messages[0].content) as { id: string }[]
-    expect(asked.map((row) => row.id)).toEqual([tuition.id])
-    expect(result.current.tax.taxResults).not.toBeNull()
+    expect(asked.map((row) => row.id).sort()).toEqual([tuition.id, donation.id].sort())
+    // As the view shows them (useChart): the donation's area is its category's, Claude's answer the tuition's
+    const shown = () => taxAnswers(result.current.cat.allTransactions, result.current.tax.taxResults ?? [], result.current.cat.overrides, result.current.cat.subcategories)
+    expect(shown().find((r) => r.id === donation.id)).toMatchObject({ taxArea: 'schedule-a', ambiguous: true, donation: true })
+    expect(shown().find((r) => r.id === tuition.id)).toEqual({ id: tuition.id, taxArea: 'non-deductible', ambiguous: false })
 
-    // Every row a donation: nothing to ask, and the view has its answers
-    mockCreate.mockClear()
-    act(() => result.current.tax.reset())
-    act(() => result.current.cat.handleOverride(tuition.id, 'Other', 'Donation'))
+    // Moved back to tuition, it has Claude's answer, with no run again
+    act(() => result.current.cat.handleOverride(donation.id, 'Education', 'Tuition'))
+    expect(shown().find((r) => r.id === donation.id)).toEqual({ id: donation.id, taxArea: 'non-deductible', ambiguous: false })
+    expect(mockCreate).toHaveBeenCalledTimes(1)
+  })
+
+  it('leaves the tax view waiting for a run when there are no rows to ask about', async () => {
+    const mockCreate = await getMockCreate()
+    mockCreate.mockReset()
+    const { result } = renderActions()
     await act(() => result.current.actions.handleTaxRun('sk-ant-test-key'))
     expect(mockCreate).not.toHaveBeenCalled()
-    expect(result.current.tax.taxResults).toEqual([])
+    expect(result.current.tax.taxResults).toBeNull()
   })
 
   it("starts no run of Claude's while another is going, from the tax view or from sorting", async () => {

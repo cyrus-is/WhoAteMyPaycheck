@@ -70,23 +70,20 @@ export function taxGroups(
 }
 
 /**
- * The tax area a row's category gives it, whoever gave the category (a correction, Claude, the
- * offline lookup): a donation (Other › Donation) is an itemized deduction, flagged for review, as
- * only a gift to a qualifying 501(c)(3) organization counts; a personal gift (Other › Gifts) is
- * not deductible. None for any other row, which Claude answers
+ * The tax area a row's category gives money out, whoever gave the category (a correction, Claude,
+ * the offline lookup): a donation (Other › Donation) is an itemized deduction, flagged for review,
+ * as only a gift to a qualifying 501(c)(3) organization counts; a personal gift (Other › Gifts) is
+ * not deductible. None for money in (a refund of one is no deduction), nor for any other row:
+ * Claude's answer stands, as Claude is asked about every row
  */
 function taxRule(tx: Transaction, overrides: Record<string, string>, subcategories: Record<string, string>): Omit<TaxResult, 'id'> | undefined {
+  if (tx.type !== 'debit') return undefined
   const category = displayCategory(tx, overrides)
   if (category !== 'Other') return undefined
   const part = normalizeSubcategory(category, displaySubcategory(tx, category, subcategories) || category)
   if (part === 'Donation') return { taxArea: 'schedule-a', ambiguous: true, donation: true }
   if (part === 'Gifts') return { taxArea: 'non-deductible', ambiguous: false }
   return undefined
-}
-
-/** Whether the row's category gives its tax area (taxRule), so Claude isn't asked for it */
-export function taxRuled(tx: Transaction, overrides: Record<string, string>, subcategories: Record<string, string>): boolean {
-  return taxRule(tx, overrides, subcategories) !== undefined
 }
 
 /**

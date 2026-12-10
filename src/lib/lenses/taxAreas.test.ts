@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { deductibleTotals, TAX_COLORS, taxAnswers, taxAreaName, taxGroups, taxRuled } from './taxAreas'
+import { deductibleTotals, TAX_COLORS, taxAnswers, taxAreaName, taxGroups } from './taxAreas'
 import { buildTaxCSV } from './export'
 import { lensChart } from './lensChart'
 import { NO_CORRECTIONS, correctedCategories, correctedSubcategories, withPick } from '../corrections'
@@ -128,8 +128,6 @@ describe('taxAnswers: a donation is an itemized deduction, whoever said it was o
     expect(chart.nodes.find((n) => n.id === 'cat:Itemized Deductions')).toMatchObject({ value: 250, transactionIds: ['gift'] })
     expect(chart.nodes.find((n) => n.id === 'cat:Personal')).toMatchObject({ value: 4200, transactionIds: ['tuition'] })
     expect(chart.totalDeductible).toBe(250)
-    // Not asked of Claude
-    expect(rows.map((tx) => taxRuled(tx, overrides, subcategories))).toEqual([false, true])
     // Back to tuition: Claude's answer again, at once
     expect(taxAnswers(rows, claude, {}, {})).toBe(claude)
   })
@@ -155,5 +153,12 @@ describe('taxAnswers: a donation is an itemized deduction, whoever said it was o
       { id: 'gift', taxArea: 'schedule-a', ambiguous: true, donation: true },
       { id: 'tuition', taxArea: 'non-deductible', ambiguous: false },
     ])
+  })
+
+  it('leaves money in to Claude: a refund of a donation is no deduction', () => {
+    const refund: Transaction = { ...donation, id: 'refund', type: 'credit', category: 'Other', subcategory: 'Donation' }
+    const gift: Transaction = { ...tuition, id: 'back', type: 'credit', category: 'Other', subcategory: 'Gifts' }
+    const answers = [{ id: 'refund', taxArea: 'non-deductible' as const, ambiguous: false }, { id: 'back', taxArea: 'schedule-c' as const, ambiguous: true }]
+    expect(taxAnswers([refund, gift], answers, {}, {})).toBe(answers)
   })
 })

@@ -24,8 +24,9 @@ export interface TableRow {
   unsorted: boolean
   /**
    * The parts its category can be split into, to pick from (subcategoriesOf), and after them the
-   * words it shows for its part where they're off that list (a bank's own); none for a category
-   * with no parts, or a row not sorted yet
+   * app's own words for its part where they're off that list (a bank's own "Misc"), while it is in
+   * the app's category, so they can be picked again; none for a category with no parts, or a row
+   * not sorted yet
    */
   parts: string[]
   /**
@@ -57,23 +58,29 @@ export function tableRows(rows: Transaction[], overrides: Record<string, string>
       amount: formatMoney(tx.type === 'credit' ? tx.amount : -tx.amount, { cents: true, signed: true }),
       category,
       unsorted: isUnsortedPurchase(tx, overrides),
-      ...partsOf(category, displaySubcategory(tx, category, subcategories)),
+      ...partsOf(tx, category, displaySubcategory(tx, category, subcategories)),
     }
   })
 }
 
+/** Words for a category's part that aren't one of its parts, nor none, nor the category's own name */
+function offList(category: string, words: string): boolean {
+  return words !== '' && words.toLowerCase() !== category.toLowerCase() && normalizeSubcategory(category, words) === category
+}
+
 /**
- * A category's parts to pick from, and the one a row shows (`shown`) as the list names it. None,
- * the category's own name or words off the list all fold into the category's name in the chart:
- * none of them is a part, but words off the list stay in view, as the app's answer
+ * A row's parts to pick from in `category`, and the one it shows (`shown`) as the list names it.
+ * None, the category's own name or words off the list all fold into the category's name in the
+ * chart: none of them is a part, but the app's words off the list stay among the choices while the
+ * row is in the app's category, the only one it shows them in (appSubcategory)
  */
-function partsOf(category: string, shown: string): Pick<TableRow, 'parts' | 'part'> {
-  const parts = subcategoriesOf(category)
-  if (parts.length === 0) return { parts, part: '' }
+function partsOf(tx: Transaction, category: string, shown: string): Pick<TableRow, 'parts' | 'part'> {
+  const listed = subcategoriesOf(category)
+  if (listed.length === 0) return { parts: listed, part: '' }
+  const parts = category === tx.category && offList(category, tx.subcategory) ? [...listed, tx.subcategory] : listed
+  if (offList(category, shown)) return { parts: parts.includes(shown) ? parts : [...parts, shown], part: shown }
   const named = normalizeSubcategory(category, shown || category)
-  if (named !== category) return { parts, part: named }
-  if (shown === '' || shown.toLowerCase() === category.toLowerCase()) return { parts, part: '' }
-  return { parts: [...parts, shown], part: shown }
+  return { parts, part: named === category ? '' : named }
 }
 
 /** Whether two names are the same words, whatever their case and spacing: "NETFLIX" and "Netflix" */

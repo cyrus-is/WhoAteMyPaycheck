@@ -57,6 +57,11 @@ describe('tableRows', () => {
     expect(after[2].parts).toEqual(['Supermarket', 'Warehouse Club', 'Grocery Delivery', 'Specialty Food'])
     // A correction to the app's own category keeps its subcategory
     expect(tableRows([rows[0]], { sorted: 'Shopping' })[0].part).toBe('Pet Supplies')
+    // Another part, or none, picked in it: the app's words stay to pick again
+    for (const picked of ['Electronics', '']) {
+      const [row] = tableRows([rows[0]], { sorted: 'Shopping' }, { sorted: picked })
+      expect([row.part, row.parts]).toEqual([picked, ['Online Retail', 'Department Store', 'Electronics', 'Clothing', 'Pet Supplies']])
+    }
   })
 
   it('shows the part picked with a correction, and none for a category with no parts', () => {

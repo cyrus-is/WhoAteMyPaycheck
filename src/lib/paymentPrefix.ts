@@ -1,8 +1,8 @@
 /**
  * The payment-method words banks write before a store's name: "APLPAY SOME STORE", "SQ *SOME
  * STORE", "POS DEBIT SOME STORE". They say how the store was paid, not who it is, so a store is one
- * store with or without them: its name shown, its corrections and the offline lookup all go by the
- * name without them.
+ * store with or without them: its name shown (normalizeVendorName: the table's, the budget's
+ * lines', the bills'), its corrections and the offline lookup all go by the name without them.
  */
 
 /**

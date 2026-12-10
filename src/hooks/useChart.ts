@@ -57,17 +57,14 @@ export function useChart({ loaded, rows, overrides, subcategories = NO_SUBCATEGO
     [loaded, lens, rows, overrides, hidden],
   )
 
-  const answers = useMemo(
-    () => (taxResults ? taxAnswers(rows, taxResults, overrides, subcategories) : null),
-    [rows, taxResults, overrides, subcategories],
-  )
-
   // Gated on data existing, not on any offline hit: the Not sorted yet node takes whatever the
-  // offline layers didn't sort, so even a CSV none of whose rows they know still renders
-  const data = useMemo(
-    () => (loaded ? lensChart(lens, rows, overrides, hidden, { results: answers, picks: taxOverrides }, expanded, subcategories) : null),
-    [loaded, lens, rows, overrides, hidden, answers, taxOverrides, expanded, subcategories],
-  )
+  // offline layers didn't sort, so even a CSV none of whose rows they know still renders. The tax
+  // view's answers are worked out with it, so the chart and what's given the panel are the same
+  const { data, answers } = useMemo(() => {
+    const answers = taxResults ? taxAnswers(rows, taxResults, overrides, subcategories) : null
+    const data = loaded ? lensChart(lens, rows, overrides, hidden, { results: answers, picks: taxOverrides }, expanded, subcategories) : null
+    return { data, answers }
+  }, [loaded, lens, rows, overrides, hidden, taxResults, taxOverrides, expanded, subcategories])
 
   const totals = useMemo(() => flowTotals(rows, overrides), [rows, overrides])
 

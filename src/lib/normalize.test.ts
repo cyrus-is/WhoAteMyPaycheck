@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { normalizeVendorName, normalizeSource, isMerchantCredit } from './normalize'
+import { legacyVendorName, normalizeVendorName, normalizeSource, isMerchantCredit } from './normalize'
 import { classifyByMerchant } from './merchantLookup'
 import { decodeEntities } from './htmlEntities'
 
@@ -228,3 +228,17 @@ describe('HTML entities in a description', () => {
     expect(normalizeSource('QWZX HARDWARE AND GARDEN SONS & CO')).toBe('QWZX HARDWARE AND GARDEN SON…')
   })
 })
+
+describe('normalizeVendorName — payment words before the store', () => {
+  it('names a store paid by phone or through a channel as the store, and keeps the name it had before', () => {
+    for (const description of ['APLPAY QWZX TOY BARN', 'GPAY QWZX TOY BARN', 'APPLE PAY QWZX TOY BARN', 'QWZX TOY BARN']) {
+      expect(normalizeVendorName(description)).toBe('QWZX TOY BARN')
+    }
+    // The name before: with the wallet's word, which normalizeMerchant left on; POS DEBIT it took off
+    expect(legacyVendorName('APLPAY QWZX TOY BARN')).toBe('APLPAY QWZX TOY BARN')
+    expect(legacyVendorName('POS DEBIT QWZX TOY BARN')).toBe('QWZX TOY BARN')
+    // Words that are a payee or a store, not how it was paid, stay
+    expect(normalizeVendorName('DR SOMEONE MD OFFICE')).toBe(legacyVendorName('DR SOMEONE MD OFFICE'))
+  })
+})
+

@@ -2,7 +2,6 @@ import type { Transaction } from './types'
 import { displayCategory, UNSORTED } from './classification'
 import { merchantName } from './corrections'
 import { normalizeVendorName } from './normalize'
-import { stripPaymentPrefix } from './paymentPrefix'
 import { flowTotals, toCents } from './spending'
 
 /**
@@ -111,15 +110,15 @@ export function purchasesAndDeposits(rows: Transaction[]): string {
 const storeNames = new WeakMap<Transaction, string>()
 
 /**
- * A store's name to show: the vendor name the chart's tooltips use, of the description without the
- * payment words before the store's name ("APLPAY", "POS DEBIT": stripPaymentPrefix), with words the
- * bank wrote in capitals in title case ("FISH MARKET SAN DIEGO" as "Fish Market San Diego"). A
+ * A store's name to show: the vendor name the chart's tooltips and the budget use, which leaves out
+ * the payment words before the store's name ("APLPAY", "POS DEBIT"), with words the bank wrote in
+ * capitals in title case ("FISH MARKET SAN DIEGO" as "Fish Market San Diego"). A
  * short word with no vowel is taken for initials, and kept ("BBQ", "CVS")
  */
 export function storeName(tx: Transaction): string {
   let name = storeNames.get(tx)
   if (name === undefined) {
-    name = normalizeVendorName(stripPaymentPrefix(tx.description)).replace(/[A-Z][A-Z'’.&-]*/g, (word) =>
+    name = normalizeVendorName(tx.description).replace(/[A-Z][A-Z'’.&-]*/g, (word) =>
       word.length === 1 || (word.length <= 3 && !/[AEIOU]/.test(word)) ? word : word[0] + word.slice(1).toLowerCase())
     storeNames.set(tx, name)
   }
