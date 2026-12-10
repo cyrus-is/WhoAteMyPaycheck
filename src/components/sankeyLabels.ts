@@ -32,11 +32,7 @@ export function placeCompactLabel(el: SVGTextElement, d: LabelNode, columns: num
   const column = columns.indexOf(x0)
   const last = columns.length - 1
   const y = (y0 + y1) / 2
-  const text = select(el)
-    .attr('paint-order', 'stroke')
-    .attr('stroke', 'rgba(0, 0, 0, 0.6)')
-    .attr('stroke-width', 3)
-    .attr('stroke-linejoin', 'round')
+  const text = withHalo(el)
   let room: number
   if (column === 0 && last >= 2) {
     text.attr('x', x1 + 6).attr('y', y).attr('text-anchor', 'start')
@@ -51,12 +47,44 @@ export function placeCompactLabel(el: SVGTextElement, d: LabelNode, columns: num
       .attr('pointer-events', 'none')
     room = y1 - y0 - 8
   }
+  fitOrRemove(el, d, room)
+}
+
+/**
+ * Places a node's label at its side, level with its middle: before it, ending 6px from it, or after
+ * it, starting 6px from it. Shortened to `room` as in the compact chart, and left out where even a
+ * shortened name doesn't fit. It has a dark edge, so it reads where it lies over a flow.
+ */
+export function placeSideLabel(el: SVGTextElement, d: LabelNode, before: boolean, room: number): void {
+  withHalo(el)
+    .attr('x', before ? (d.x0 ?? 0) - 6 : (d.x1 ?? 0) + 6)
+    .attr('y', ((d.y0 ?? 0) + (d.y1 ?? 0)) / 2)
+    .attr('text-anchor', before ? 'end' : 'start')
+  fitOrRemove(el, d, room)
+}
+
+/** How long a label is drawn, or 0 where text isn't laid out, as in jsdom */
+export function textLength(el: SVGTextElement | null): number {
+  return typeof el?.getComputedTextLength === 'function' ? el.getComputedTextLength() : 0
+}
+
+/** A dark edge drawn under the label's letters */
+function withHalo(el: SVGTextElement) {
+  return select(el)
+    .attr('paint-order', 'stroke')
+    .attr('stroke', 'rgba(0, 0, 0, 0.6)')
+    .attr('stroke-width', 3)
+    .attr('stroke-linejoin', 'round')
+}
+
+/** Sets a label's text, shortened to fit `room` with its full text as its title, or removes it */
+function fitOrRemove(el: SVGTextElement, d: LabelNode, room: number): void {
   const full = labelText(d)
   if (!fitLabel(el, d.label, dollars(d.value ?? 0), room)) {
     el.remove()
     return
   }
-  if (el.textContent !== full) text.append('title').text(full)
+  if (el.textContent !== full) select(el).append('title').text(full)
 }
 
 /**
@@ -66,10 +94,10 @@ export function placeCompactLabel(el: SVGTextElement, d: LabelNode, columns: num
 function fitLabel(el: SVGTextElement, name: string, amount: string, room: number): boolean {
   for (const after of [` ${amount}`, '']) {
     el.textContent = `${name}${after}`
-    if (el.getComputedTextLength() <= room) return true
+    if (textLength(el) <= room) return true
     for (let keep = name.length - 1; keep >= 3; keep--) {
       el.textContent = `${name.slice(0, keep).trimEnd()}…${after}`
-      if (el.getComputedTextLength() <= room) return true
+      if (textLength(el) <= room) return true
     }
   }
   return false

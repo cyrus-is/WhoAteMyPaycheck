@@ -19,8 +19,9 @@ export interface TaxAnswers {
  * view's: the others keep every row. Hiding takes away spending only, so what came in is the same
  * in every view, though the rows not sorted yet hold money in as well as spending. Until the tax
  * view has answers it draws the categories. Every view counts what came in and went out the same
- * way (see buildSankeyData). The node whose id is `expand` is drawn opened into its parts: a
- * category into its subcategories, the user's picks among them (`subcategories`, by row id).
+ * way (see buildSankeyData). The node whose id is `open.expand` is drawn opened into its parts, or
+ * with `open.split` every one is: a category into its subcategories, the user's picks among them
+ * (`subcategories`, by row id).
  */
 export function lensChart(
   lens: LensId,
@@ -28,20 +29,20 @@ export function lensChart(
   overrides: Record<string, string>,
   hidden: ReadonlySet<string>,
   tax: TaxAnswers,
-  expand: SankeyOptions['expand'] = null,
+  open: Pick<SankeyOptions, 'expand' | 'split'> = {},
   subcategories: Record<string, string> = {},
 ): SankeyData {
   if (lens === 'essentials') {
-    return buildSankeyData(rows, overrides, { groups: essentialsGroups(rows, overrides), colors: ESSENTIALS_COLORS, expand, subcategories })
+    return buildSankeyData(rows, overrides, { groups: essentialsGroups(rows, overrides), colors: ESSENTIALS_COLORS, ...open, subcategories })
   }
   if (lens === 'tax-us' && tax.results) {
     const groups = taxGroups(rows, overrides, tax.results, tax.picks)
-    const chart = buildSankeyData(rows, overrides, { groups, colors: TAX_COLORS, expand, subcategories })
+    const chart = buildSankeyData(rows, overrides, { groups, colors: TAX_COLORS, ...open, subcategories })
     return { ...chart, ...deductibleTotals(chart.nodes) }
   }
   const shown = lens !== 'spending' || hidden.size === 0 ? rows : rows.filter((tx) => {
     const category = displayCategory(tx, overrides)
     return !hidden.has(category) || isIncome(tx, category)
   })
-  return buildSankeyData(shown, overrides, { expand, subcategories })
+  return buildSankeyData(shown, overrides, { ...open, subcategories })
 }

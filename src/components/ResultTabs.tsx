@@ -1,5 +1,5 @@
 import { useId, useRef } from 'react'
-import type { KeyboardEvent, ReactNode, Ref } from 'react'
+import type { KeyboardEvent, ReactNode } from 'react'
 
 export interface ResultTab<Id extends string> {
   id: Id
@@ -13,8 +13,6 @@ interface ResultTabsProps<Id extends string> {
   tabs: ResultTab<Id>[]
   active: Id
   onChange: (id: Id) => void
-  /** The tabs as a whole, scrolled to when a click on the chart lists its rows (useChartClicks) */
-  ref?: Ref<HTMLElement>
 }
 
 /**
@@ -22,7 +20,7 @@ interface ResultTabsProps<Id extends string> {
  * between the tabs and open the one they land on, and Tab goes on into its panel. Every panel stays
  * mounted, hidden while another is open, so each keeps what the user left in it.
  */
-export function ResultTabs<Id extends string>({ tabs, active, onChange, ref }: ResultTabsProps<Id>) {
+export function ResultTabs<Id extends string>({ tabs, active, onChange }: ResultTabsProps<Id>) {
   const base = useId()
   const buttons = useRef(new Map<Id, HTMLButtonElement>())
 
@@ -36,7 +34,7 @@ export function ResultTabs<Id extends string>({ tabs, active, onChange, ref }: R
   }
 
   return (
-    <section className="result-tabs" ref={ref}>
+    <section className="result-tabs">
       <div className="result-tabs__list" role="tablist" aria-label="Results">
         {tabs.map((tab, index) => (
           <button

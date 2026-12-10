@@ -1,6 +1,5 @@
 import { lazy, useCallback, useMemo, useState } from 'react'
 import { RawTable } from './components/RawTable'
-import { SankeyChart } from './components/SankeyChart'
 import { ResultsView } from './components/ResultsView'
 import { TransactionsTab } from './components/TransactionsTab'
 import { useTableFilters } from './hooks/useTableFilters'
@@ -117,14 +116,14 @@ export function App({ saved = NOTHING_KEPT }: AppProps) {
     () => { setShowHowItWorks(false); actions.handleDropWhileBusy() },
   )
 
-  const { data: sankeyData, empty: sankeyIsEmpty, spendingCategories, expanded, toggle, totals, taxResults } = useChart({
+  const { data: sankeyData, results, drawn, empty: sankeyIsEmpty, spendingCategories, expanded, toggle, totals, taxResults } = useChart({
     loaded: cat.allTransactions.length > 0, rows: filteredTransactions, overrides: cat.overrides, lens: activeLens,
     hidden: hiddenCategories, tax, subcategories: cat.subcategories,
   })
 
   // The table's own filters, and the chart node or flow clicked to list its rows
-  const tableFilters = useTableFilters(filteredTransactions, cat.overrides, sankeyData, cat.subcategories)
-  const { listRef, select: listFromChart, open: openInChart } = useChartClicks(expanded, toggle, tableFilters.pick, setTab)
+  const tableFilters = useTableFilters(filteredTransactions, cat.overrides, drawn, cat.subcategories)
+  const { select: listFromChart, open: openInChart } = useChartClicks(expanded, toggle, tableFilters.pick, setTab)
   const chartClicks = { onSelect: listFromChart, onToggle: openInChart, onSort: sorting.open }
 
   const { anomalies, recurring: recurringMerchants } = useInsights({
@@ -225,11 +224,11 @@ export function App({ saved = NOTHING_KEPT }: AppProps) {
             </p>
           </div>
         ) : (
-          // On a phone, a list first, with the chart a tap away; a tap on the list does what a click on the chart does
+          // On a phone, Where it went is two pages swiped between
           sankeyData && (
             <ErrorBoundary>
-              <ResultsView data={sankeyData} view={activeLens} {...chartClicks}
-                chart={<SankeyChart data={sankeyData} {...chartClicks} budgetOverlay={people.person === null ? budget.budgetOverlayMap : undefined} />} />
+              <ResultsView data={sankeyData} {...results} {...chartClicks}
+                budgetOverlay={people.person === null ? budget.budgetOverlayMap : undefined} />
             </ErrorBoundary>
           )
         )}
@@ -241,7 +240,7 @@ export function App({ saved = NOTHING_KEPT }: AppProps) {
           </LazyPart>
         )}
 
-        <ResultTabs ref={listRef} active={tab} onChange={setTab} tabs={[
+        <ResultTabs active={tab} onChange={setTab} tabs={[
           { id: 'transactions', label: 'Transactions', panel: <TransactionsTab cat={cat} filters={tableFilters} total={filteredTransactions.length} /> },
           // Whichever view the chart shows: bills and the budget are by spending category
           { id: 'bills', label: 'Bills and subscriptions', short: 'Bills', panel: <ErrorBoundary><RecurringPanel merchants={recurringMerchants} onSort={sorting.open} /></ErrorBoundary> },

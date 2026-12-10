@@ -49,7 +49,7 @@ export interface SankeyData {
   totalDeductible?: number
   /** Set when rendering a Tax lens — sum of Non-Deductible node */
   totalNonDeductible?: number
-  /** The id of the category or group drawn opened into its parts, if one is */
+  /** The id of the category or group drawn opened into its parts, if one is (not with `split`) */
   opened?: string
 }
 
@@ -68,6 +68,12 @@ export interface SankeyOptions {
    * opened, as it would only be drawn again.
    */
   expand?: string | null
+  /**
+   * Every category or group drawn opened into its parts at once, in place of `expand`: Expand all,
+   * and the phone's second page. One of a single part isn't, as with `expand`. None is marked as
+   * opening (`opens`), as there's nothing left to open, and `opened` isn't set.
+   */
+  split?: boolean
   /**
    * The subcategory picked with a row's correction, by row id ('' for none), which an opened
    * category splits its rows by in place of the app's (displaySubcategory)
@@ -133,7 +139,7 @@ const OTHER_COLOR = '#a0aec0'
 export function buildSankeyData(
   transactions: Transaction[],
   overrides: Record<string, string>,
-  { groups = {}, colors = {}, expand = null, subcategories = {} }: SankeyOptions = {},
+  { groups = {}, colors = {}, expand = null, split = false, subcategories = {} }: SankeyOptions = {},
 ): SankeyData {
   const nodeColors = { ...CATEGORY_COLORS, ...colors }
 
@@ -190,11 +196,11 @@ export function buildSankeyData(
     const parts = unsorted ? [] : partsOf(node, grouped, overrides, subcategories)
     nodes.push({
       id, label: categoryLabel(node.name), value: node.amount, color, kind: unsorted ? 'unsorted' : 'category',
-      topVendors: topVendors(node.rows, overrides), transactionIds: node.ids, ...(unsorted ? {} : { opens: parts.length > 1 }),
+      topVendors: topVendors(node.rows, overrides), transactionIds: node.ids, ...(unsorted || split ? {} : { opens: parts.length > 1 }),
     })
     links.push({ source: hub, target: id, value: node.amount, transactionIds: node.ids })
-    if (id !== expand || parts.length < 2) continue
-    opened = id
+    if (parts.length < 2 || (!split && id !== expand)) continue
+    if (!split) opened = id
     for (const part of parts) {
       const partId = partIdOf(id, part.name)
       // A group's rows not sorted yet are drawn as Not sorted yet is
@@ -216,9 +222,44 @@ export function buildSankeyData(
   return { nodes, links, totalIncome: cameIn, totalExpenses: wentOut, ...(opened === undefined ? {} : { opened }) }
 }
 
+/** How each part's id starts */
+const PART = 'sub:'
+
 /** A part's id: the opened node's name, then the part's */
 function partIdOf(nodeId: string, part: string): string {
-  return `sub:${nodeId.slice('cat:'.length)}/${part}`
+  return `${PART}${nodeId.slice('cat:'.length)}/${part}`
+}
+
+/** Whether a node is a part of a category or group opened */
+export function isPart(id: string): boolean {
+  return id.startsWith(PART)
+}
+
+/** Whether the chart has a category or group opened, so a column of parts after them */
+export function hasParts(data: SankeyData): boolean {
+  return data.links.some((link) => isPart(link.target))
+}
+
+/** The chart without the parts of any category or group opened, so it ends at them */
+export function withoutParts(data: SankeyData): SankeyData {
+  return chartOf(data, data.nodes.filter((node) => !isPart(node.id)), data.links.filter((link) => !isPart(link.target)))
+}
+
+/**
+ * Only the categories or groups opened, each with its parts: the spending half of a chart drawn with
+ * `split`, as a chart of its own. Empty when none is opened
+ */
+export function partsOnly(data: SankeyData): SankeyData {
+  const links = data.links.filter((link) => isPart(link.target))
+  const shown = new Set(links.flatMap((link) => [link.source, link.target]))
+  return chartOf(data, data.nodes.filter((node) => shown.has(node.id)), links)
+}
+
+/** Some of a chart's nodes and flows, with its totals, and none of them opened */
+function chartOf(data: SankeyData, nodes: SankeyNode[], links: SankeyLink[]): SankeyData {
+  const chart = { ...data, nodes, links }
+  delete chart.opened
+  return chart
 }
 
 /** A node of spending: its total, and the rows it's drawn from */

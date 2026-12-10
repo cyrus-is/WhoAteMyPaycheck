@@ -800,17 +800,16 @@ describe('App — the results: totals, controls and tabs', () => {
     expect(moneyTotals()).toEqual(expected)
   })
 
-  it('lists the rows of a flow clicked in the Transactions tab, opening it and scrolling to it', async () => {
-    // jsdom has no scrolling: the tabs scrolled to are noted
-    const scrolled: Element[] = []
-    Object.defineProperty(Element.prototype, 'scrollIntoView', {
-      configurable: true,
-      value(this: Element) {
-        scrolled.push(this)
-      },
-    })
+  it('lists the rows of a flow clicked in the Transactions tab, opening it, and never scrolls the page', async () => {
+    // jsdom has no scrolling: any scroll asked for is noted
+    const scrolled: string[] = []
+    for (const method of ['scrollIntoView', 'scrollTo', 'scrollBy']) {
+      Object.defineProperty(Element.prototype, method, { configurable: true, value: () => scrolled.push(method) })
+    }
+    const pageScroll = vi.spyOn(window, 'scrollTo').mockImplementation(() => scrolled.push('window'))
     onTestFinished(() => {
-      delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView
+      for (const method of ['scrollIntoView', 'scrollTo', 'scrollBy']) Reflect.deleteProperty(Element.prototype, method)
+      pageScroll.mockRestore()
     })
     const { container } = render(<App />)
     await dropFile(container, loadSampleFile('chase-checking.csv'))
@@ -820,21 +819,48 @@ describe('App — the results: totals, controls and tabs', () => {
     expect(screen.getByRole('tabpanel', { name: 'Bills and subscriptions' })).toHaveTextContent(/Together they come to/)
     expect(screen.queryByRole('searchbox')).not.toBeInTheDocument()
 
-    // A flow, which only the mouse clicks: the one from the middle node to Left over has no rows,
-    // so a flow into a category
-    const flow = [...container.querySelectorAll<SVGPathElement>('.sankey-wrap svg path')].find((path) => /^Income → /.test(path.textContent ?? '') && path.style.cursor === 'pointer')!
-    const category = flow.textContent!.match(/^Income → (.+)\n/)![1]
+    // A flow, which only the mouse clicks: the one from a source of income into the middle node
+    const flow = [...container.querySelectorAll<SVGPathElement>('.sankey-wrap svg path')].find((path) => / → Income\n/.test(path.textContent ?? '') && path.style.cursor === 'pointer')!
+    const source = flow.textContent!.match(/^(.+) → Income\n/)![1]
     fireEvent.click(flow)
     expect(screen.getByRole('tab', { name: 'Transactions' })).toHaveAttribute('aria-selected', 'true')
     expect(screen.getByRole('searchbox')).toBeVisible()
+    expect(screen.getByRole('button', { name: `Stop showing only ${source}` })).toBeInTheDocument()
+
+    // The stream into a category opens it, as a click on its node does, and lists its rows
+    openTab('Budget')
+    const opening = screen.getAllByRole('button', { name: /^Show what's in / })[0]
+    const category = opening.getAttribute('aria-label')!.replace("Show what's in ", '')
+    fireEvent.click([...container.querySelectorAll<SVGPathElement>('.sankey-wrap svg path')].find((path) => path.textContent?.startsWith(`Income → ${category}\n`))!)
+    expect(screen.getByRole('button', { name: `Hide what's in ${category}` })).toHaveAttribute('aria-expanded', 'true')
+    expect(screen.getByRole('tab', { name: 'Transactions' })).toHaveAttribute('aria-selected', 'true')
     expect(screen.getByRole('button', { name: `Stop showing only ${category}` })).toBeInTheDocument()
-    expect(scrolled).toEqual([container.querySelector('.result-tabs')])
 
     // A node that lists its rows does the same
     openTab('Budget')
     fireEvent.click(screen.getByRole('button', { name: /^List the \d+ transactions in Income$/ }))
     expect(screen.getByRole('tab', { name: 'Transactions' })).toHaveAttribute('aria-selected', 'true')
-    expect(scrolled).toHaveLength(2)
+    expect(scrolled).toEqual([])
+  })
+
+  it("stops listing a part's rows once Expand all is off and the part isn't drawn, and keeps listing a category's", async () => {
+    const { container } = render(<App />)
+    await dropFile(container, loadSampleFile('chase-checking.csv'))
+    await findFilesButton(1)
+    const expandAll = screen.getByRole('button', { name: 'Expand all' })
+    const stop = () => screen.queryByRole('button', { name: /^Stop showing only / })
+    fireEvent.click(expandAll)
+    const part = screen.getAllByRole('button', { name: /^List the \d+ transactions? in [^:]+: / })[0]
+    const category = part.getAttribute('aria-label')!.match(/ in ([^:]+): /)![1]
+    fireEvent.click(part)
+    expect(stop()).toBeInTheDocument()
+    fireEvent.click(expandAll)
+    expect(stop()).toBeNull()
+
+    fireEvent.click(expandAll)
+    fireEvent.click(screen.getByRole('button', { name: new RegExp(`^List the \\d+ transactions? in ${category}$`) }))
+    fireEvent.click(expandAll)
+    expect(screen.getByRole('button', { name: `Stop showing only ${category}` })).toBeInTheDocument()
   })
 
   it('moves between the tabs from the keyboard, keeping each as it was left', async () => {

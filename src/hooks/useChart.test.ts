@@ -1,7 +1,8 @@
-import { describe, it, expect } from 'vitest'
+import { afterEach, describe, it, expect, vi } from 'vitest'
 import { act, renderHook } from '@testing-library/react'
 import { useChart } from './useChart'
 import { useTaxLens } from './useTaxLens'
+import { useTableFilters } from './useTableFilters'
 import type { Transaction } from '../lib/types'
 import type { LensId, TaxResult } from '../lib/lenses/types'
 
@@ -164,6 +165,69 @@ describe('useChart', () => {
       expect(result.current.expanded).toBeNull()
     })
 
+    it('gives Where it went with every category opened, whole and as two pages, the same as one opens and closes', () => {
+      const { result } = renderOpenable({ lens: 'spending', rows })
+      const split = result.current.results.split!
+      const ids = (chart: { nodes: { id: string }[] }) => chart.nodes.map((n) => n.id)
+      expect(ids(split.whole).filter((id) => id.startsWith('sub:'))).toEqual([
+        'sub:Groceries/Supermarket', 'sub:Groceries/Specialty Food', 'sub:Shopping/Electronics', 'sub:Shopping/Clothing',
+      ])
+      expect(ids(split.inAndOut)).toEqual(ids(split.whole).filter((id) => !id.startsWith('sub:')))
+      expect(ids(split.inEach)).toEqual([
+        'cat:Groceries', 'sub:Groceries/Supermarket', 'sub:Groceries/Specialty Food', 'cat:Shopping', 'sub:Shopping/Electronics', 'sub:Shopping/Clothing',
+      ])
+      act(() => result.current.toggle('cat:Shopping'))
+      expect(result.current.results.split).toBe(split)
+      // None in the other views
+      const { result: grouped } = renderOpenable({ lens: 'essentials', rows })
+      expect(grouped.current.results.split).toBeNull()
+    })
+
+    describe('the chart on screen, which a pick is found in', () => {
+      afterEach(() => vi.unstubAllGlobals())
+
+      it('is the chart with every category opened only with Expand all, or on a phone, which draws them on its two pages', () => {
+        const { result } = renderOpenable({ lens: 'spending', rows })
+        expect(result.current.results).toMatchObject({ expandAll: false, compact: false })
+        expect(result.current.drawn).toBe(result.current.data)
+        act(() => result.current.results.onExpandAll())
+        expect(result.current.results.expandAll).toBe(true)
+        expect(result.current.drawn).toBe(result.current.results.split!.whole)
+        act(() => result.current.results.onExpandAll())
+        expect(result.current.drawn).toBe(result.current.data)
+
+        vi.stubGlobal('matchMedia', (query: string) => ({ matches: query === '(max-width: 599px)', media: query }))
+        const { result: phone } = renderOpenable({ lens: 'spending', rows })
+        expect(phone.current.results.compact).toBe(true)
+        expect(phone.current.drawn).toBe(phone.current.results.split!.whole)
+        // In the other views, the one chart
+        const { result: grouped } = renderOpenable({ lens: 'essentials', rows })
+        expect(grouped.current.drawn).toBe(grouped.current.data)
+      })
+
+      it("drops a part's pick once Expand all is off and the part isn't drawn, and keeps a category's, which still is", () => {
+        const { result } = renderHook(() => {
+          const chart = useChart({ loaded: true, rows, overrides, lens: 'spending', hidden, tax: NO_TAX })
+          return { chart, filters: useTableFilters(rows, overrides, chart.drawn) }
+        })
+        const listed = () => result.current.filters.shown.map((tx) => tx.id)
+        act(() => result.current.chart.results.onExpandAll())
+        act(() => result.current.filters.pick({ source: 'sub:Shopping/Clothing' }))
+        expect(listed()).toEqual(['shirt'])
+        act(() => result.current.chart.results.onExpandAll())
+        expect(result.current.filters.flow).toBeNull()
+        expect(listed()).toHaveLength(rows.length)
+        // Not back with Expand all
+        act(() => result.current.chart.results.onExpandAll())
+        expect(result.current.filters.flow).toBeNull()
+
+        act(() => result.current.filters.pick({ source: 'cat:Shopping' }))
+        act(() => result.current.chart.results.onExpandAll())
+        expect(result.current.filters.flow).not.toBeNull()
+        expect(listed().sort()).toEqual(['shirt', 'shop'])
+      })
+    })
+
     it("closes it once the chart doesn't have it, or it has only one part, and keeps it closed when it's back", () => {
       for (const gone of [['shop', 'shirt'], ['shop']]) {
         const { result, rerender } = renderOpenable({ lens: 'spending', rows })
@@ -180,7 +244,7 @@ describe('useChart', () => {
 
   it('has no chart with no rows loaded, and an empty one with none in view', () => {
     const none = renderChart({ loaded: false, rows: [] })
-    expect(none).toMatchObject({ data: null, empty: false, spendingCategories: [], expanded: null })
+    expect(none).toMatchObject({ data: null, drawn: null, empty: false, spendingCategories: [], expanded: null, results: { split: null } })
     const empty = renderChart({ rows: [] })
     expect(empty.empty).toBe(true)
     expect(empty.spendingCategories).toEqual([])

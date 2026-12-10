@@ -59,16 +59,32 @@ describe('lensChart', () => {
       tx('deli', 'CORNER DELI', 20, 'debit', 'Groceries', 'Specialty Food'),
       tx('film', 'MOVIE HOUSE', 12, 'debit', 'Entertainment'),
     ]
-    expect(parts(lensChart('spending', more, {}, NOTHING_HIDDEN, NO_TAX, 'cat:Groceries')))
+    expect(parts(lensChart('spending', more, {}, NOTHING_HIDDEN, NO_TAX, { expand: 'cat:Groceries' })))
       .toEqual([['sub:Groceries/Supermarket', 200], ['sub:Groceries/Specialty Food', 20]])
-    expect(parts(lensChart('essentials', more, {}, NOTHING_HIDDEN, NO_TAX, 'cat:Easy Cut')))
+    expect(parts(lensChart('essentials', more, {}, NOTHING_HIDDEN, NO_TAX, { expand: 'cat:Easy Cut' })))
       .toEqual([['sub:Easy Cut/Dining', 30], ['sub:Easy Cut/Entertainment', 12]])
     const results: TaxResult[] = [{ id: 'shop', taxArea: 'schedule-c', ambiguous: false }, { id: 'dine', taxArea: 'schedule-c', ambiguous: false }]
-    const tax = lensChart('tax-us', rows, {}, NOTHING_HIDDEN, { results, picks: {} }, 'cat:Business Expenses')
+    const tax = lensChart('tax-us', rows, {}, NOTHING_HIDDEN, { results, picks: {} }, { expand: 'cat:Business Expenses' })
     // The Shopping refund goes with its purchase
     expect(parts(tax)).toEqual([['sub:Business Expenses/Shopping', 75], ['sub:Business Expenses/Dining', 30]])
     // The parts aren't counted again in what's deductible
     expect(tax.totalDeductible).toBe(105)
+  })
+
+  it('opens every category at once in Where it went, the hidden ones gone with their parts', () => {
+    const more = [
+      ...rows.map((row) => (row.id === 'groc' ? { ...row, subcategory: 'Supermarket' } : row)),
+      tx('deli', 'CORNER DELI', 20, 'debit', 'Groceries', 'Specialty Food'),
+      tx('bar', 'CORNER BAR', 9, 'debit', 'Dining', 'Bar'),
+    ]
+    const parts = (chart: SankeyData) => chart.nodes.filter((n) => n.kind === 'part').map((n) => n.id)
+    const all = lensChart('spending', more, {}, NOTHING_HIDDEN, NO_TAX, { split: true })
+    expect(parts(all)).toEqual(expect.arrayContaining(['sub:Groceries/Supermarket', 'sub:Groceries/Specialty Food', 'sub:Dining/Bar']))
+    const hiding = lensChart('spending', more, {}, new Set(['Groceries']), NO_TAX, { split: true })
+    expect(parts(hiding).some((id) => id.startsWith('sub:Groceries/'))).toBe(false)
+    expect(parts(hiding)).toContain('sub:Dining/Bar')
+    // The other views open only the one given
+    expect(parts(lensChart('essentials', more, {}, NOTHING_HIDDEN, NO_TAX))).toEqual([])
   })
 
   it('draws the Essentials groups from every row, hidden or not, with the same totals', () => {
