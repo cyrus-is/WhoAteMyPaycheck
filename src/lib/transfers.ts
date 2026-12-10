@@ -656,6 +656,39 @@ const isCardLine = (tx: Transaction): boolean => {
   )
 }
 
+/**
+ * A card statement's line for a payment it received ("PAYMENT THANK YOU", "Payment Received",
+ * "MOBILE PYMT"): the file it's in is a card's. lib/fileCoverage.ts reads it so; pairing doesn't.
+ */
+export const isCardStatementLine = (tx: Transaction): boolean =>
+  isCardLine(tx) || (tx.type === 'credit' && !REVERSED.test(tx.description) && isCardSidePayment(tx.description))
+
+/** Card issuers as a payment's description names them (CARD_ISSUER, BANK_ISSUER and the named cards), and as the app says them */
+const ISSUER_NAMES: [RegExp, string][] = [
+  [/\b(?:amex|american\s+express)\b/i, 'American Express'],
+  [/\bdiscover\b/i, 'Discover'],
+  [/\bciti(?!\s*(?:bike|field))\b/i, 'Citi'],
+  [/\bbarclay(?:s|card)\b/i, 'Barclays'],
+  [/\bsync(?:hrony|b)\b/i, 'Synchrony'],
+  [/\bapple\s*card\b/i, 'Apple'],
+  [/\bchase\b/i, 'Chase'],
+  [/\bwells\s+fargo\b/i, 'Wells Fargo'],
+  [/\bbank\s+of\s+america\b|\bbk\s+of\s+amer\b/i, 'Bank of America'],
+  [/\bus\s+bank\b/i, 'U.S. Bank'],
+  [/\bcapital\s+one\b/i, 'Capital One'],
+  [/\btd\s+bank\b/i, 'TD Bank'],
+  [/\bpnc\b/i, 'PNC'],
+  [/\btruist\b/i, 'Truist'],
+  [/\bfifth\s+third\b/i, 'Fifth Third'],
+  [/\bkeybank\b/i, 'KeyBank'],
+  [/\bcitizens\s+bank\b/i, 'Citizens Bank'],
+  [/\bnavy\s+federal\b/i, 'Navy Federal'],
+]
+
+/** The card issuer a payment's description names, as the app says it ("American Express"), if it names one */
+export function issuerIn(description: string): string | undefined {
+  return ISSUER_NAMES.find(([pattern]) => pattern.test(description))?.[1]
+}
 
 /**
  * How strongly a same-amount debit and credit read as two sides of one transfer; 0 if not.

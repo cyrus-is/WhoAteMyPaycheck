@@ -1,5 +1,6 @@
 import type { LoadedFile } from './types'
 import { dataBounds } from './dateRange'
+import { missingMonths, monthsLabel } from './fileCoverage'
 
 /** What the files menu says of one loaded file */
 export interface FileSummary {
@@ -17,10 +18,14 @@ export interface FileSummary {
   last?: string
   /** Why it couldn't be read, when it couldn't */
   failed?: string
+  /** The months its account has no rows for, as YYYY-MM (lib/fileCoverage.ts), on the export the
+   *  account is named after */
+  missing?: string[]
 }
 
-/** Each loaded file, in the order loaded: its rows and days, and what went wrong reading it */
+/** Each loaded file, in the order loaded: its rows and days, the months it misses, and what went wrong reading it */
 export function summarizeFiles(files: LoadedFile[]): FileSummary[] {
+  const missing = missingMonths(files)
   return files.map((file) => {
     const duplicates = file.transactions.filter((tx) => tx.duplicateOf !== undefined).length
     // Its days are the days its rows are on, counted or not: they're what the file covers
@@ -34,12 +39,13 @@ export function summarizeFiles(files: LoadedFile[]): FileSummary[] {
       skipped: file.skippedRows ?? 0,
       ...(minDate ? { first: minDate, last: maxDate } : {}),
       ...(failed !== undefined ? { failed } : {}),
+      ...(missing[file.id] ? { missing: missing[file.id] } : {}),
     }
   })
 }
 
-/** Something said of a file in the files menu. A problem (rows skipped, the file not read) is one
- *  to check; the rest just say what the app did */
+/** Something said of a file in the files menu. A problem (rows skipped, months missing, the file not
+ *  read) is one to check; the rest just say what the app did */
 export interface FileNote {
   text: string
   problem: boolean
@@ -47,8 +53,11 @@ export interface FileNote {
 
 const rows = (n: number) => `${n} ${n === 1 ? 'row' : 'rows'}`
 
-/** What there is to say of a file, each in a sentence: none when it read cleanly with nothing shared */
-export function fileNotes(file: FileSummary): FileNote[] {
+/**
+ * What there is to say of a file, each in a sentence: none when it read cleanly with nothing shared
+ * or missing. Months in the year the menu's heading names (`knownYear`) leave the year out.
+ */
+export function fileNotes(file: FileSummary, knownYear?: string): FileNote[] {
   const notes: FileNote[] = []
   if (file.failed !== undefined) {
     notes.push({ text: `Couldn't be read: ${file.failed}. Check that it's a transaction export from your bank.`, problem: true })
@@ -57,6 +66,7 @@ export function fileNotes(file: FileSummary): FileNote[] {
     const their = file.skipped === 1 ? 'its' : 'their'
     notes.push({ text: `${rows(file.skipped)} skipped: ${their} date or amount couldn't be read.`, problem: true })
   }
+  if (file.missing) notes.push({ text: monthsLabel(file.missing, knownYear), problem: true })
   if (file.duplicates > 0) notes.push({ text: countedOnce(file), problem: false })
   return notes
 }
@@ -73,7 +83,7 @@ function countedOnce({ count, duplicates }: FileSummary): string {
     : `All ${count} were already in another file of this account, so they're counted once.`
 }
 
-/** Whether a file has something to check: rows skipped, or it couldn't be read */
+/** Whether a file has something to check: rows skipped, months missing, or it couldn't be read */
 export function hasProblem(file: FileSummary): boolean {
   return fileNotes(file).some((note) => note.problem)
 }

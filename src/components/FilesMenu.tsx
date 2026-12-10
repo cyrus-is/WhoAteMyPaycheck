@@ -3,8 +3,13 @@ import type { FileSummary } from '../lib/fileSummary'
 import { filesSpan } from '../lib/fileSummary'
 import { rangeLabel } from '../lib/dateRange'
 import { BANK_FILES_GUIDE_PATH } from '../lib/pages'
+import type { CardGap } from '../lib/fileCoverage'
+import { cardGapNote } from '../lib/fileCoverage'
 import { FilePickerButton } from './FilePickerButton'
 import { FileRow } from './FileRow'
+import { FileWhose } from './FileWhose'
+import type { Naming } from './FileWhose'
+import { DeleteData } from './DeleteData'
 import type { BarStatus } from './saveStatus'
 import { NOT_SAVED } from './saveStatus'
 
@@ -14,18 +19,25 @@ interface FilesMenuProps {
   status: BarStatus
   /** Files are being read, or Claude is at work on them: none can be added or taken away until it's done */
   busy: boolean
+  /** The names given the accounts and cards: whose each file is */
+  naming: Naming
+  /** Cards the files pay whose own files aren't loaded (lib/fileCoverage.ts) */
+  gaps: CardGap[]
   onRemove: (id: string) => void
   onAdd: (files: File[]) => void
   onForget: () => void
   onPutAway: () => void
+  /** Delete my data: everything the app keeps in this browser (hooks/useDeleteData.ts) */
+  onDelete: () => Promise<void>
 }
 
 /**
- * The files loaded, opened from the top bar's files button: each with its rows, days and what
- * there is to say of it, and Remove. Then Add more files and the guide to downloading them, and
- * Forget this visit; or, for the example, Put the example away
+ * The files loaded, opened from the top bar's files button: each with its rows, days, what there
+ * is to say of it, whose it is, and Remove. Then the cards they pay that aren't loaded, Add more
+ * files and the guide to downloading them; Forget this visit, or for the example, Put the example
+ * away; and Delete my data
  */
-export function FilesMenu({ files, status, busy, onRemove, onAdd, onForget, onPutAway }: FilesMenuProps) {
+export function FilesMenu({ files, status, busy, naming, gaps, onRemove, onAdd, onForget, onPutAway, onDelete }: FilesMenuProps) {
   const heading = useRef<HTMLHeadingElement>(null)
   const example = status === 'example'
   const span = filesSpan(files)
@@ -55,11 +67,17 @@ export function FilesMenu({ files, status, busy, onRemove, onAdd, onForget, onPu
 
       <ul className="files-menu__list">
         {files.map((file) => (
-          <FileRow key={file.id} file={file} knownYear={year} busy={busy} onRemove={example ? undefined : () => remove(file.id)} />
+          <FileRow key={file.id} file={file} knownYear={year} busy={busy} whose={<FileWhose file={file.name} naming={naming} />}
+            onRemove={example ? undefined : () => remove(file.id)} />
         ))}
       </ul>
 
       <div className="files-menu__section">
+        {gaps.map((gap) => (
+          <p key={`${gap.fileId}:${gap.lastFour ?? gap.issuer ?? ''}`} className="files-menu__gap">
+            {cardGapNote(gap, files.find((file) => file.id === gap.fileId)?.name ?? '')}
+          </p>
+        ))}
         <FilePickerButton className="files-menu__add" onFiles={onAdd} disabled={busy}>
           {example ? 'Add your own files' : 'Add more files'}
         </FilePickerButton>
@@ -87,6 +105,7 @@ export function FilesMenu({ files, status, busy, onRemove, onAdd, onForget, onPu
             <button type="button" className="files-menu__forget" onClick={forget}>Forget this visit</button>
           </>
         )}
+        <DeleteData onDelete={onDelete} />
       </div>
     </>
   )

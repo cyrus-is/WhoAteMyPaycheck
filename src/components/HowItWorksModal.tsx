@@ -101,8 +101,9 @@ export function HowItWorksModal({ open, onClose }: HowItWorksModalProps) {
               upload, no server, no account. The only outbound request is to Anthropic's Claude API
               for categorization, and even then we only send merchant names and amounts (never account
               numbers, balances, or personal details). What you load is kept in this browser, on this
-              device, for your next visit; <strong>Forget this visit</strong>, in the files menu at the top,
-              clears it.
+              device, for your next visit. In the files menu at the top, <strong>Forget this visit</strong>{' '}
+              clears it, and keeps your corrections and budget; <strong>Delete my data</strong> deletes
+              everything the app keeps in this browser, your corrections, budget and API key included.
             </p>
           </section>
 

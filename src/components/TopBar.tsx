@@ -8,6 +8,8 @@ import { NOT_SAVED } from './saveStatus'
 
 interface TopBarProps {
   files: FileSummary[]
+  /** Cards the files pay whose own files aren't loaded (lib/fileCoverage.ts): each one to check */
+  unloadedCards: number
   status: BarStatus
   /** Files are being read, or Claude is at work: none can be added until it's done */
   busy: boolean
@@ -28,11 +30,11 @@ const plural = (n: number, one: string) => `${n} ${n === 1 ? one : `${one}s`}`
  * visit is kept, and How it works. On a narrow screen, some words go (top-bar__wide), and the
  * status shows only when it's a warning or the example, on a line of its own
  */
-export function TopBar({ files, status, busy, onAdd, onHowItWorks, filesButton, menu }: TopBarProps) {
+export function TopBar({ files, unloadedCards, status, busy, onAdd, onHowItWorks, filesButton, menu }: TopBarProps) {
   const popover = usePopover(filesButton)
   // Rows counted once are counted once here too
   const transactions = files.reduce((n, f) => n + f.count - f.duplicates, 0)
-  const toCheck = files.filter(hasProblem).length
+  const toCheck = files.filter(hasProblem).length + unloadedCards
   const warn = status !== 'saved' && status !== 'example'
 
   return (

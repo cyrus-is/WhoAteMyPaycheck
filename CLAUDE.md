@@ -112,8 +112,9 @@ What lives where:
 - API key → `sessionStorage` by default; `localStorage` when "Remember my key" is checked
 - Hidden categories → `localStorage`
 - Category corrections → `localStorage` (`lib/corrections.ts`): by row and by merchant, under hashed keys so no bank data is stored readable; transactions themselves are kept only with the visit (below)
-- Names of accounts and cards (whose spending) → kept with the visit
+- Names of accounts and cards (whose spending, set in the files menu's Whose) → kept with the visit
 - The visit → IndexedDB database `whoatemypaycheck`, one record (`lib/savedVisit.ts`): the files read, with their parsed rows and classifications; the categorization modes; the names; the tax lens's answers and picks. Dates kept as calendar days. Each record names the write that made it, and a tab saves only over the write it last read or made, so it never overwrites another tab's save or brings back a forgotten visit. Never raw CSV rows, files that couldn't be read, or the sample data. **Forget this visit** clears it, and this tab's categorization and tax caches
+- **Delete my data** (files menu; `hooks/useDeleteData.ts`, `lib/deleteData.ts`) → deletes all of the above: the visit through `savedVisit`'s forget, with this page saving nothing more (`useSaveVisit`'s `end`), then all of `localStorage` and this tab's `sessionStorage`, cleared whole. Clearing `localStorage` fires a `storage` event with no key in the app's other tabs: each ends its own saves, forgets the visit again (deleting a save it made just before it heard), clears its `sessionStorage` and reloads. The deleting tab reloads too, so nothing held in memory is written back
 
 ### Lenses
 
@@ -169,6 +170,7 @@ Lenses live in `src/lib/lenses/`. Each lens remaps category strings for the Sank
 - Budget: `lib/budget.ts` (generation) + `lib/budget-csv.ts` (export/import) + `lib/budgetStorage.ts` (persistence)
 - Sankey: `lib/sankey.ts`
 - Normalization: `lib/normalize.ts` (shared between sankey, budget, recurring detection)
+- The files menu: `lib/fileSummary.ts` (each file's rows, days and notes) + `lib/fileCoverage.ts` (months an account misses, cards paid whose files aren't loaded) + `lib/people.ts` (whose)
 
 ### Testing
 - Unit tests required for all `lib/` modules

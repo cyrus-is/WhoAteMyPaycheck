@@ -22,13 +22,16 @@ export function useSaveVisit(visit: SavedVisit | null, canSave: boolean, store: 
   const loaded = useRef(visit)
   // The save waiting out the delay, to be made at once if the page goes away first
   const pending = useRef<(() => void) | null>(null)
+  // Set once everything kept is deleted (Delete my data): this page saves nothing more, as it goes
+  const ended = useRef(false)
 
   useEffect(() => {
-    if (!canSave || visit === null || visit === loaded.current) return
+    if (!canSave || visit === null || visit === loaded.current || ended.current) return
     let current = true
     const write = () => {
       pending.current = null
       clearTimeout(timer)
+      if (ended.current) return
       store.save(visit).then(
         (outcome) => current && setStatus(outcome),
         () => current && setStatus('failed'),
@@ -68,5 +71,16 @@ export function useSaveVisit(visit: SavedVisit | null, canSave: boolean, store: 
     setStatus('saved')
   }, [canSave, store])
 
-  return { status: canSave ? status : ('off' as const), forget }
+  /**
+   * Forgets the visit kept, as forget does, and saves nothing more from this page, not even a save
+   * waiting out its delay: everything kept is being deleted, here or in another tab. A save already
+   * under way is made before the forgetting, which follows it on the one connection
+   */
+  const end = useCallback(async () => {
+    ended.current = true
+    pending.current = null
+    await forget()
+  }, [forget])
+
+  return { status: canSave ? status : ('off' as const), forget, end }
 }

@@ -1,18 +1,26 @@
 import { afterEach, describe, it, expect, vi } from 'vitest'
-import { fireEvent, render, screen, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import '@testing-library/jest-dom/vitest'
 import { FilesMenu } from './FilesMenu'
 import type { FileSummary } from '../lib/fileSummary'
+import type { CardGap } from '../lib/fileCoverage'
+import type { Holder } from '../lib/people'
 import type { BarStatus } from './saveStatus'
 
 const checking: FileSummary = { id: 'f1', name: 'checking.csv', count: 104, duplicates: 0, skipped: 0, first: '2026-01-01', last: '2026-03-31' }
 const card: FileSummary = { id: 'f2', name: 'card.csv', count: 41, duplicates: 0, skipped: 2, first: '2026-02-03', last: '2026-03-31' }
 const unread: FileSummary = { id: 'f3', name: 'notes.csv', count: 0, duplicates: 0, skipped: 0, failed: 'no amount column (columns: Date, Notes)' }
 
-function show(files: FileSummary[], status: BarStatus = 'saved', busy = false) {
-  const on = { onRemove: vi.fn(), onAdd: vi.fn(), onForget: vi.fn(), onPutAway: vi.fn() }
-  render(<FilesMenu files={files} status={status} busy={busy} {...on} />)
-  return on
+const holders: Holder[] = [
+  { key: 'checking.csv\u0000', account: 'checking.csv', files: ['checking.csv', 'checking-feb-mar.csv'], rows: 104 },
+  { key: 'card.csv\u0000', account: 'card.csv', files: ['card.csv'], rows: 41 },
+]
+
+function show(files: FileSummary[], status: BarStatus = 'saved', busy = false, gaps: CardGap[] = []) {
+  const on = { onRemove: vi.fn(), onAdd: vi.fn(), onForget: vi.fn(), onPutAway: vi.fn(), onDelete: vi.fn(() => Promise.resolve()) }
+  const naming = { holders, names: { 'card.csv\u0000': 'Sam' }, people: ['Sam'], name: vi.fn() }
+  render(<FilesMenu files={files} status={status} busy={busy} naming={naming} gaps={gaps} {...on} />)
+  return { ...on, name: naming.name }
 }
 
 const row = (name: string) => screen.getByText(name).closest('li')!
@@ -119,5 +127,58 @@ describe('FilesMenu', () => {
     expect(screen.getByText("They take the example's place. Or drop them anywhere on the page.")).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Put the example away' }))
     expect(onPutAway).toHaveBeenCalledTimes(1)
+  })
+
+  it('says whose each file is, and an export of an account listed above it is the same account', () => {
+    const { name } = show([checking, card, { ...checking, id: 'f4', name: 'checking-feb-mar.csv', duplicates: 41 }])
+    expect(within(row('card.csv')).getByRole('combobox', { name: 'Whose: card.csv' })).toHaveValue('person:Sam')
+    const whose = within(row('checking.csv')).getByRole('combobox', { name: 'Whose: checking.csv' })
+    expect(whose).toHaveValue('not-set')
+    fireEvent.change(whose, { target: { value: 'person:Sam' } })
+    expect(name).toHaveBeenCalledWith(holders[0], 'Sam')
+    expect(within(row('checking-feb-mar.csv')).queryByRole('combobox')).not.toBeInTheDocument()
+    expect(within(row('checking-feb-mar.csv')).getByText('Same account as checking.csv')).toBeInTheDocument()
+  })
+
+  it('says which months a file misses, and which cards the files pay that are not loaded', () => {
+    show([{ ...checking, missing: ['2026-02'] }, card], 'saved', false, [{ fileId: 'f1', issuer: 'American Express', count: 3, amount: 4210 }])
+    expect(within(row('checking.csv')).getByText('February is missing from this file.')).toHaveClass('file-row__note--problem')
+    expect(screen.getByText(
+      "checking.csv paid $4,210 in 3 payments to an American Express card that isn't here. Add its file to see what was bought with it.",
+    )).toBeInTheDocument()
+  })
+
+  it('deletes my data once the user confirms, after saying everything it deletes', async () => {
+    const { onDelete, onForget } = show([checking])
+    fireEvent.click(screen.getByRole('button', { name: 'Delete my data' }))
+    const question = screen.getByRole('group', { name: 'Delete my data?' })
+    expect(screen.getByRole('heading', { name: 'Delete my data?' })).toHaveFocus()
+    expect(within(question).getAllByRole('listitem').map((item) => item.textContent)).toEqual([
+      'your files, with the names and tax picks you gave them',
+      'your category corrections',
+      'your budget',
+      'the categories you hid from the chart',
+      'the answers Claude gave, kept until you close the tab',
+      'your Claude API key, whether remembered or for this tab only',
+    ])
+    expect(question).toHaveTextContent("Other tabs open on this app reload empty. This can't be undone.")
+    // Put away, nothing is deleted, and the focus is back on the button
+    fireEvent.click(within(question).getByRole('button', { name: 'Cancel' }))
+    expect(onDelete).not.toHaveBeenCalled()
+    expect(screen.getByRole('button', { name: 'Delete my data' })).toHaveFocus()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Delete my data' }))
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Delete everything' }))
+    })
+    expect(onDelete).toHaveBeenCalledTimes(1)
+    // Forget this visit is its own
+    expect(onForget).not.toHaveBeenCalled()
+    expect(screen.getByRole('button', { name: 'Forget this visit' })).toBeInTheDocument()
+  })
+
+  it('offers Delete my data with the example too, for what an earlier visit kept', () => {
+    show([checking], 'example')
+    expect(screen.getByRole('button', { name: 'Delete my data' })).toBeInTheDocument()
   })
 })

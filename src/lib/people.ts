@@ -135,6 +135,31 @@ export function hasUnnamed(holders: Holder[], names: Names): boolean {
   return holders.some((holder) => tidy(nameOf(holder, names)) === '')
 }
 
+/**
+ * The accounts and cards of one loaded export, for the files menu to name: its account's cards, or
+ * the account alone. An export that joined an account loaded before it (lib/dedupe.ts) is named
+ * with that account: `sameAccountAs` is its earliest export, which the account is named after.
+ */
+export function holdersOfFile(holders: Holder[], file: string): { holders: Holder[]; sameAccountAs?: string } {
+  const mine = holders.filter((holder) => holder.files.includes(file))
+  const account = mine[0]?.account
+  return account !== undefined && account !== file ? { holders: mine, sameAccountAs: account } : { holders: mine }
+}
+
+const SHARED = 'Shared'
+
+/** The names a Whose select offers, each once: those already used, then Shared (an ordinary name), as spelled */
+export function whoseChoices(people: string[]): string[] {
+  const shared = people.find((person) => fold(person) === fold(SHARED)) ?? SHARED
+  return [...people.filter((person) => person !== shared), shared]
+}
+
+/** Which of the choices a name is, whatever its capitals and spacing; undefined for none ('') */
+export function choiceFor(choices: string[], name: string): string | undefined {
+  const wanted = fold(tidy(name))
+  return wanted === '' ? undefined : choices.find((choice) => fold(choice) === wanted)
+}
+
 /** The accounts and cards named for one person, whatever the name's capitals; with '', those with no name */
 export function holdersNamed(holders: Holder[], names: Names, person: string): Holder[] {
   const wanted = fold(person)

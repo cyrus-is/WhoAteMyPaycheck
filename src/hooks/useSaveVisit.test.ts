@@ -137,4 +137,21 @@ describe('useSaveVisit', () => {
     expect(store.forget).toHaveBeenCalledTimes(2)
     expect(result.current.status).toBe('off')
   })
+
+  it('ends: forgets the visit kept and saves nothing more, not a save waiting out its delay nor one on leaving', async () => {
+    const store = fakeStore()
+    const { result, rerender } = renderHook(({ visit }) => useSaveVisit(visit, true, store), {
+      initialProps: { visit: visitNamed('') },
+    })
+    rerender({ visit: visitNamed('Joint ZQX') })
+    await act(() => result.current.end())
+    expect(store.forget).toHaveBeenCalledTimes(1)
+    await act(() => vi.advanceTimersByTimeAsync(1000))
+    rerender({ visit: visitNamed('ZQX Pair') })
+    await act(async () => {
+      window.dispatchEvent(new Event('pagehide'))
+    })
+    await act(() => vi.advanceTimersByTimeAsync(1000))
+    expect(store.save).not.toHaveBeenCalled()
+  })
 })

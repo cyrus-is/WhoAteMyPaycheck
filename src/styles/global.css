@@ -676,16 +676,18 @@ body {
   list-style: none;
 }
 
+/* On a narrow menu, Whose and Remove go under the file's name and days */
 .file-row {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 12px;
+  gap: 8px 12px;
   padding: 12px 20px;
   border-top: 1px solid var(--gray-800);
 }
 
 .file-row__text {
-  flex: 1;
+  flex: 1 1 12rem;
   min-width: 0;
   display: flex;
   flex-direction: column;
@@ -719,8 +721,48 @@ body {
   color: var(--orange-400);
 }
 
+/* Whose a file's account or cards are (FileWhose.tsx, WhoseSelect.tsx) */
+.file-whose {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.whose {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 0.75rem;
+  color: var(--gray-500);
+}
+
+.whose__select,
+.whose__field {
+  width: 9rem;
+  min-height: 36px;
+  padding: 6px 10px;
+  font: inherit;
+  font-size: 0.875rem;
+  color: var(--gray-300);
+  background: var(--gray-900);
+  border: 1px solid var(--gray-700);
+  border-radius: 6px;
+}
+
+.whose__select:focus,
+.whose__field:focus {
+  outline: none;
+  border-color: var(--blue-400);
+}
+
+.file-whose__same {
+  font-size: 0.8125rem;
+  color: var(--gray-500);
+}
+
 .file-row__remove {
   flex: none;
+  margin-left: auto;
   min-height: 44px;
   padding: 10px 6px;
   font: inherit;
@@ -743,6 +785,17 @@ body {
   gap: 6px;
   padding: 14px 20px;
   border-top: 1px solid var(--gray-800);
+}
+
+/* A card the files pay whose own file isn't loaded: something to check, as the files button's badge */
+.files-menu__gap {
+  margin-bottom: 6px;
+  padding: 10px 12px;
+  font-size: 0.875rem;
+  line-height: 1.5;
+  color: var(--orange-400);
+  border: 1px solid var(--yellow-900);
+  border-radius: 8px;
 }
 
 .files-menu__keep {
@@ -785,6 +838,60 @@ body {
 .files-menu__away:hover {
   border-color: var(--blue-400);
   background: var(--gray-800);
+}
+
+/* Delete my data's question, in place of its button (DeleteData.tsx) */
+.delete-data {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+  margin-top: 6px;
+  padding: 12px 14px;
+  font-size: 0.875rem;
+  line-height: 1.5;
+  color: var(--gray-400);
+  border: 1px solid var(--red-900);
+  border-radius: 8px;
+}
+
+.delete-data__title {
+  font-size: 0.9375rem;
+  font-weight: 650;
+  color: var(--gray-100);
+}
+
+.delete-data__list {
+  padding-left: 1.25rem;
+}
+
+.delete-data__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.delete-data__yes {
+  min-height: 40px;
+  padding: 8px 12px;
+  font: inherit;
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: var(--white);
+  background: var(--red-800);
+  border: 1px solid var(--red-700);
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.delete-data__yes:hover:not(:disabled) {
+  background: var(--red-700);
+}
+
+.delete-data__yes:disabled {
+  opacity: 0.6;
+  cursor: wait;
 }
 
 /* Tight enough for a 390px phone to fit the bar on one line with "2 to check" in it */
@@ -1507,28 +1614,6 @@ body {
   text-underline-offset: 2px;
   transition: color 0.15s;
   white-space: nowrap;
-}
-
-.people-panel {
-  align-items: flex-start;
-}
-
-.people-panel__names {
-  flex: 1;
-  min-width: 240px;
-}
-
-.people-panel__names summary {
-  cursor: pointer;
-  font-size: 0.875rem;
-}
-
-.people-panel__list {
-  list-style: none;
-  margin: 8px 0 0;
-  padding: 0;
-  display: grid;
-  gap: 8px;
 }
 
 .people-panel__note {
@@ -3060,7 +3145,10 @@ a.app-header__hiw-btn {
   .files-menu__add,
   .files-menu__forget,
   .files-menu__away,
-  .files-menu__guide {
+  .files-menu__guide,
+  .whose__select,
+  .whose__field,
+  .delete-data__yes {
     min-height: 44px;
   }
 

@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from 'react'
+import { lazy, Suspense, useCallback, useMemo, useState } from 'react'
 import { RawTable } from './components/RawTable'
 import { ApiKeyEntry } from './components/ApiKeyEntry'
 import { SankeyChart } from './components/SankeyChart'
@@ -27,6 +27,7 @@ import { useInsights } from './hooks/useInsights'
 import { useVisitActions } from './hooks/useVisitActions'
 import { usePageDrop } from './hooks/usePageDrop'
 import { useFocusOnArrival } from './hooks/useFocusOnArrival'
+import { useDeleteData } from './hooks/useDeleteData'
 import type { SavedVisit, VisitOnLoad } from './lib/savedVisit'
 import { PeoplePanel } from './components/PeoplePanel'
 import { AnomalyInsights } from './components/AnomalyInsights'
@@ -36,8 +37,8 @@ import { ErrorBoundary } from './components/ErrorBoundary'
 import { Welcome } from './components/Welcome'
 import { AppFrame } from './components/AppFrame'
 import { TopBar } from './components/TopBar'
-import { FilesMenu } from './components/FilesMenu'
 import { summarizeFiles } from './lib/fileSummary'
+import { unloadedCards } from './lib/fileCoverage'
 
 interface AppProps {
   /** The visit kept from last time (main.tsx loads it). Without one, nothing is kept */
@@ -45,6 +46,9 @@ interface AppProps {
 }
 
 const NOTHING_KEPT: VisitOnLoad = { visit: null, canSave: false }
+
+// The files menu opens on a click: its code loads then, not with the page
+const FilesMenu = lazy(() => import('./components/FilesMenu').then(({ FilesMenu }) => ({ default: FilesMenu })))
 
 export function App({ saved = NOTHING_KEPT }: AppProps) {
   const [apiKey, setApiKey] = useState<string>(() => getStoredApiKey())
@@ -72,6 +76,7 @@ export function App({ saved = NOTHING_KEPT }: AppProps) {
     [isDemoMode, demoLoading, cat.files, cat.categorizationMode, cat.lastCategorizedMode, people.typed, tax.taxResults, tax.taxOverrides],
   )
   const keeping = useSaveVisit(visit, saved.canSave)
+  const deleteData = useDeleteData(keeping.end, cat.handleCancel, cat.setError)
 
   const { range: dateRange, setRange: setDateRange, minDate, maxDate, clear: clearDateRange } = useDateRange(cat.allTransactions)
 
@@ -171,15 +176,17 @@ export function App({ saved = NOTHING_KEPT }: AppProps) {
   }
 
   const files = summarizeFiles(cat.files)
+  const gaps = unloadedCards(cat.files, cat.overrides)
   const status = isDemoMode ? 'example' : keeping.status
   return (
     <AppFrame howItWorks={showHowItWorks} onCloseHowItWorks={handleCloseHowItWorks} dragging={dragging}>
-      <TopBar files={files} status={status} busy={busy} onAdd={actions.handleDroppedFiles} filesButton={filesButton}
-        onHowItWorks={() => setShowHowItWorks(true)}
-        menu={
-          <FilesMenu files={files} status={status} busy={busy} onRemove={cat.handleRemove} onAdd={actions.handleDroppedFiles}
-            onForget={actions.handleForgetVisit} onPutAway={actions.handleDismissDemo} />
-        } />
+      <TopBar files={files} unloadedCards={gaps.length} status={status} busy={busy} onAdd={actions.handleDroppedFiles}
+        filesButton={filesButton} onHowItWorks={() => setShowHowItWorks(true)}
+        menu={<Suspense>
+          <FilesMenu files={files} status={status} busy={busy} naming={people} gaps={gaps} onRemove={cat.handleRemove}
+            onAdd={actions.handleDroppedFiles} onForget={actions.handleForgetVisit} onPutAway={actions.handleDismissDemo}
+            onDelete={deleteData} />
+        </Suspense>} />
 
       <main className="app-main">
         <ApiKeyEntry onKey={handleApiKey} hasKey={!!apiKey} />
@@ -273,17 +280,7 @@ export function App({ saved = NOTHING_KEPT }: AppProps) {
           />
         )}
 
-        {people.holders.length >= 2 && (
-          <PeoplePanel
-            holders={people.holders}
-            names={people.names}
-            people={people.people}
-            unnamed={people.unnamed}
-            person={people.person}
-            onChoose={people.choose}
-            onName={people.name}
-          />
-        )}
+        <PeoplePanel people={people.people} unnamed={people.unnamed} person={people.person} onChoose={people.choose} />
 
         {activeLens === 'tax-us' && cat.appState === 'categorizing' && tax.taxProgress && (
           <div className="lens-loading-state">
