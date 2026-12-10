@@ -34,7 +34,6 @@
   --yellow-600: #d69e2e;
   --yellow-900: #744210;
   --purple-700: #6b46c1;
-  --purple-800: #553c9a;
 }
 
 *, *::before, *::after {
@@ -2368,48 +2367,6 @@ body {
   border-color: var(--blue-400);
 }
 
-.date-filter__btn {
-  background: var(--gray-800);
-  border: 1px solid var(--gray-700);
-  border-radius: 4px;
-  color: var(--gray-500);
-  cursor: pointer;
-  font-size: 0.8rem;
-  padding: 4px 10px;
-  transition: background 0.15s, color 0.15s;
-}
-
-.date-filter__btn:hover {
-  background: var(--blue-600);
-  color: white;
-  border-color: var(--blue-600);
-}
-
-.date-filter__btn--active {
-  background: var(--blue-700);
-  color: white;
-  border-color: var(--blue-600);
-}
-
-.date-filter__how-btn {
-  margin-left: auto;
-  background: transparent;
-  border: none;
-  color: var(--blue-400);
-  cursor: pointer;
-  font-size: 0.8rem;
-  padding: 4px 6px;
-  border-radius: 4px;
-  text-decoration: underline;
-  text-underline-offset: 2px;
-  transition: color 0.15s;
-  white-space: nowrap;
-}
-
-.date-filter__how-btn:hover {
-  color: var(--blue-300);
-}
-
 /* ErrorBoundary */
 .error-boundary {
   background: var(--gray-900);
@@ -2743,6 +2700,155 @@ a.app-header__hiw-btn {
 .sankey-svg-wrap {
   width: 100%;
   overflow-x: auto;
+}
+
+/* On a phone, where the money went as a list first (ResultsView.tsx, CategoryList.tsx), with the
+   flow chart a tap away */
+.results-view {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  background: var(--gray-900);
+  border: 1px solid var(--gray-800);
+  border-radius: 12px;
+  padding: 14px 16px;
+}
+
+.results-view__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.results-view__title {
+  font-size: 1.0625rem;
+  font-weight: 650;
+  color: var(--gray-100);
+}
+
+.results-view__modes {
+  display: flex;
+  gap: 2px;
+  padding: 3px;
+  border: 1px solid var(--gray-800);
+  border-radius: 8px;
+}
+
+.results-view__mode {
+  min-height: 32px;
+  padding: 6px 10px;
+  background: transparent;
+  border: 0;
+  border-radius: 6px;
+  color: var(--gray-500);
+  font: inherit;
+  font-size: 0.8125rem;
+  cursor: pointer;
+}
+
+.results-view__mode[aria-pressed='true'] {
+  background: var(--gray-800);
+  color: var(--gray-100);
+  font-weight: 600;
+}
+
+/* The chart in the list's place, in the same card */
+.results-view .sankey-wrap {
+  padding: 0;
+  background: none;
+  border: 0;
+}
+
+.results-view__hint {
+  font-size: 0.875rem;
+  color: var(--gray-500);
+}
+
+.category-list {
+  list-style: none;
+}
+
+.category-row {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 100%;
+  min-height: 44px;
+  padding: 10px 0;
+  background: transparent;
+  border: 0;
+  border-top: 1px solid var(--gray-800);
+  color: var(--gray-300);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.category-row__text {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+}
+
+.category-row__name {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.category-row--unsorted .category-row__name {
+  color: var(--gray-400);
+  font-style: italic;
+}
+
+.category-row__amount {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+}
+
+.category-row__share {
+  color: var(--gray-500);
+}
+
+.category-row__track {
+  display: block;
+  width: 100%;
+  height: 6px;
+  border-radius: 3px;
+  background: var(--gray-800);
+}
+
+.category-row__bar {
+  display: block;
+  height: 100%;
+  border-radius: 3px;
+}
+
+/* Not sorted yet: an outline, as the chart draws it */
+.category-row--unsorted .category-row__bar {
+  border: 1px dashed var(--gray-500);
+}
+
+/* The parts of the one opened, under it */
+.category-list__parts {
+  list-style: none;
+  padding-left: 16px;
+  font-size: 0.875rem;
+}
+
+.category-list__more {
+  width: 100%;
+  min-height: 44px;
+  padding: 12px 0;
+  background: transparent;
+  border: 0;
+  border-top: 1px solid var(--gray-800);
+  color: var(--blue-300);
+  font: inherit;
+  font-size: 0.875rem;
+  text-align: left;
+  cursor: pointer;
 }
 
 .sankey-tooltip {
@@ -3519,15 +3625,7 @@ a.app-header__hiw-btn {
   color: var(--gray-700);
 }
 
-.comparison-diff--good {
-  color: var(--green-400);
-}
-
-.comparison-diff--bad {
-  color: var(--red-400);
-}
-
-/* Sentiment indicators (replaces old --good/--bad on individual cells) */
+/* Sentiment indicators */
 .comparison-diff {
   display: inline-flex;
   align-items: baseline;
@@ -3827,10 +3925,10 @@ a.app-header__hiw-btn {
   .period-picker__preset,
   .period-picker__days .date-filter__input,
   .cat-visibility__item,
-  .date-filter__btn,
   .cat-visibility__show-all,
   .tx-filters__clear,
   .tx-filters__chip,
+  .results-view__mode,
   .tx-filters__field,
   .tx-filters__unsorted,
   .tx-category-select,

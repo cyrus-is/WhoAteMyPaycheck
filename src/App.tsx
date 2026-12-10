@@ -1,6 +1,7 @@
 import { lazy, useCallback, useMemo, useState } from 'react'
 import { RawTable } from './components/RawTable'
 import { SankeyChart } from './components/SankeyChart'
+import { ResultsView } from './components/ResultsView'
 import { TransactionsTab } from './components/TransactionsTab'
 import { useTableFilters } from './hooks/useTableFilters'
 import { ControlsRow } from './components/ControlsRow'
@@ -8,6 +9,7 @@ import { MoneyTotals } from './components/MoneyTotals'
 import { ResultTabs } from './components/ResultTabs'
 import { BudgetTab } from './components/BudgetTab'
 import type { LensId } from './lib/lenses/types'
+import { VIEW_LABELS } from './lib/lenses/types'
 import { getStoredApiKey } from './lib/apiKey'
 import { inRange } from './lib/dateRange'
 import { useCategorization } from './hooks/useCategorization'
@@ -124,6 +126,7 @@ export function App({ saved = NOTHING_KEPT }: AppProps) {
   // The table's own filters, and the chart node or flow clicked to list its rows
   const tableFilters = useTableFilters(filteredTransactions, cat.overrides, sankeyData)
   const { listRef, select: listFromChart, open: openInChart } = useChartClicks(expanded, toggle, tableFilters.pick, setTab)
+  const chartClicks = { onSelect: listFromChart, onToggle: openInChart, onSort: sorting.open }
 
   const { anomalies, recurring: recurringMerchants } = useInsights({
     history: people.shown, rows: filteredTransactions, range: dateRange, overrides: cat.overrides, categorized: cat.hasCategorized,
@@ -223,15 +226,11 @@ export function App({ saved = NOTHING_KEPT }: AppProps) {
             </p>
           </div>
         ) : (
+          // On a phone, a list first, with the chart a tap away; a tap on the list does what a click on the chart does
           sankeyData && (
             <ErrorBoundary>
-              <SankeyChart
-                data={sankeyData}
-                onSelect={listFromChart}
-                onToggle={openInChart}
-                onSort={sorting.open}
-                budgetOverlay={people.person === null ? budget.budgetOverlayMap : undefined}
-              />
+              <ResultsView data={sankeyData} title={VIEW_LABELS[activeLens]} {...chartClicks}
+                chart={<SankeyChart data={sankeyData} {...chartClicks} budgetOverlay={people.person === null ? budget.budgetOverlayMap : undefined} />} />
             </ErrorBoundary>
           )
         )}

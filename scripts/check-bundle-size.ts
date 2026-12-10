@@ -48,8 +48,12 @@ const MAX_DICT_CHUNK_GZIP_BYTES = 90 * 1024
 // first click: in a tab left open across a deploy, a lazy chunk is gone from the server, and the
 // menu holds Remove, Forget this visit, Forget my key and Delete my data, which must always work.
 // With it, the welcome screen's Delete my data and the menu's Whose. Measured on macOS (150514 B),
-// plus the 340 B above.
-const BASELINE_ENTRY_GZIP_BYTES = 150854
+// plus the 340 B above. Raised from 150854 for the transactions table as drawn and the phone's list:
+// lib/tableRows.ts and the table's row components, and lib/categoryRows.ts with the list
+// (CategoryList.tsx, ResultsView.tsx) that a phone shows in the chart's place, load with the page,
+// adding about 1.7 KB. Measured on macOS (152683 B), plus 259 B: main at ce17414 measured
+// 150938 B on macOS and 151197 B in CI.
+const BASELINE_ENTRY_GZIP_BYTES = 152942
 const MAX_ENTRY_GZIP_GROWTH_BYTES = 2048
 
 function kb(bytes: number): string {

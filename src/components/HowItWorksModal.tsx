@@ -1,29 +1,35 @@
 import { useEffect, useState } from 'react'
 import { API_KEY_GUIDE_PATH } from '../lib/pages'
 
+/** Screenshots of the example, each with what it shows for those who can't see it */
 const SLIDES = [
   {
-    src: '/images/imported-transactions.png',
+    src: '/images/auto-categorize.png',
+    alt: 'What came in, went out and is left over, over a chart of income flowing into spending categories, with Housing opened into its parts',
     title: 'See where your money flows',
     desc: 'A Sankey diagram turns your CSV exports into an instant picture of income sources vs. spending categories.',
   },
   {
-    src: '/images/auto-categorize.png',
+    src: '/images/imported-transactions.png',
+    alt: 'The transactions: each with its date, store, category and amount',
     title: 'Auto-categorize in seconds',
     desc: 'Most transactions sort themselves as your files load. Pick a category for a store once, or let Claude sort the rest.',
   },
   {
     src: '/images/auto-budget.png',
+    alt: 'A budget compared with what was spent, by income source and spending category',
     title: 'Build a budget from reality',
     desc: 'Generate a monthly budget from your actual spending patterns, then track against it next month.',
   },
   {
     src: '/images/us-tax-view.png',
+    alt: 'Spending by tax area, with the deductible total and Export for CPA',
     title: 'Tax deductions',
     desc: 'Switch to Tax deductions to spot deductible expenses and export a CPA-ready CSV in one click.',
   },
   {
     src: '/images/essentials-view.png',
+    alt: 'Spending as fixed essentials, variable essentials, easy cuts and discretionary, with Easy Cut opened',
     title: 'Needs and wants',
     desc: 'Needs and wants separates fixed commitments from variable and discretionary spending.',
   },
@@ -70,7 +76,7 @@ export function HowItWorksModal({ open, onClose }: HowItWorksModalProps) {
               <img
                 key={slide}
                 src={SLIDES[slide].src}
-                alt={SLIDES[slide].title}
+                alt={SLIDES[slide].alt}
                 className="hiw-carousel__img"
               />
               <button className="hiw-carousel__arrow hiw-carousel__arrow--prev" onClick={prev} aria-label="Previous">‹</button>
