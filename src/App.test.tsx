@@ -301,6 +301,57 @@ describe('App — offline-first categorization', () => {
     expect(screen.queryByText(notCsv)).not.toBeInTheDocument()
   })
 
+  describe('files dropped anywhere on the page', () => {
+    /** As a browser gives them: their type while dragged, and the files themselves only on the drop */
+    const files = (list: File[]) => ({ dataTransfer: { types: ['Files'], files: list } })
+
+    it('loads a CSV dropped outside the drop box, over the page shown while files are dragged, and names a PDF', async () => {
+      render(<App />)
+      const zone = screen.getByRole('button', { name: 'Drop CSV files here or click to browse' })
+      expect(screen.queryByText('Drop to add these files')).not.toBeInTheDocument()
+
+      fireEvent.dragEnter(document.body, files([]))
+      // Over the page for sighted users only: the drop box's button stays the way to add files
+      expect(screen.getByText('Drop to add these files').closest('[aria-hidden="true"]')).not.toBeNull()
+      expect(zone).toHaveClass('drop-zone--dragging')
+      // false: the default prevented, so the browser doesn't open the file in place of the app
+      expect(fireEvent.dragOver(document.body, files([]))).toBe(false)
+      expect(fireEvent.drop(document.body, files([loadSampleFile('bofa-credit-card.csv')]))).toBe(false)
+      expect(screen.queryByText('Drop to add these files')).not.toBeInTheDocument()
+      expect(zone).not.toHaveClass('drop-zone--dragging')
+      expect(await screen.findByText('1 file loaded')).toBeInTheDocument()
+
+      fireEvent.drop(document.body, files([new File(['%PDF-1.7'], 'statement.pdf', { type: 'application/pdf' })]))
+      expect(screen.getByText(/^statement\.pdf isn't a CSV file\./)).toBeInTheDocument()
+    })
+
+    it('ignores files dropped while others are read, still keeping them from the browser', async () => {
+      render(<App />)
+      fireEvent.drop(document.body, files([loadSampleFile('bofa-credit-card.csv')]))
+      expect(screen.getByText('Reading files…')).toBeInTheDocument()
+
+      fireEvent.dragEnter(document.body, files([]))
+      expect(screen.queryByText('Drop to add these files')).not.toBeInTheDocument()
+      expect(fireEvent.drop(document.body, files([loadSampleFile('chase-checking.csv')]))).toBe(false)
+
+      expect(await screen.findByText('1 file loaded')).toBeInTheDocument()
+      // Long enough for the second file to have loaded, had it been taken
+      await act(() => new Promise((done) => setTimeout(done, 200)))
+      expect(screen.getByText('1 file loaded')).toBeInTheDocument()
+    })
+
+    it('leaves text dragged into the transaction search to the browser', async () => {
+      const { container } = render(<App />)
+      await dropFile(container, loadSampleFile('bofa-credit-card.csv'))
+      const search = await screen.findByRole('searchbox')
+      const text = { dataTransfer: { types: ['text/plain'], files: [] } }
+      expect(fireEvent.dragEnter(search, text)).toBe(true)
+      expect(fireEvent.dragOver(search, text)).toBe(true)
+      expect(screen.queryByText('Drop to add these files')).not.toBeInTheDocument()
+      expect(fireEvent.drop(search, text)).toBe(true)
+    })
+  })
+
   it('shows "Categorize remaining N with Claude" only when a key is present and a remainder exists', async () => {
     storeApiKey('sk-ant-test-key', false)
     const { container } = render(<App />)

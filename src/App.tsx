@@ -14,7 +14,6 @@ import { BudgetPanel } from './components/BudgetPanel'
 import type { LensId } from './lib/lenses/types'
 import { exportTaxCSV } from './lib/lenses/export'
 import { getStoredApiKey } from './lib/apiKey'
-import { fetchDemoFile } from './lib/demoData'
 import type { ChartPick } from './lib/sankey'
 import { inRange } from './lib/dateRange'
 import { useCategorization } from './hooks/useCategorization'
@@ -26,16 +25,17 @@ import { useDateRange } from './hooks/useDateRange'
 import { useHiddenCategories } from './hooks/useHiddenCategories'
 import { useChart } from './hooks/useChart'
 import { useInsights } from './hooks/useInsights'
+import { useVisitActions } from './hooks/useVisitActions'
+import { usePageDrop } from './hooks/usePageDrop'
 import { SavedVisitNote } from './components/SavedVisitNote'
 import type { SavedVisit, VisitOnLoad } from './lib/savedVisit'
-import { clearCache } from './lib/categorizationCache'
-import { clearTaxCache } from './lib/lenses/taxCache'
 import { PeoplePanel } from './components/PeoplePanel'
 import { HowItWorksModal } from './components/HowItWorksModal'
 import { AnomalyInsights } from './components/AnomalyInsights'
 import { RecurringPanel } from './components/RecurringPanel'
 import { CategoryVisibilityToggle } from './components/CategoryVisibilityToggle'
 import { ErrorBoundary } from './components/ErrorBoundary'
+import { PageDropOverlay } from './components/PageDropOverlay'
 
 interface AppProps {
   /** The visit kept from last time (main.tsx loads it). Without one, nothing is kept */
@@ -97,72 +97,11 @@ export function App({ saved = NOTHING_KEPT }: AppProps) {
     setShowHowItWorks(false)
   }, [])
 
-  // Wipes the sample data + everything derived from it (date range, demo flag) so it can
-  // never linger mixed into a subsequent real import — used by both the drop path below and
-  // the explicit "Dismiss" button.
-  const resetDemoState = useCallback(() => {
-    cat.handleClearAll()
-    // The sample rows' tax answers would stand in for the user's own, and be kept with them
-    tax.reset()
-    setIsDemoMode(false)
-    clearDateRange()
-  }, [cat, tax, clearDateRange])
-
-  // Routes real drops/browses through the same handleFiles pipeline as the demo button. If a
-  // demo was active, the sample file is cleared first — otherwise it would merge unlabeled
-  // into the user's real data.
-  const handleDroppedFiles = useCallback((newFiles: File[]) => {
-    if (isDemoMode) resetDemoState()
-    cat.handleFiles(newFiles)
-  }, [cat, isDemoMode, resetDemoState])
-
-  const handleTryDemo = useCallback(async () => {
-    setDemoLoading(true)
-    cat.setError(null)
-    try {
-      const file = await fetchDemoFile()
-      await cat.handleFiles([file])
-      setIsDemoMode(true)
-    } catch (e) {
-      cat.setError(e instanceof Error ? e.message : 'Failed to load sample data')
-    } finally {
-      setDemoLoading(false)
-    }
-  }, [cat])
-
-  const handleDismissDemo = useCallback(() => {
-    cat.handleCancel()
-    resetDemoState()
-    setActiveLens('spending')
-  }, [cat, resetDemoState])
-
-  // Names are dropped with the files they were given for (usePeople); corrections and the budget
-  // are kept apart from the visit, and stay. Claude's answers for this tab go too: their keys hold
-  // the rows' descriptions and amounts
-  const handleForgetVisit = useCallback(() => {
-    cat.handleCancel()
-    cat.handleClearAll()
-    tax.reset()
-    clearCache()
-    clearTaxCache()
-    clearDateRange()
-    setActiveLens('spending')
-    keeping.forget().catch(() => cat.setError("This browser couldn't forget the saved visit. Try again, or clear this site's data."))
-  }, [cat, tax, keeping, clearDateRange])
-
-  const handleLensChange = useCallback(async (lens: LensId) => {
-    setActiveLens(lens)
-    if (lens === 'tax-us') {
-      const ok = await tax.fetchTaxResults(
-        cat.allTransactions,
-        apiKey,
-        cat.abortRef,
-        cat.setError,
-        cat.setAppState,
-      )
-      if (!ok) setActiveLens('spending')
-    }
-  }, [tax, cat.allTransactions, apiKey, cat.abortRef, cat.setError, cat.setAppState])
+  const actions = useVisitActions({
+    cat, tax, forgetKept: keeping.forget, apiKey, isDemoMode, setIsDemoMode, setDemoLoading, setActiveLens, clearDateRange,
+  })
+  const busy = cat.appState === 'categorizing' || cat.appState === 'loading' || demoLoading
+  const { dragging } = usePageDrop(actions.handleDroppedFiles, !busy)
 
   const { data: sankeyData, empty: sankeyIsEmpty, spendingCategories } = useChart({
     loaded: cat.allTransactions.length > 0, rows: filteredTransactions, overrides: cat.overrides, lens: activeLens,
@@ -205,18 +144,14 @@ export function App({ saved = NOTHING_KEPT }: AppProps) {
       <main className="app-main">
         <ApiKeyEntry onKey={handleApiKey} hasKey={!!apiKey} />
 
-        <DropZone
-          onFiles={handleDroppedFiles}
-          onRejected={cat.setError}
-          disabled={cat.appState === 'categorizing' || cat.appState === 'loading' || demoLoading}
-        />
+        <DropZone onFiles={actions.handleDroppedFiles} dragging={dragging} disabled={busy} />
 
         {cat.files.length === 0 && cat.appState !== 'loading' && (
           <div className="demo-prompt">
             <span className="demo-prompt__text">Don't have a CSV handy?</span>
             <button
               className="demo-prompt__btn"
-              onClick={handleTryDemo}
+              onClick={actions.handleTryDemo}
               disabled={demoLoading}
             >
               {demoLoading ? 'Loading sample data…' : 'Try with sample data'}
@@ -229,7 +164,7 @@ export function App({ saved = NOTHING_KEPT }: AppProps) {
             <span>
               Viewing sample data — a fictional household, not your real spending.
             </span>
-            <button className="demo-banner__dismiss" onClick={handleDismissDemo}>
+            <button className="demo-banner__dismiss" onClick={actions.handleDismissDemo}>
               Dismiss
             </button>
           </div>
@@ -289,7 +224,7 @@ export function App({ saved = NOTHING_KEPT }: AppProps) {
                 </span>
               </>
             )}
-            {!isDemoMode && <SavedVisitNote status={keeping.status} onForget={handleForgetVisit} />}
+            {!isDemoMode && <SavedVisitNote status={keeping.status} onForget={actions.handleForgetVisit} />}
           </div>
         )}
 
@@ -363,7 +298,7 @@ export function App({ saved = NOTHING_KEPT }: AppProps) {
         {cat.allTransactions.length > 0 && (
           <LensSwitcher
             active={activeLens}
-            onChange={handleLensChange}
+            onChange={actions.handleLensChange}
             taxReady={cat.hasCategorized && (!!apiKey || tax.taxResults !== null)}
             taxDisabledReason={
               !apiKey
@@ -539,6 +474,7 @@ export function App({ saved = NOTHING_KEPT }: AppProps) {
       </main>
 
       <HowItWorksModal open={showHowItWorks} onClose={handleCloseHowItWorks} />
+      <PageDropOverlay shown={dragging} />
     </div>
   )
 }
