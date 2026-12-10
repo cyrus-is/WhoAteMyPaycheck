@@ -47,6 +47,38 @@ describe('taxGroups', () => {
   })
 })
 
+describe('taxGroups with refunds', () => {
+  const row = (id: string, type: Transaction['type'], category: string, amount: number): Transaction =>
+    ({ id, date: new Date(2024, 2, 5), description: 'TEST', amount, type, category, subcategory: 'Misc', sourceFile: 'a.csv' })
+  const answer = (id: string, taxArea: TaxArea) => ({ id, taxArea, ambiguous: false })
+
+  it("puts a refund in the area holding the most of its category's purchases, whatever its own answer", () => {
+    const rows = [row('s1', 'debit', 'Shopping', 100), row('s2', 'debit', 'Shopping', 40), row('r', 'credit', 'Shopping', 30)]
+    const results = [answer('s1', 'schedule-c'), answer('s2', 'non-deductible'), answer('r', 'non-deductible')]
+    expect(taxGroups(rows, {}, results, {})).toEqual({ s1: 'Business Expenses', s2: 'Personal', r: 'Business Expenses' })
+  })
+
+  it("leaves a refund with its category when most of the category's purchases have no answer", () => {
+    const rows = [row('s1', 'debit', 'Shopping', 100), row('s2', 'debit', 'Shopping', 40), row('r', 'credit', 'Shopping', 30)]
+    expect(taxGroups(rows, {}, [answer('s2', 'schedule-c'), answer('r', 'schedule-c')], {})).toEqual({ s2: 'Business Expenses' })
+  })
+
+  it('keeps a refund in its own area only when its category has no purchases in the rows', () => {
+    const rows = [row('d', 'debit', 'Dining', 20), row('r', 'credit', 'Shopping', 30)]
+    expect(taxGroups(rows, {}, [answer('d', 'non-deductible'), answer('r', 'schedule-c')], {})).toEqual({ d: 'Personal', r: 'Business Expenses' })
+  })
+
+  it('places each refund against what the ones before it left, and follows corrections and picks', () => {
+    const rows = [
+      row('s1', 'debit', 'Shopping', 100), row('s2', 'debit', 'Dining', 90),
+      row('r1', 'credit', 'Shopping', 80), row('r2', 'credit', 'Shopping', 80),
+    ]
+    // s2 is corrected to Shopping; its area is the user's pick
+    const groups = taxGroups(rows, { s2: 'Shopping' }, [answer('s1', 'schedule-c'), answer('s2', 'schedule-c')], { s2: 'hsa-medical' })
+    expect(groups).toEqual({ s1: 'Business Expenses', s2: 'Medical / HSA', r1: 'Business Expenses', r2: 'Medical / HSA' })
+  })
+})
+
 describe('deductibleTotals', () => {
   const node = (id: string, value: number): SankeyNode => ({ id, label: id, value, color: '#000' })
 

@@ -2,6 +2,7 @@ import type { Transaction } from '../types'
 import { buildSankeyData } from '../sankey'
 import type { SankeyData, SankeyOptions } from '../sankey'
 import { displayCategory } from '../classification'
+import { isIncome } from '../spending'
 import { ESSENTIALS_COLORS, essentialsGroups } from './essentials'
 import { TAX_COLORS, deductibleTotals, taxGroups } from './taxAreas'
 import type { LensId, TaxArea, TaxResult } from './types'
@@ -15,8 +16,10 @@ export interface TaxAnswers {
 /**
  * The chart of the rows in a view: the spending categories, less those hidden; the Essentials
  * groups; or the tax areas, with what's deductible totalled. Hiding categories is the spending
- * view's: the others keep every row. Until the tax view has answers it draws the categories.
- * Every view counts what came in and went out the same way (see buildSankeyData).
+ * view's: the others keep every row. Hiding takes away spending only, so what came in is the same
+ * in every view, though the rows not sorted yet hold money in as well as spending. Until the tax
+ * view has answers it draws the categories. Every view counts what came in and went out the same
+ * way (see buildSankeyData).
  */
 export function lensChart(
   lens: LensId,
@@ -33,6 +36,9 @@ export function lensChart(
     const chart = buildSankeyData(rows, overrides, { groups: taxGroups(rows, overrides, tax.results, tax.picks), colors: TAX_COLORS })
     return { ...chart, ...deductibleTotals(chart.nodes) }
   }
-  const shown = lens !== 'spending' || hidden.size === 0 ? rows : rows.filter((tx) => !hidden.has(displayCategory(tx, overrides)))
+  const shown = lens !== 'spending' || hidden.size === 0 ? rows : rows.filter((tx) => {
+    const category = displayCategory(tx, overrides)
+    return !hidden.has(category) || isIncome(tx, category)
+  })
   return buildSankeyData(shown, overrides, { mode })
 }

@@ -65,8 +65,8 @@ const DEFAULT_HEIGHT = 500
 const MARGIN = { top: 10, right: 160, bottom: 10, left: 160 }
 const NODE_PADDING = 12
 
-/** Labels not in the usual color: Not sorted yet is muted, as its outline is, and Left over is green */
-const LABEL_COLORS: Partial<Record<NodeKind, string>> = { unsorted: '#cbd5e0', leftover: '#68d391' }
+/** Not sorted yet's label is muted, as its outline is */
+const UNSORTED_LABEL_COLOR = '#cbd5e0'
 /** The middle node and Left over are named in bold, Not sorted yet in italics */
 const labelWeight = (d: { kind?: NodeKind }) => (d.kind === 'hub' || d.kind === 'leftover' ? 600 : null)
 const labelStyle = (d: { kind?: NodeKind }) => (d.kind === 'unsorted' ? 'italic' : null)
@@ -297,7 +297,8 @@ export function SankeyChart({ data, onSelect, width = DEFAULT_WIDTH, height = DE
     const labels = nodeGroup
       .append('text')
       .attr('dy', '0.35em')
-      .attr('fill', (d) => LABEL_COLORS[d.kind ?? 'category'] ?? '#e2e8f0')
+      // Left over is named in its node's color
+      .attr('fill', (d) => (d.kind === 'leftover' ? d.color : d.kind === 'unsorted' ? UNSORTED_LABEL_COLOR : '#e2e8f0'))
       .attr('font-weight', labelWeight)
       .attr('font-style', labelStyle)
     if (compact) {

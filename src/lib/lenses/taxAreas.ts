@@ -1,7 +1,7 @@
 import type { Transaction } from '../types'
 import type { SankeyNode } from '../sankey'
 import { displayCategory } from '../classification'
-import { toCents } from '../spending'
+import { isIncome, toCents } from '../spending'
 import { TAX_AREAS } from './types'
 import type { TaxArea, TaxResult } from './types'
 
@@ -24,6 +24,11 @@ const DEDUCTIBLE = new Set((['schedule-a', 'schedule-c', 'form-2441', 'hsa-medic
 /**
  * The tax area each row is drawn under, by row id, named as the chart shows it: the user's pick,
  * else Claude's answer. A row with neither keeps its spending category; transfers aren't drawn.
+ *
+ * A refund goes where its category's purchases are, so it nets against them: to the area holding
+ * the most of that category's purchases in the rows, less the refunds already placed there, or to
+ * the category itself when most of them have no area. Only a refund whose category has no
+ * purchases in the rows keeps its own area.
  */
 export function taxGroups(
   rows: Transaction[],
@@ -33,10 +38,32 @@ export function taxGroups(
 ): Record<string, string> {
   const answers = new Map(results.map((r) => [r.id, r.taxArea]))
   const groups: Record<string, string> = {}
+  // Each category's purchases, by the node they're drawn under: an area's name, or the category's
+  const purchases = new Map<string, Map<string, number>>()
+  const refunds: { tx: Transaction; category: string }[] = []
   for (const tx of rows) {
-    if (displayCategory(tx, overrides) === 'Transfer') continue
+    const category = displayCategory(tx, overrides)
+    if (category === 'Transfer') continue
     const area = picks[tx.id] ?? answers.get(tx.id)
     if (area) groups[tx.id] = taxAreaName(area)
+    if (tx.type === 'credit') {
+      if (!isIncome(tx, category)) refunds.push({ tx, category })
+      continue
+    }
+    const byNode = purchases.get(category) ?? new Map<string, number>()
+    const node = groups[tx.id] ?? category
+    byNode.set(node, (byNode.get(node) ?? 0) + tx.amount)
+    purchases.set(category, byNode)
+  }
+  for (const { tx, category } of refunds) {
+    const byNode = purchases.get(category)
+    if (!byNode) continue
+    let node = ''
+    for (const [name, left] of byNode) if (node === '' || left > byNode.get(node)!) node = name
+    byNode.set(node, byNode.get(node)! - tx.amount)
+    // Area names are apart from the categories' (taxAreaName), so the category's own node has no area
+    if (node === category) delete groups[tx.id]
+    else groups[tx.id] = node
   }
   return groups
 }

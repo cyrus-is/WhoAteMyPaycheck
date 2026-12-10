@@ -35,6 +35,23 @@ describe('lensChart', () => {
     expect(hidden.totalExpenses).toBe(230)
   })
 
+  it('hides only spending: money in not sorted yet still came in, in every view', () => {
+    const withCredit = [...rows, tx('odd-in', 'QXJ DEPOSIT 7', 50, 'credit', 'Income', '')]
+    const hidden = new Set(['Uncategorized'])
+    for (const lens of ['spending', 'essentials', 'tax-us'] as const) {
+      const shown = lensChart(lens, withCredit, {}, NOTHING_HIDDEN, NO_TAX, 'simple')
+      const hiding = lensChart(lens, withCredit, {}, hidden, NO_TAX, 'simple')
+      expect(hiding.totalIncome).toBe(3050)
+      expect(hiding.nodes.filter((n) => n.kind === 'source')).toEqual(shown.nodes.filter((n) => n.kind === 'source'))
+    }
+    const hiding = lensChart('spending', withCredit, {}, hidden, NO_TAX, 'simple')
+    expect(spending(hiding)).toEqual({ Groceries: 200, Shopping: 75, Dining: 30 })
+    expect(hiding.nodes.find((n) => n.id === 'leftover')?.value).toBe(3050 - 305)
+    // A hidden category's refunds go with it
+    expect(spending(lensChart('spending', rows, {}, new Set(['Shopping']), NO_TAX, 'simple'))).not.toHaveProperty('Shopping')
+    expect(lensChart('spending', rows, {}, new Set(['Shopping']), NO_TAX, 'simple').totalIncome).toBe(3000)
+  })
+
   it('adds the subcategories in detailed mode', () => {
     const chart = lensChart('spending', rows, {}, NOTHING_HIDDEN, NO_TAX, 'detailed')
     expect(chart.nodes.map((n) => n.id)).toContain('sub:Groceries/Misc')

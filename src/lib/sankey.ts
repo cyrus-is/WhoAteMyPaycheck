@@ -64,8 +64,15 @@ export interface SankeyOptions {
 /** Income sources under this share of what came in fold into "Other Income", when there are more than 3 */
 export const INCOME_MERGE_SHARE = 0.02
 
-/** The middle node every flow passes through */
-const HUB = 'spending'
+/**
+ * The middle node every flow passes through, by what it's named for: what came in, or, when more
+ * went out than came in, what went out. Its two meanings have their own ids, so a pick of one is
+ * dropped when the chart turns into the other, as a pick of a node the chart no longer has is
+ */
+const HUB_IN = 'hub:income'
+const HUB_OUT = 'hub:out'
+/** The sources folded into "Other Income": an id no source's own (`income:<name>`) can be */
+const OTHER_INCOME = 'income-other'
 /** What came in and didn't go out, after the categories */
 const LEFT_OVER = 'leftover'
 /** When more went out than came in, the difference, beside the sources of income */
@@ -103,8 +110,9 @@ const SHORTFALL_COLOR = '#fc8181'
  * Rows count as flowTotals counts them, by the category each shows as (displayCategory): a refund
  * nets against its category, in whatever group the view puts it. Each category's refunds are
  * netted within its group, and a category its refunds bring to $0 or less there isn't drawn. So
- * the spending drawn equals flowTotals' wentOut, unless the view puts a category's refunds and its
- * purchases in different groups, as tax areas can: then the drawn total leaves those refunds out.
+ * the spending drawn equals flowTotals' wentOut when the view groups each category's refunds with
+ * its purchases (as taxGroups does): a group's refunds past its purchases of that category can't
+ * net against the category's purchases in another group.
  */
 export function buildSankeyData(
   transactions: Transaction[],
@@ -136,8 +144,9 @@ export function buildSankeyData(
   const links: SankeyLink[] = []
 
   // The middle node, named for its bigger side. Clicked, it lists that side's rows
+  const hub = short ? HUB_OUT : HUB_IN
   nodes.push({
-    id: HUB,
+    id: hub,
     label: short ? 'Went out' : 'Income',
     value: Math.max(cameIn, wentOut),
     color: HUB_COLOR,
@@ -146,14 +155,13 @@ export function buildSankeyData(
   })
 
   for (const source of incomeSources(income, cameIn)) {
-    const id = `income:${source.name}`
-    nodes.push({ id, label: source.name, value: source.amount, color: INCOME_COLOR, kind: 'source', transactionIds: source.ids })
-    links.push({ source: id, target: HUB, value: source.amount, transactionIds: source.ids })
+    nodes.push({ id: source.id, label: source.name, value: source.amount, color: INCOME_COLOR, kind: 'source', transactionIds: source.ids })
+    links.push({ source: source.id, target: hub, value: source.amount, transactionIds: source.ids })
   }
   if (short) {
     const value = toCents(wentOut - cameIn)
     nodes.push({ id: SHORTFALL, label: 'More than came in', value, color: SHORTFALL_COLOR, kind: 'shortfall' })
-    links.push({ source: SHORTFALL, target: HUB, value })
+    links.push({ source: SHORTFALL, target: hub, value })
   }
 
   for (const node of spending) {
@@ -164,7 +172,7 @@ export function buildSankeyData(
       id, label: categoryLabel(node.name), value: node.amount, color, kind,
       topVendors: topVendors(node.rows, overrides), transactionIds: node.ids,
     })
-    links.push({ source: HUB, target: id, value: node.amount, transactionIds: node.ids })
+    links.push({ source: hub, target: id, value: node.amount, transactionIds: node.ids })
     if (mode !== 'detailed') continue
     // A column of the category's subcategories; a row with none is under the category's own name
     for (const sub of subcategories(node.rows, overrides)) {
@@ -181,7 +189,7 @@ export function buildSankeyData(
   if (cameIn > wentOut) {
     const value = toCents(cameIn - wentOut)
     nodes.push({ id: LEFT_OVER, label: 'Left over', value, color: INCOME_COLOR, kind: 'leftover' })
-    links.push({ source: HUB, target: LEFT_OVER, value })
+    links.push({ source: hub, target: LEFT_OVER, value })
   }
 
   return { nodes, links, totalIncome: cameIn, totalExpenses: wentOut }
@@ -207,14 +215,24 @@ function drawnSpending(name: string, rows: Transaction[], overrides: Record<stri
   return { name, amount: toCents(amount), rows: drawn, ids: drawn.map((tx) => tx.id) }
 }
 
+/** A source of income, as the chart draws it */
+interface IncomeSource {
+  id: string
+  name: string
+  amount: number
+  ids: string[]
+}
+
 /**
  * What came in, by source, biggest first. With more than 3 sources, those under
- * INCOME_MERGE_SHARE of it fold into "Other Income", last.
+ * INCOME_MERGE_SHARE of it fold into "Other Income", last, under an id of its own: a source the
+ * bank names "Other Income" stays a node apart.
  */
-function incomeSources(income: Transaction[], cameIn: number): { name: string; amount: number; ids: string[] }[] {
+function incomeSources(income: Transaction[], cameIn: number): IncomeSource[] {
   const bySource = new Map<string, Transaction[]>()
   for (const tx of income) push(bySource, normalizeSource(tx.description), tx)
   const sources = [...bySource].map(([name, rows]) => ({
+    id: `income:${name}`,
     name,
     amount: rows.reduce((sum, tx) => sum + tx.amount, 0),
     ids: rows.map((tx) => tx.id),
@@ -224,6 +242,7 @@ function incomeSources(income: Transaction[], cameIn: number): { name: string; a
   const folded = sources.filter(small)
   if (folded.length === 0) return kept
   return [...kept, {
+    id: OTHER_INCOME,
     name: 'Other Income',
     amount: folded.reduce((sum, source) => sum + source.amount, 0),
     ids: folded.flatMap((source) => source.ids),
@@ -297,8 +316,8 @@ export function rowsOf(data: SankeyData, pick: ChartPick): ChartRows | null {
  * middle node every flow passes through ("Salary", "Dining", "Dining → Coffee Shop").
  */
 export function flowLabel(source: { id: string; label: string }, target: { id: string; label: string }): string {
-  if (source.id === HUB) return target.label
-  if (target.id === HUB) return source.label
+  if (source.id === HUB_IN || source.id === HUB_OUT) return target.label
+  if (target.id === HUB_IN || target.id === HUB_OUT) return source.label
   return `${source.label} → ${target.label}`
 }
 

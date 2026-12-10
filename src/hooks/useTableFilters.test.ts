@@ -36,7 +36,8 @@ describe('useTableFilters', () => {
 
   it('applies the search and category with a clicked flow, and clears all three', () => {
     const { result } = renderFilters(rows)
-    act(() => result.current.pick({ source: 'spending', target: 'cat:Dining' }))
+    // Nothing came in: the middle node is what went out
+    act(() => result.current.pick({ source: 'hub:out', target: 'cat:Dining' }))
     expect(result.current.flow?.label).toBe('Dining')
     act(() => result.current.setSearch('fuel'))
     expect(result.current.shown).toEqual([])
@@ -45,6 +46,20 @@ describe('useTableFilters', () => {
     expect(result.current.search).toBe('')
     expect(result.current.flow).toBeNull()
     expect(result.current.shown).toBe(rows)
+  })
+
+  it('drops a pick of the middle node once a correction turns it from what came in to what went out', () => {
+    const pay: Transaction = { ...tx('p', 'PAYROLL', 'Income'), type: 'credit', amount: 50 }
+    const shown = [pay, ...rows]
+    const { result, rerender } = renderHook(
+      ({ overrides }) => useTableFilters(shown, overrides, buildSankeyData(shown, overrides)),
+      { initialProps: { overrides: {} as Record<string, string> } },
+    )
+    act(() => result.current.pick({ source: 'hub:income' }))
+    expect(result.current.flow).toEqual({ label: 'Income', transactionIds: ['p'] })
+    rerender({ overrides: { p: 'Transfer' } })
+    expect(result.current.flow).toBeNull()
+    expect(result.current.shown).toBe(shown)
   })
 
   it('still offers the chosen category when no row shows under it any more', () => {
