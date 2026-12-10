@@ -301,6 +301,90 @@ describe('App — offline-first categorization', () => {
     expect(screen.queryByText(notCsv)).not.toBeInTheDocument()
   })
 
+  describe('files dropped anywhere on the page', () => {
+    /** As a browser gives them: their type while dragged, and the files themselves only on the drop */
+    const files = (list: File[]) => ({ dataTransfer: { types: ['Files'], files: list } })
+
+    it('loads a CSV dropped outside the drop box, over the page shown while files are dragged, and names a PDF', async () => {
+      render(<App />)
+      const zone = screen.getByRole('button', { name: 'Drop CSV files here or click to browse' })
+      expect(screen.queryByText('Drop to add these files')).not.toBeInTheDocument()
+
+      fireEvent.dragEnter(document.body, files([]))
+      // Over the page for sighted users only: the drop box's button stays the way to add files
+      expect(screen.getByText('Drop to add these files').closest('[aria-hidden="true"]')).not.toBeNull()
+      expect(zone).toHaveClass('drop-zone--dragging')
+      // false: the default prevented, so the browser doesn't open the file in place of the app
+      expect(fireEvent.dragOver(document.body, files([]))).toBe(false)
+      expect(fireEvent.drop(document.body, files([loadSampleFile('bofa-credit-card.csv')]))).toBe(false)
+      expect(screen.queryByText('Drop to add these files')).not.toBeInTheDocument()
+      expect(zone).not.toHaveClass('drop-zone--dragging')
+      expect(await screen.findByText('1 file loaded')).toBeInTheDocument()
+
+      fireEvent.drop(document.body, files([new File(['%PDF-1.7'], 'statement.pdf', { type: 'application/pdf' })]))
+      expect(screen.getByText(/^statement\.pdf isn't a CSV file\./)).toBeInTheDocument()
+    })
+
+    it('ignores files dropped while others are read, saying so, and still keeps them from the browser', async () => {
+      render(<App />)
+      fireEvent.drop(document.body, files([loadSampleFile('bofa-credit-card.csv')]))
+      expect(screen.getByText('Reading files…')).toBeInTheDocument()
+
+      fireEvent.dragEnter(document.body, files([]))
+      expect(screen.queryByText('Drop to add these files')).not.toBeInTheDocument()
+      expect(fireEvent.drop(document.body, files([loadSampleFile('chase-checking.csv')]))).toBe(false)
+      expect(screen.getByText("Still working on your files. Drop these again when it's done.")).toBeInTheDocument()
+
+      expect(await screen.findByText('1 file loaded')).toBeInTheDocument()
+      // Long enough for the second file to have loaded, had it been taken
+      await act(() => new Promise((done) => setTimeout(done, 200)))
+      expect(screen.getByText('1 file loaded')).toBeInTheDocument()
+    })
+
+    it('closes How it works on a drop, so the files show loaded', async () => {
+      render(<App />)
+      fireEvent.click(screen.getByRole('button', { name: 'How it works' }))
+      expect(screen.getByRole('dialog', { name: 'How WhoAteMyPaycheck works' })).toBeInTheDocument()
+
+      fireEvent.dragEnter(document.body, files([]))
+      fireEvent.drop(document.body, files([loadSampleFile('bofa-credit-card.csv')]))
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+      expect(await screen.findByText('1 file loaded')).toBeInTheDocument()
+    })
+
+    it("closes How it works on a drop while files are read, so the note that they weren't taken shows", async () => {
+      render(<App />)
+      fireEvent.drop(document.body, files([loadSampleFile('bofa-credit-card.csv')]))
+      fireEvent.click(screen.getByRole('button', { name: 'How it works' }))
+      fireEvent.drop(document.body, files([loadSampleFile('chase-checking.csv')]))
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+      expect(screen.getByText("Still working on your files. Drop these again when it's done.")).toBeInTheDocument()
+      expect(await screen.findByText('1 file loaded')).toBeInTheDocument()
+    })
+
+    it("leaves the logo dragged over the page to the browser, rather than naming favicon.svg", () => {
+      render(<App />)
+      const logo = document.querySelector('.app-header__logo') as HTMLImageElement
+      // Chrome says a drag of an image on the page carries files
+      fireEvent.dragStart(logo)
+      expect(fireEvent.dragEnter(document.body, files([]))).toBe(true)
+      expect(screen.queryByText('Drop to add these files')).not.toBeInTheDocument()
+      fireEvent.drop(document.body, files([new File(['<svg/>'], 'favicon.svg', { type: 'image/svg+xml' })]))
+      expect(screen.queryByText(/favicon\.svg/)).not.toBeInTheDocument()
+    })
+
+    it('leaves text dragged into the transaction search to the browser', async () => {
+      const { container } = render(<App />)
+      await dropFile(container, loadSampleFile('bofa-credit-card.csv'))
+      const search = await screen.findByRole('searchbox')
+      const text = { dataTransfer: { types: ['text/plain'], files: [] } }
+      expect(fireEvent.dragEnter(search, text)).toBe(true)
+      expect(fireEvent.dragOver(search, text)).toBe(true)
+      expect(screen.queryByText('Drop to add these files')).not.toBeInTheDocument()
+      expect(fireEvent.drop(search, text)).toBe(true)
+    })
+  })
+
   it('shows "Categorize remaining N with Claude" only when a key is present and a remainder exists', async () => {
     storeApiKey('sk-ant-test-key', false)
     const { container } = render(<App />)

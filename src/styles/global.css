@@ -85,7 +85,8 @@ body {
 }
 
 .drop-zone:hover,
-.drop-zone--dragging {
+.drop-zone--dragging,
+.page-drop__box {
   border-color: #63b3ed;
   background: #1e3a5f;
 }
@@ -100,7 +101,8 @@ body {
   margin-bottom: 12px;
 }
 
-.drop-zone__title {
+.drop-zone__title,
+.page-drop__text {
   font-size: 1.25rem;
   font-weight: 600;
   color: #f7fafc;
@@ -126,6 +128,36 @@ body {
 
 .drop-zone__btn:hover {
   background: #2b6cb0;
+}
+
+/* PageDropOverlay: the page dimmed under a lit drop box while files are dragged over it. The drag
+   passes through it to the page beneath, which takes the drop. Its colors are the drop box's own,
+   in the rules above */
+.page-drop {
+  position: fixed;
+  inset: 0;
+  z-index: 1100;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: rgba(0, 0, 0, 0.8);
+  pointer-events: none;
+}
+
+.page-drop__box {
+  width: 100%;
+  max-width: 32rem;
+  padding: 48px 24px;
+  border-width: 2px;
+  border-style: dashed;
+  border-radius: 12px;
+  text-align: center;
+}
+
+.page-drop__text {
+  margin: 0;
+  font-size: clamp(1.25rem, 5vw, 1.5rem);
 }
 
 /* RawTable */
