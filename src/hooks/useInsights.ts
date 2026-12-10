@@ -1,7 +1,6 @@
 import { useMemo } from 'react'
 import type { Transaction } from '../lib/types'
 import type { DateRange } from '../lib/dateRange'
-import type { LensId } from '../lib/lenses/types'
 import { detectAnomalies } from '../lib/anomaly'
 import { detectRecurring } from '../lib/recurring'
 
@@ -14,16 +13,16 @@ interface InsightsInput {
   overrides: Record<string, string>
   /** Whether any row is categorized yet: until then there are no insights */
   categorized: boolean
-  lens: LensId
 }
 
-/** The categories whose spending in view stands out from their history, and the recurring payments */
-export function useInsights({ history, rows, range, overrides, categorized, lens }: InsightsInput) {
+/**
+ * The categories whose spending in view stands out from their history, and the recurring payments.
+ * Both are by spending category, whichever view the chart shows, as the tabs they're in are.
+ */
+export function useInsights({ history, rows, range, overrides, categorized }: InsightsInput) {
   const anomalies = useMemo(
-    () => categorized && lens === 'spending'
-      ? detectAnomalies(history, rows, range, overrides)
-      : [],
-    [categorized, history, rows, range, overrides, lens],
+    () => (categorized ? detectAnomalies(history, rows, range, overrides) : []),
+    [categorized, history, rows, range, overrides],
   )
 
   // Recurring detection runs over all history (not the date-filtered view) so cadence

@@ -13,6 +13,7 @@ function Page({ ownRef = false }: { ownRef?: boolean }) {
       {popover.open && (
         <div {...popover.panel}>
           <button>Remove</button>
+          <button onClick={popover.close}>Choose</button>
         </div>
       )}
       <button>Elsewhere</button>
@@ -81,6 +82,16 @@ describe('usePopover', () => {
     act(() => screen.getByRole('button', { name: 'Elsewhere' }).focus())
     expect(panelOpen()).toBe(false)
     expect(screen.getByRole('button', { name: 'Elsewhere' })).toHaveFocus()
+  })
+
+  it('closes once a choice in it is made, giving the focus back to its button', () => {
+    render(<Page />)
+    fireEvent.click(files())
+    const choose = screen.getByRole('button', { name: 'Choose' })
+    choose.focus()
+    fireEvent.click(choose)
+    expect(panelOpen()).toBe(false)
+    expect(files()).toHaveFocus()
   })
 
   it('uses the ref it is given for its button, so another hook can hold the button too', () => {

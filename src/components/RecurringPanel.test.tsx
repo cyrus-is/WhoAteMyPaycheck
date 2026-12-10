@@ -18,9 +18,10 @@ function makeMerchant(overrides: Partial<RecurringMerchant> = {}): RecurringMerc
 }
 
 describe('RecurringPanel', () => {
-  it('renders nothing when there are no recurring merchants', () => {
-    const { container } = render(<RecurringPanel merchants={[]} />)
-    expect(container.firstChild).toBeNull()
+  it('says when nothing repeats, as the tab it is in shows it', () => {
+    render(<RecurringPanel merchants={[]} />)
+    expect(screen.getByText('No bills or subscriptions found. They show here once the same payment repeats.')).toBeInTheDocument()
+    expect(screen.queryByRole('table')).not.toBeInTheDocument()
   })
 
   it('shows the merchant list with cadence and amounts', () => {
@@ -41,6 +42,7 @@ describe('RecurringPanel', () => {
     ]} />)
     // 15.49 + (30 / 3) = 25.49
     expect(screen.getByText('$25.49')).toBeInTheDocument()
+    expect(screen.getByText(/^Together they come to/)).toHaveTextContent('Together they come to $25.49/mo')
   })
 
   it('normalizes weekly cadence into the monthly total', () => {

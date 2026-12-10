@@ -19,13 +19,13 @@ const SLIDES = [
   },
   {
     src: '/images/us-tax-view.png',
-    title: 'Tax deduction lens',
-    desc: 'Switch to the tax view to spot deductible expenses and export a CPA-ready CSV in one click.',
+    title: 'Tax deductions',
+    desc: 'Switch to Tax deductions to spot deductible expenses and export a CPA-ready CSV in one click.',
   },
   {
     src: '/images/essentials-view.png',
-    title: 'Needs vs. wants',
-    desc: 'The essentials lens separates fixed commitments from variable and discretionary spending.',
+    title: 'Needs and wants',
+    desc: 'Needs and wants separates fixed commitments from variable and discretionary spending.',
   },
 ]
 

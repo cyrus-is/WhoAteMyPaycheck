@@ -12,8 +12,11 @@ const CADENCE_LABELS: Record<RecurringMerchant['cadence'], string> = {
   quarterly: 'Quarterly',
 }
 
+/** The payments that repeat, in the Bills and subscriptions tab, whose name is the panel's title */
 export function RecurringPanel({ merchants }: RecurringPanelProps) {
-  if (merchants.length === 0) return null
+  if (merchants.length === 0) {
+    return <p className="recurring-panel__empty">No bills or subscriptions found. They show here once the same payment repeats.</p>
+  }
 
   // Total is built from averageAmount (not lastAmount) even for fixed merchants — intentionally
   // smooths one-off blips rather than jumping on a single payment; the per-row drift flag below
@@ -23,13 +26,13 @@ export function RecurringPanel({ merchants }: RecurringPanelProps) {
 
   return (
     <section className="recurring-panel">
-      <div className="recurring-panel__header">
-        <h2 className="recurring-panel__title">Recurring subscriptions</h2>
+      <p className="recurring-panel__header">
+        Together they come to{' '}
         <span className="recurring-panel__total">
           {formatMoney(monthlyTotal, { cents: true })}
           <span className="recurring-panel__total-unit">/mo</span>
         </span>
-      </div>
+      </p>
 
       {/* Scrolls on its own on a narrow screen, rather than widening the page */}
       <div className="recurring-table-scroll">

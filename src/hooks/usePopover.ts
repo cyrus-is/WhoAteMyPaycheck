@@ -3,6 +3,8 @@ import type { RefObject } from 'react'
 
 export interface Popover {
   open: boolean
+  /** Closes it and gives the focus back to the button, as a choice made in the panel does */
+  close: () => void
   /** For the button that opens and closes it */
   button: {
     ref: RefObject<HTMLButtonElement | null>
@@ -52,6 +54,10 @@ export function usePopover(buttonRef?: RefObject<HTMLButtonElement | null>): Pop
 
   return {
     open,
+    close: () => {
+      setOpen(false)
+      button.current?.focus()
+    },
     button: { ref: button, onClick: () => setOpen((was) => !was), 'aria-expanded': open, 'aria-controls': open ? id : undefined },
     panel: { ref: panel, id },
   }

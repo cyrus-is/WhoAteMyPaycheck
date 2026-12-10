@@ -2,7 +2,7 @@
  * Component test for offline-first categorization + partial Sankey rendering
  * (docs/classification-improvement-fable.md §2.C, docs/product-review-fable.md §5 PR-2).
  */
-import { describe, it, expect, vi, beforeAll, beforeEach, afterAll, afterEach } from 'vitest'
+import { describe, it, expect, vi, beforeAll, beforeEach, afterAll, afterEach, onTestFinished } from 'vitest'
 import { act, render, screen, fireEvent, waitFor, configure, within } from '@testing-library/react'
 import '@testing-library/jest-dom/vitest'
 import { readFileSync } from 'fs'
@@ -17,6 +17,7 @@ import { DEMO_ANSWERS_PATH, DEMO_SAMPLE_PATH } from './lib/demoData'
 import { unsortedSummary } from './lib/unsorted'
 import { classifyOffline } from './lib/classifyOffline'
 import { formatMoney } from './lib/money'
+import { flowTotals } from './lib/spending'
 import { storeApiKey } from './lib/apiKey'
 import { StrictMode } from 'react'
 import type { VisitOnLoad } from './lib/savedVisit'
@@ -93,6 +94,33 @@ async function expectedSortLine(filename: string): Promise<string> {
 /** The Not sorted yet line's text */
 const sortLine = () => screen.getByText(/^Not sorted yet:/).closest('p')
 
+/** Came in, Went out and Left over of a sample file, as the lib counts them from the same rows */
+async function expectedTotals(filename: string): Promise<string[]> {
+  await loadMerchantDict()
+  const { headers, rows } = parseCsvText(decodeCsv(new Uint8Array(readFileSync(resolve(__dirname, '../sample-data', filename)))))
+  const { transactions } = parseTransactions(filename, rows, detectFormat(headers, rows))
+  const [file] = classifyOffline([{ id: 'f', name: filename, rawHeaders: headers, transactions }])
+  const { cameIn, wentOut } = flowTotals(file.transactions, {})
+  return [cameIn, wentOut, cameIn - wentOut].map((amount) => formatMoney(amount, { cents: false }))
+}
+
+/** Came in, Went out and Left over, as the page shows them */
+const moneyTotals = () => [...document.querySelectorAll('.money-totals .money-totals__value')].map((v) => v.textContent)
+/** A view, from the row of controls */
+const showView = (name: 'Where it went' | 'Needs and wants' | 'Tax deductions') =>
+  fireEvent.click(within(screen.getByRole('group', { name: 'View' })).getByRole('button', { name }))
+/** The period button, named for the days in view */
+const periodButton = () => screen.getByRole('button', { name: /^Period: / })
+/** A quick pick of the period picker, which it opens to */
+function pickPeriod(name: 'All time' | 'Last year' | 'Last 3 months' | 'Last month') {
+  fireEvent.click(periodButton())
+  fireEvent.click(screen.getByRole('button', { name }))
+}
+/** Opens a tab under the chart */
+const openTab = (name: 'Transactions' | 'Bills and subscriptions' | 'Budget') => fireEvent.click(screen.getByRole('tab', { name }))
+/** The Categories popover in the row of controls, opened */
+const openCategories = () => fireEvent.click(screen.getByRole('button', { name: /^Categories/ }))
+
 async function dropFile(container: HTMLElement, file: File) {
   const input = container.querySelector('input[type="file"]') as HTMLInputElement
   Object.defineProperty(input, 'files', { value: [file], configurable: true })
@@ -165,6 +193,7 @@ describe('App — offline-first categorization', () => {
     fireEvent.change(checking, { target: { value: 'John Doe' } })
     fireEvent.blur(checking)
     const whose = screen.getByRole('combobox', { name: 'Whose spending' })
+    openTab('Budget')
     expect(screen.getByRole('button', { name: /generate budget/i })).toBeInTheDocument()
     const recurring = () => container.querySelector('.recurring-panel')?.textContent ?? ''
     expect(recurring()).toMatch(/notion/i)
@@ -186,7 +215,7 @@ describe('App — offline-first categorization', () => {
     expect(recurring()).toMatch(/rent payment/i)
 
     // Insights measure John's months against John's own average, not the household's
-    fireEvent.click(screen.getByRole('button', { name: 'Last 3 months' }))
+    pickPeriod('Last 3 months')
     const insights = container.querySelector('.anomaly-insights')!.textContent
     expect(insights).toMatch(/Groceries/)
     expect(insights).not.toMatch(/Travel/)
@@ -202,14 +231,56 @@ describe('App — offline-first categorization', () => {
 
   it('keeps an All time date range following the data as a second file is added', async () => {
     const { container } = render(<App />)
-    const range = () => [...container.querySelectorAll<HTMLInputElement>('input[type="date"]')].map((i) => i.value)
 
     await dropFile(container, loadSampleFile('amex-gold.csv'))
-    await waitFor(() => expect(range()).toEqual(['2024-01-04', '2024-12-27']))
+    await waitFor(() => expect(periodButton()).toHaveAccessibleName('Period: Jan 4 to Dec 27, 2024'))
 
     // The checking file starts earlier and ends later: an All time view grows to show all of it
     await dropFile(container, loadSampleFile('chase-checking.csv'))
-    await waitFor(() => expect(range()).toEqual(['2024-01-01', '2024-12-31']))
+    await waitFor(() => expect(periodButton()).toHaveAccessibleName('Period: Jan 1 to Dec 31, 2024'))
+    fireEvent.click(periodButton())
+    expect(screen.getByLabelText('From')).toHaveValue('2024-01-01')
+    expect(screen.getByLabelText('To')).toHaveValue('2024-12-31')
+  })
+
+  it('shows each quick pick and days typed in From and To, in the chart, the table and the totals', async () => {
+    const { container } = render(<App />)
+    await dropFile(container, loadSampleFile('chase-checking.csv'))
+    await waitFor(() => expect(periodButton()).toHaveAccessibleName('Period: Jan 1 to Dec 31, 2024'))
+    const all = rowsInView()
+    const allTotals = moneyTotals()
+
+    pickPeriod('Last month')
+    expect(periodButton()).toHaveAccessibleName('Period: Dec 1 to Dec 31, 2024')
+    // Closed, the focus back on its button
+    expect(screen.queryByRole('button', { name: 'Last month' })).not.toBeInTheDocument()
+    expect(periodButton()).toHaveFocus()
+    const december = rowsInView()
+    expect(december).toBeLessThan(all)
+    expect(moneyTotals()).not.toEqual(allTotals)
+
+    pickPeriod('Last 3 months')
+    expect(periodButton()).toHaveAccessibleName('Period: Oct 1 to Dec 31, 2024')
+    expect(rowsInView()).toBeGreaterThan(december)
+
+    // A year of data: Last year is all of it, which All time names
+    pickPeriod('Last year')
+    expect(periodButton()).toHaveAccessibleName('Period: Jan 1 to Dec 31, 2024')
+    fireEvent.click(periodButton())
+    expect(screen.getByRole('button', { name: 'All time' })).toHaveAttribute('aria-pressed', 'true')
+
+    fireEvent.change(screen.getByLabelText('From'), { target: { value: '2024-12-01' } })
+    expect(rowsInView()).toBe(december)
+    expect(periodButton()).toHaveAccessibleName('Period: Dec 1 to Dec 31, 2024')
+    expect(screen.getByRole('button', { name: 'Last month' })).toHaveAttribute('aria-pressed', 'true')
+    fireEvent.change(screen.getByLabelText('To'), { target: { value: '2024-12-15' } })
+    expect(rowsInView()).toBeLessThan(december)
+    expect(screen.queryAllByRole('button', { pressed: true }).filter((b) => b.closest('.period-picker'))).toEqual([])
+
+    // Still open, as it is for typing days
+    fireEvent.click(screen.getByRole('button', { name: 'All time' }))
+    expect(rowsInView()).toBe(all)
+    expect(moneyTotals()).toEqual(allTotals)
   })
 
   describe('east of UTC', () => {
@@ -223,11 +294,11 @@ describe('App — offline-first categorization', () => {
     it("shows the file's first and last days, and All time keeps every row", async () => {
       expect(new Date(2024, 0, 1).getTimezoneOffset()).toBe(-540)
       const { container } = render(<App />)
-      const range = () => [...container.querySelectorAll<HTMLInputElement>('input[type="date"]')].map((i) => i.value)
 
       await dropFile(container, loadSampleFile('amex-gold.csv'))
-      await waitFor(() => expect(range()).toEqual(['2024-01-04', '2024-12-27']))
-      expect(screen.getByRole('button', { name: 'All time' })).toHaveClass('date-filter__btn--active')
+      await waitFor(() => expect(periodButton()).toHaveAccessibleName('Period: Jan 4 to Dec 27, 2024'))
+      fireEvent.click(periodButton())
+      expect(screen.getByRole('button', { name: 'All time' })).toHaveAttribute('aria-pressed', 'true')
       // Every row in view: the rows on the last day too
       const loaded = Number(filesButton(1).textContent!.match(/, (\d+) transactions/)![1])
       expect(rowsInView()).toBe(loaded)
@@ -280,7 +351,8 @@ describe('App — offline-first categorization', () => {
     const { container } = render(<App />)
     await dropFile(container, new File([csv], 'synthetic-refund.csv', { type: 'text/csv' }))
 
-    fireEvent.click(await screen.findByRole('button', { name: /Filter categories/ }))
+    await screen.findByRole('button', { name: /^Categories/ })
+    openCategories()
     // The $120 purchase less its $45 refund, as the chart draws Shopping
     const shopping = screen.getByRole('checkbox', { name: /^Shopping\s*\$75$/ })
     expect(screen.getByRole('checkbox', { name: /^Dining\s*\$30$/ })).toBeChecked()
@@ -288,7 +360,16 @@ describe('App — offline-first categorization', () => {
     // Hidden from the chart, it is still listed with its total, to be shown again
     fireEvent.click(shopping)
     await waitFor(() => expect(screen.getByRole('checkbox', { name: /^Shopping\s*\$75$/ })).not.toBeChecked())
-    expect(screen.getByText('1 hidden')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Categories 1 hidden' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /^List the \d+ transactions? in Shopping$/ })).not.toBeInTheDocument()
+    // Taken off the chart only: what went out still counts it
+    expect(moneyTotals()).toEqual(['$0', '$105', '−$105'])
+    // Kept for the next visit
+    expect(JSON.parse(localStorage.getItem('whoatemypaycheck:hidden-categories')!)).toEqual(['Shopping'])
+
+    fireEvent.click(screen.getByRole('checkbox', { name: /^Shopping\s*\$75$/ }))
+    expect(await screen.findByRole('button', { name: /^List the \d+ transactions? in Shopping$/ })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Categories' })).toBeInTheDocument()
   })
 
   it('gives the same totals in Essentials as in Spending: a refund nets against its group, not as income', async () => {
@@ -300,16 +381,20 @@ describe('App — offline-first categorization', () => {
     ].join('\n')
     const { container } = render(<App />)
     await dropFile(container, new File([csv], 'synthetic-refund.csv', { type: 'text/csv' }))
-    const totals = () => [...container.querySelectorAll('.sankey-summary__value')].map((v) => v.textContent)
-    await waitFor(() => expect(totals()).toHaveLength(3))
-    const spending = totals()
-    expect(spending.slice(0, 2)).toEqual(['$0.00', '$105.00'])
-    // Nothing came in: the middle node is what went out, and the difference is drawn beside it
+    await waitFor(() => expect(moneyTotals()).toHaveLength(3))
+    // Nothing came in: what's left over is below zero, and says so
+    expect(moneyTotals()).toEqual(['$0', '$105', '−$105'])
+    expect(screen.getByText('Spent more than came in')).toBeInTheDocument()
+    // The middle node is what went out, and the difference is drawn beside it
     expect(container.querySelector('.sankey-wrap svg')?.textContent).toMatch(/Went out \$105.*More than came in \$105/)
 
-    fireEvent.click(screen.getByRole('button', { name: 'Essentials' }))
+    showView('Needs and wants')
     expect(await screen.findByRole('button', { name: 'List the 2 transactions in Discretionary' })).toBeInTheDocument()
-    expect(totals()).toEqual(spending)
+    expect(moneyTotals()).toEqual(['$0', '$105', '−$105'])
+    // And in Tax deductions, before it has answers
+    showView('Tax deductions')
+    expect(await screen.findByRole('heading', { name: 'Find tax deductions with AI' })).toBeInTheDocument()
+    expect(moneyTotals()).toEqual(['$0', '$105', '−$105'])
   })
 
   it('still lists a hidden category whose refunds bring it to $0, so it can be shown again', async () => {
@@ -323,9 +408,10 @@ describe('App — offline-first categorization', () => {
     const { container } = render(<App />)
     await dropFile(container, new File([csv], 'synthetic-refund.csv', { type: 'text/csv' }))
 
-    fireEvent.click(await screen.findByRole('button', { name: /Filter categories/ }))
+    await screen.findByRole('button', { name: /^Categories/ })
+    openCategories()
     expect(screen.getByRole('checkbox', { name: /^Shopping\s*\$0$/ })).not.toBeChecked()
-    expect(screen.getByText('1 hidden')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Categories 1 hidden' })).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Show all' }))
     // Shown again, its refunds cancel it: not drawn, so not listed
     await waitFor(() => expect(screen.queryByRole('checkbox', { name: /^Shopping/ })).toBeNull())
@@ -518,7 +604,7 @@ describe('App — offline-first categorization', () => {
     for (const pick of screen.getAllByRole('combobox', { name: /^Category for / })) fireEvent.change(pick, { target: { value: 'Health' } })
     fireEvent.click(screen.getByRole('button', { name: 'Done for now' }))
     expect(screen.queryByRole('button', { name: 'Sort them' })).not.toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Spending' })).toHaveFocus()
+    expect(screen.getByRole('button', { name: 'Where it went' })).toHaveFocus()
   })
 
   it("offers no second run of Claude's while one is going, on either card", async () => {
@@ -538,7 +624,7 @@ describe('App — offline-first categorization', () => {
     await waitFor(() => expect(anthropicCalls()).toBeGreaterThan(0))
     const sorting = anthropicCalls()
     fireEvent.click(screen.getByRole('button', { name: 'Done for now' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Tax (US)' }))
+    showView('Tax deductions')
     expect(await screen.findByText("Claude is busy sorting your transactions. You can start this once it's done.")).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Look for deductions with Claude' })).not.toBeInTheDocument()
     expect(anthropicCalls()).toBe(sorting)
@@ -548,7 +634,7 @@ describe('App — offline-first categorization', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Look for deductions with Claude' }))
     expect(await screen.findByText(/^Looking for deductions… 0\/\d+$/)).toBeInTheDocument()
     // On the Spending view, its progress stands in for the Sort them line: the chart's node opens the screen
-    fireEvent.click(screen.getByRole('button', { name: 'Spending' }))
+    showView('Where it went')
     expect(await screen.findByText(/^Looking for deductions… 0\/\d+$/)).toBeInTheDocument()
     fireEvent.click(await screen.findByRole('button', { name: /^Sort the \d+ transactions? not sorted yet$/ }))
     expect(await screen.findByText("Claude is busy finding tax deductions. You can start this once it's done.")).toBeInTheDocument()
@@ -565,12 +651,12 @@ describe('App — offline-first categorization', () => {
     const { container } = render(<App />)
     await dropFile(container, loadSampleFile('bofa-credit-card.csv'))
     await findFilesButton(1)
-    fireEvent.click(screen.getByRole('button', { name: 'Tax (US)' }))
+    showView('Tax deductions')
     expect(await screen.findByRole('heading', { name: 'Find tax deductions with AI' })).toBeInTheDocument()
     expect(screen.getByText(/Claude, an AI from Anthropic/)).toHaveTextContent(
       /can look through your \d+ transactions for the ones that may be tax deductions/,
     )
-    expect(screen.getByRole('button', { name: 'Tax (US)' })).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByRole('button', { name: 'Tax deductions' })).toHaveAttribute('aria-pressed', 'true')
     expect(container.querySelector('.sankey-wrap svg')).not.toBeInTheDocument()
     expect(fetchSpy).not.toHaveBeenCalled()
 
@@ -587,7 +673,140 @@ describe('App — offline-first categorization', () => {
     // It stays on the tax view and says why, ready to try again
     expect(await screen.findByText(/invalid x-api-key/)).toBeInTheDocument()
     expect(await screen.findByRole('button', { name: 'Look for deductions with Claude' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Tax (US)' })).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByRole('button', { name: 'Tax deductions' })).toHaveAttribute('aria-pressed', 'true')
+  })
+})
+
+describe('App — the results: totals, controls and tabs', () => {
+  beforeEach(() => {
+    vi.stubGlobal('localStorage', createMemoryStorage())
+    vi.stubGlobal('sessionStorage', createMemoryStorage())
+    vi.stubGlobal('fetch', vi.fn(() => Promise.reject(new Error('unexpected network request in test'))))
+  })
+
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    vi.restoreAllMocks()
+  })
+
+  it("shows what came in, went out and is left over as the lib counts them, the same in every view and with a category hidden", async () => {
+    const expected = await expectedTotals('chase-checking.csv')
+    const { container } = render(<App />)
+    await dropFile(container, loadSampleFile('chase-checking.csv'))
+    await waitFor(() => expect(moneyTotals()).toEqual(expected))
+    // Above the chart
+    const totals = container.querySelector('.money-totals')!
+    expect(totals.compareDocumentPosition(container.querySelector('.sankey-wrap')!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(screen.queryByText('Spent more than came in')).not.toBeInTheDocument()
+
+    showView('Needs and wants')
+    expect(await screen.findByRole('button', { name: 'Needs and wants', pressed: true })).toBeInTheDocument()
+    expect(moneyTotals()).toEqual(expected)
+    showView('Tax deductions')
+    expect(await screen.findByRole('heading', { name: 'Find tax deductions with AI' })).toBeInTheDocument()
+    expect(moneyTotals()).toEqual(expected)
+
+    showView('Where it went')
+    openCategories()
+    fireEvent.click(screen.getByRole('checkbox', { name: /^Housing/ }))
+    expect(screen.queryByRole('button', { name: /Housing$/ })).not.toBeInTheDocument()
+    expect(moneyTotals()).toEqual(expected)
+  })
+
+  it('lists the rows of a flow clicked in the Transactions tab, opening it and scrolling to it', async () => {
+    // jsdom has no scrolling: the tabs scrolled to are noted
+    const scrolled: Element[] = []
+    Object.defineProperty(Element.prototype, 'scrollIntoView', {
+      configurable: true,
+      value(this: Element) {
+        scrolled.push(this)
+      },
+    })
+    onTestFinished(() => {
+      delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView
+    })
+    const { container } = render(<App />)
+    await dropFile(container, loadSampleFile('chase-checking.csv'))
+    await findFilesButton(1)
+    expect(screen.getByRole('tab', { name: 'Transactions' })).toHaveAttribute('aria-selected', 'true')
+    openTab('Bills and subscriptions')
+    expect(screen.getByRole('tabpanel', { name: 'Bills and subscriptions' })).toHaveTextContent(/Together they come to/)
+    expect(screen.queryByRole('searchbox')).not.toBeInTheDocument()
+
+    // A flow, which only the mouse clicks: the one from the middle node to Left over has no rows,
+    // so a flow into a category
+    const flow = [...container.querySelectorAll<SVGPathElement>('.sankey-wrap svg path')].find((path) => /^Income → /.test(path.textContent ?? '') && path.style.cursor === 'pointer')!
+    const category = flow.textContent!.match(/^Income → (.+)\n/)![1]
+    fireEvent.click(flow)
+    expect(screen.getByRole('tab', { name: 'Transactions' })).toHaveAttribute('aria-selected', 'true')
+    expect(screen.getByRole('searchbox')).toBeVisible()
+    expect(screen.getByRole('button', { name: `Stop showing only ${category}` })).toBeInTheDocument()
+    expect(scrolled).toEqual([container.querySelector('.result-tabs')])
+
+    // A node that lists its rows does the same
+    openTab('Budget')
+    fireEvent.click(screen.getByRole('button', { name: /^List the \d+ transactions in Income$/ }))
+    expect(screen.getByRole('tab', { name: 'Transactions' })).toHaveAttribute('aria-selected', 'true')
+    expect(scrolled).toHaveLength(2)
+  })
+
+  it('moves between the tabs from the keyboard, keeping each as it was left', async () => {
+    const { container } = render(<App />)
+    await dropFile(container, loadSampleFile('chase-checking.csv'))
+    await findFilesButton(1)
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'zelle' } })
+    const transactions = screen.getByRole('tab', { name: 'Transactions' })
+    transactions.focus()
+    fireEvent.keyDown(transactions, { key: 'ArrowRight' })
+    expect(screen.getByRole('tab', { name: 'Bills and subscriptions' })).toHaveFocus()
+    fireEvent.keyDown(document.activeElement!, { key: 'ArrowRight' })
+    expect(screen.getByRole('tab', { name: 'Budget' })).toHaveFocus()
+    expect(screen.getByRole('button', { name: 'Generate Budget' })).toBeVisible()
+    fireEvent.keyDown(document.activeElement!, { key: 'Home' })
+    expect(transactions).toHaveFocus()
+    expect(screen.getByRole('searchbox')).toHaveValue('zelle')
+  })
+
+  it('switches the budget limits on the chart from the Budget tab, and keeps them on with another tab open', async () => {
+    const { container } = render(<App />)
+    await dropFile(container, loadSampleFile('chase-checking.csv'))
+    await findFilesButton(1)
+    const limits = () => container.querySelectorAll('.sankey-wrap .budget-overlay rect').length
+    openTab('Budget')
+    fireEvent.click(screen.getByRole('button', { name: 'Generate Budget' }))
+    const overlay = screen.getByRole('checkbox', { name: 'Show budget limits on chart' })
+    expect(limits()).toBe(0)
+
+    fireEvent.click(overlay)
+    await waitFor(() => expect(limits()).toBeGreaterThan(0))
+    openTab('Transactions')
+    expect(limits()).toBeGreaterThan(0)
+
+    // Drawn only in Where it went: the tab says so in another view
+    showView('Needs and wants')
+    expect(limits()).toBe(0)
+    openTab('Budget')
+    expect(screen.getByText("They're drawn in Where it went.")).toBeVisible()
+    showView('Where it went')
+    await waitFor(() => expect(limits()).toBeGreaterThan(0))
+
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Show budget limits on chart' }))
+    await waitFor(() => expect(limits()).toBe(0))
+  })
+
+  it('puts the spending insights at the top of the Budget tab, in every view', async () => {
+    const { container } = render(<App />)
+    await dropFile(container, loadSampleFile('chase-checking.csv'))
+    await findFilesButton(1)
+    // A month that stands out from the rest of the year
+    pickPeriod('Last month')
+    openTab('Budget')
+    const panel = screen.getByRole('tabpanel', { name: 'Budget' })
+    const insights = container.querySelector('.anomaly-insights')!
+    expect(panel).toContainElement(insights as HTMLElement)
+    expect(panel.querySelector('.budget-tab')!.firstElementChild).toBe(insights)
+    showView('Needs and wants')
+    expect(container.querySelector('.anomaly-insights')).toBeVisible()
   })
 })
 
@@ -853,7 +1072,7 @@ describe('App — demo mode', () => {
     expect(document.querySelector('.sankey-wrap svg')?.textContent).not.toMatch(/Not sorted yet/)
 
     // Its tax view needs no key: it has its own answers
-    fireEvent.click(screen.getByRole('button', { name: 'Tax (US)' }))
+    showView('Tax deductions')
     expect(await screen.findByRole('button', { name: 'Export for CPA' })).toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: 'Find tax deductions with AI' })).not.toBeInTheDocument()
     expect(fetchSpy.mock.calls.every(([url]) => url === DEMO_SAMPLE_PATH || url === DEMO_ANSWERS_PATH)).toBe(true)
@@ -949,6 +1168,8 @@ describe('App — demo mode', () => {
       expect(screen.getByText('Example, not saved')).toBeInTheDocument()
     })
 
+    openTab('Budget')
+    expect(screen.getByRole('heading', { name: 'Budget' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /Generate Budget/ })).not.toBeInTheDocument()
   })
 
@@ -1040,7 +1261,7 @@ describe('App — saving between visits', () => {
     // Two people named, the card member and John Doe: there is a choice between them again
     expect(screen.getByRole('combobox', { name: 'Whose spending' })).toBeInTheDocument()
     // The tax answers kept need no API key (none is kept from the last visit) to be seen
-    fireEvent.click(screen.getByRole('button', { name: 'Tax (US)' }))
+    showView('Tax deductions')
     expect(await screen.findByRole('button', { name: 'Export for CPA' })).toBeInTheDocument()
     expect(fetchSpy).not.toHaveBeenCalled()
 
@@ -1082,7 +1303,7 @@ describe('App — saving between visits', () => {
       ambiguous: false,
     }))
     const { container } = render(<App saved={{ ...saved, visit: { ...saved.visit!, taxResults } }} />)
-    fireEvent.click(screen.getByRole('button', { name: 'Tax (US)' }))
+    showView('Tax deductions')
 
     const node = await screen.findByRole('button', { name: "Show what's in Business Expenses" })
     expect(node.getAttribute('fill')).toBe(TAX_AREAS.find((a) => a.id === 'schedule-c')!.color)
@@ -1090,10 +1311,15 @@ describe('App — saving between visits', () => {
     expect(screen.getByRole('button', { name: "Show what's in Personal" }).getAttribute('opacity')).toBe('0.5')
     expect(container.querySelector('.sankey-wrap svg')?.textContent).not.toMatch(/schedule-c|non-deductible/)
     const money = (n: number) => `$${n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
-    expect(screen.getByText('Total Deductible').nextElementSibling?.textContent).toBe(money(business[0].amount + business[1].amount))
+    // The deductible total is in the tax panel, between the chart and the tabs
+    const panel = await screen.findByRole('region', { name: 'Tax deductions' })
+    expect(within(panel).getByText('Total deductible').nextElementSibling?.textContent).toBe(money(business[0].amount + business[1].amount))
     // The rest is totalled under the name its node shows
     expect(screen.queryByText('Non-Deductible')).not.toBeInTheDocument()
-    expect(container.querySelector('.sankey-summary__item--expense')?.textContent).toMatch(/^Personal\$[1-9][\d,]*\.\d\d$/)
+    expect(within(panel).getByText('Personal', { selector: 'dt' }).nextElementSibling?.textContent).toMatch(/^\$[1-9][\d,]*\.\d\d$/)
+    expect(within(panel).getByRole('button', { name: 'Export for CPA' })).toBeInTheDocument()
+    expect(container.querySelector('.sankey-wrap')!.compareDocumentPosition(panel) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(panel.compareDocumentPosition(screen.getByRole('tablist')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     expect(container.textContent).toContain("Click a flow or a category to list its transactions. A category also opens to show what's in it.")
 
     // Opening it lists its rows
@@ -1204,7 +1430,8 @@ describe('App — the budget with the sample data', () => {
 
     sendSample()
     expect(await screen.findByText('Example, not saved')).toBeInTheDocument()
-    expect(screen.getByText(sampleMessage)).toBeInTheDocument()
+    openTab('Budget')
+    expect(screen.getByText(sampleMessage)).toBeVisible()
     expect(screen.queryByRole('button', { name: /Generate Budget/ })).not.toBeInTheDocument()
   })
 })

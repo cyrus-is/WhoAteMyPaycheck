@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, it, expect, vi } from 'vitest'
 import { IDBFactory } from 'fake-indexeddb'
 import type { LoadedFile, Transaction } from './types'
-import { NO_RANGE, dataBounds, followAllTime, inRange, rangeLabel } from './dateRange'
+import { NO_RANGE, PRESETS, activePreset, dataBounds, followAllTime, inRange, presetRange, rangeLabel } from './dateRange'
 import { detectFormat, parseTransactions } from './parser'
 import { parseCsvText } from './readCsv'
 import { visitStore } from './savedVisit'
@@ -35,6 +35,46 @@ describe('rangeLabel', () => {
     expect(rangeLabel('2026-02-03', '2026-03-31', '2026')).toBe('Feb 3 to Mar 31')
     expect(rangeLabel('2024-02-03', '2024-03-31', '2026')).toBe('Feb 3 to Mar 31, 2024')
     expect(rangeLabel('2025-12-01', '2026-03-31', '2026')).toBe('Dec 1, 2025 to Mar 31, 2026')
+  })
+})
+
+describe('presetRange', () => {
+  it('gives All time as all of the data', () => {
+    expect(presetRange('all', '2024-01-04', '2024-12-27')).toEqual({ start: '2024-01-04', end: '2024-12-27' })
+  })
+
+  it("counts whole months back from the data's last day when it ends its month", () => {
+    expect(presetRange('1mo', '2024-01-01', '2024-12-31')).toEqual({ start: '2024-12-01', end: '2024-12-31' })
+    expect(presetRange('3mo', '2024-01-01', '2024-12-31')).toEqual({ start: '2024-10-01', end: '2024-12-31' })
+    // Twelve months, not thirteen
+    expect(presetRange('year', '2024-01-01', '2024-12-31')).toEqual({ start: '2024-01-01', end: '2024-12-31' })
+  })
+
+  it('counts from the month before when the data ends partway through its month', () => {
+    expect(presetRange('1mo', '2024-01-04', '2024-12-27')).toEqual({ start: '2024-11-01', end: '2024-11-30' })
+    expect(presetRange('3mo', '2024-01-04', '2024-12-27')).toEqual({ start: '2024-09-01', end: '2024-11-30' })
+    expect(presetRange('year', '2024-01-04', '2024-12-27')).toEqual({ start: '2023-12-01', end: '2024-11-30' })
+  })
+
+  it('crosses years, short months and leap days', () => {
+    expect(presetRange('3mo', '2025-06-01', '2026-02-28')).toEqual({ start: '2025-12-01', end: '2026-02-28' })
+    expect(presetRange('1mo', '2024-01-01', '2024-02-29')).toEqual({ start: '2024-02-01', end: '2024-02-29' })
+    // Feb 28 doesn't end February in a leap year
+    expect(presetRange('1mo', '2024-01-01', '2024-02-28')).toEqual({ start: '2024-01-01', end: '2024-01-31' })
+  })
+})
+
+describe('activePreset', () => {
+  it('names the preset whose days are chosen, and none for days chosen by hand', () => {
+    for (const preset of PRESETS) {
+      expect(activePreset(presetRange(preset, '2024-01-04', '2024-12-27'), '2024-01-04', '2024-12-27')).toBe(preset)
+    }
+    expect(activePreset({ start: '2024-02-03', end: '2024-03-31' }, '2024-01-04', '2024-12-27')).toBeNull()
+  })
+
+  it('names All time when a preset gives all of the data too', () => {
+    // A year of data ending on Dec 31: Last year is All time
+    expect(activePreset({ start: '2024-01-01', end: '2024-12-31' }, '2024-01-01', '2024-12-31')).toBe('all')
   })
 })
 

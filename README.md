@@ -23,15 +23,17 @@ The app handles multi-file uploads (checking + credit card + savings in one go),
 
 ## What you can do with it
 
-### Spending breakdown
+### Where it went
 
-The main view maps every dollar from income sources through to spending categories. Click a category to see its subcategories, or, in the Essentials and Tax views, a group to see the categories in it. The category filter bar lets you hide large fixed costs (rent, mortgage) to zoom in on discretionary spending.
+The main view maps every dollar from income sources through to spending categories, under three numbers: what came in, what went out and what's left over. Click a category to see its subcategories, or, in Needs and wants and Tax deductions, a group to see the categories in it. Click a flow, or a category, to list its transactions in the table below the chart.
+
+The period button above the chart picks the days shown: all time, the last year, the last 3 months, the last month, or any days from **From** to **To**. **Categories** lets you take large fixed costs (rent, mortgage) off the chart to zoom in on discretionary spending; the three numbers still count them.
 
 ![Detailed Sankey with category filter and spending insights bar](public/images/auto-categorize.png)
 
 ### Transaction table
 
-Every transaction is listed with its AI-assigned category and subcategory. You can override any category from the dropdown — corrections are reflected immediately in the Sankey.
+Under the chart, the **Transactions** tab lists every transaction with its category and subcategory, next to **Bills and subscriptions**, the payments that repeat, and **Budget**. You can override any category from the dropdown — corrections are reflected immediately in the Sankey.
 
 Corrections are kept in this browser: the same row gets your category again when you load that export (or an overlapping one) on a later visit. After correcting a row, **Apply to N more from *merchant*** gives every transaction from that merchant the same category, now and in later visits, until you forget it. Corrected rows aren't sent to Claude.
 
@@ -43,25 +45,25 @@ With more than one account or card loaded, **Whose accounts are these?** lets yo
 
 ### Budget vs actual
 
-Generate a budget from your actual spending history — the app detects fixed recurring items (rent, Netflix), variable predictable bills (utilities), and discretionary categories (dining, shopping). Compare against actuals with per-month averages and ↑↓ sentiment indicators.
+In the **Budget** tab, under any months that stand out from your usual spending, generate a budget from your actual spending history — the app detects fixed recurring items (rent, Netflix), variable predictable bills (utilities), and discretionary categories (dining, shopping). Compare against actuals with per-month averages and ↑↓ sentiment indicators.
 
 ![Budget vs actual comparison table with avg/month column](public/images/auto-budget.png)
 
-### US Tax lens
+### Tax deductions (US)
 
-Switch to the Tax (US) lens to see your spending organized by IRS area: Schedule A itemized deductions, Schedule C business expenses, Form 2441 dependent care, HSA-eligible medical, and non-deductible. Export a CSV sorted by tax area to share with your accountant.
+Switch to Tax deductions to see your spending organized by IRS area: Schedule A itemized deductions, Schedule C business expenses, Form 2441 dependent care, HSA-eligible medical, and non-deductible. Under the chart are the deductible total and **Export for CPA**, which saves a CSV sorted by tax area to share with your accountant.
 
-![US tax lens Sankey with deductible vs non-deductible breakdown](public/images/us-tax-view.png)
+![Tax deductions Sankey with deductible vs non-deductible breakdown](public/images/us-tax-view.png)
 
-### Essentials lens
+### Needs and wants
 
 See your spending bucketed into fixed essentials (housing, healthcare), variable essentials (groceries, transport), easy cuts (subscriptions, dining), and discretionary — a quick read on where the flexibility is.
 
-![Essentials lens showing fixed vs discretionary spending](public/images/essentials-view.png)
+![Needs and wants showing fixed vs discretionary spending](public/images/essentials-view.png)
 
 ### Tax transaction review
 
-The tax lens flags transactions that could fit multiple IRS categories for your review. Pick the right classification for each — the Sankey and export update immediately.
+Tax deductions flags transactions that could fit multiple IRS categories for your review. Pick the right classification for each — the Sankey and export update immediately.
 
 ![Tax transaction review panel with flagged items](public/images/transaction-editing.png)
 
