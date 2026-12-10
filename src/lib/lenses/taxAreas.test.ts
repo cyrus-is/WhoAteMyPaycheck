@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { taxAreaName } from './taxAreas'
 import { TAX_AREAS } from './types'
+import type { TaxArea } from './types'
 import { CATEGORIES } from '../types'
 
 describe('taxAreaName', () => {
@@ -11,6 +12,10 @@ describe('taxAreaName', () => {
     expect(taxAreaName('form-2441')).toBe('Dependent Care')
     expect(taxAreaName('hsa-medical')).toBe('Medical / HSA')
     expect(taxAreaName('non-deductible')).toBe('Personal')
+  })
+
+  it("keeps the id of an area it doesn't know, so its rows still get a node of their own", () => {
+    expect(taxAreaName('schedule-x' as TaxArea)).toBe('schedule-x')
   })
 
   it("gives each area a name of its own, apart from the spending categories', so no two share a node", () => {

@@ -496,6 +496,9 @@ describe('App — saving between visits', () => {
     expect(container.querySelector('svg')?.textContent).not.toMatch(/schedule-c|non-deductible/)
     const money = (n: number) => `$${n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
     expect(screen.getByText('Total Deductible').nextElementSibling?.textContent).toBe(money(business.amount))
+    // The rest is totalled under the name its node shows
+    expect(screen.queryByText('Non-Deductible')).not.toBeInTheDocument()
+    expect(container.querySelector('.sankey-summary__item--expense')?.textContent).toMatch(/^Personal\$[1-9][\d,]*\.\d\d$/)
 
     fireEvent.click(node)
     expect(screen.getByRole('button', { name: 'Stop showing only Business Expenses' })).toBeInTheDocument()

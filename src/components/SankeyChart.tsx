@@ -11,8 +11,9 @@ import type { ChartPick, SankeyData, VendorTotal } from '../lib/sankey'
 import { isOverBudget } from '../lib/budget'
 import { taxAreaName } from '../lib/lenses/taxAreas'
 
-/** The Tax (US) view's node for spending with no tax benefit, drawn muted */
-const NON_DEDUCTIBLE_NODE = `cat:${taxAreaName('non-deductible')}`
+/** The Tax (US) view's name for spending with no tax benefit: its node is drawn muted, and its total shown */
+const NON_DEDUCTIBLE = taxAreaName('non-deductible')
+const NON_DEDUCTIBLE_NODE = `cat:${NON_DEDUCTIBLE}`
 
 interface SankeyChartProps {
   data: SankeyData
@@ -301,7 +302,7 @@ export function SankeyChart({ data, mergeThreshold, onMergeThresholdChange, onSe
               </span>
             </div>
             <div className="sankey-summary__item sankey-summary__item--expense">
-              <span className="sankey-summary__label">Non-Deductible</span>
+              <span className="sankey-summary__label">{NON_DEDUCTIBLE}</span>
               <span className="sankey-summary__value">
                 ${(data.totalNonDeductible ?? 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
               </span>
