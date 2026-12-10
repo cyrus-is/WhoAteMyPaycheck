@@ -1,4 +1,5 @@
 import { decodeEntities } from '../lib/htmlEntities'
+import { categoryLabel } from '../lib/classification'
 import type { BudgetComparisonResult, BudgetComparison } from '../lib/budget-types'
 import { formatMoney } from '../lib/money'
 
@@ -114,7 +115,8 @@ export function BudgetComparisonTable({ result }: BudgetComparisonTableProps) {
             const sentiment = expenseSentiment(line)
             return (
               <tr key={i} className={`comparison-row ${overBudget ? 'comparison-row--over-budget' : ''} ${noBudget ? 'comparison-row--unbudgeted' : ''}`}>
-                <td>{line.category}</td>
+                {/* Spending no one has sorted is Not sorted yet, as everywhere else */}
+                <td>{categoryLabel(line.category)}</td>
                 <td>{line.budgeted > 0 ? formatMoney(line.budgeted, { cents: true }) : '—'}</td>
                 <td>{formatMoney(line.actual, { cents: true })}</td>
                 {hasAvg && <td className="comparison-avg">{line.avgPerMonth !== undefined ? formatMoney(line.avgPerMonth, { cents: false }) : '—'}</td>}

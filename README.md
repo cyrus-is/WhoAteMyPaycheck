@@ -6,7 +6,7 @@ Drag-drop your bank CSVs, see where your money went.
 
 Export CSVs from your banks and credit cards, drop them in, and get an interactive Sankey diagram of your income and spending — no account linking, no sign-up, no data leaving your browser.
 
-![Sankey diagram showing income flowing into spending categories](public/images/auto-categorize.png)
+![What came in, went out and is left over, over a Sankey diagram of income flowing into spending categories](public/images/auto-categorize.png)
 
 ---
 
@@ -25,19 +25,19 @@ The app handles multi-file uploads (checking + credit card + savings in one go),
 
 ### Where it went
 
-The main view maps every dollar from income sources through to spending categories, under three numbers: what came in, what went out and what's left over. Click a category to see its subcategories, or, in Needs and wants and Tax deductions, a group to see the categories in it. Click a flow, or a category, to list its transactions in the table below the chart.
+The main view maps every dollar from income sources through to spending categories, under three numbers: what came in, what went out and what's left over. Click a category to see its subcategories, or, in Needs and wants and Tax deductions, a group to see the categories in it. Click a flow, or a category, to list its transactions in the table below the chart. On a phone, the categories come first as a list ranked by dollars, with the chart a tap away; tapping one does what clicking it in the chart does.
 
 The period button above the chart picks the days shown: all time, the last year, the last 3 months, the last month, or any days from **From** to **To**. **Categories** lets you take large fixed costs (rent, mortgage) off the chart to zoom in on discretionary spending; the three numbers still count them.
 
-![Detailed Sankey with category filter and spending insights bar](public/images/auto-categorize.png)
+![The views, the period and Categories over the chart, with Housing opened into its parts](public/images/auto-categorize.png)
 
 ### Transaction table
 
-Under the chart, the **Transactions** tab lists every transaction with its category and subcategory, next to **Bills and subscriptions**, the payments that repeat, and **Budget**. You can override any category from the dropdown — corrections are reflected immediately in the Sankey.
+Under the chart, the **Transactions** tab lists every transaction with its date, the store's name over the bank's line for it, its category and subcategory, and the amount, next to **Bills and subscriptions**, the payments that repeat, and **Budget**. You can override any category from the dropdown — corrections are reflected immediately in the Sankey. A purchase not sorted yet asks you to choose a category, and **Not sorted yet (N)** lists only those.
 
 Corrections are kept in this browser: the same row gets your category again when you load that export (or an overlapping one) on a later visit. After correcting a row, **Apply to N more from *merchant*** gives every transaction from that merchant the same category, now and in later visits, until you forget it. Corrected rows aren't sent to Claude.
 
-![Transaction table with categories and subcategories](public/images/imported-transactions.png)
+![Transaction table: each store's name over its bank line, its category and subcategory, and the amount](public/images/imported-transactions.png)
 
 ### Whose spending
 
@@ -57,19 +57,19 @@ In the **Budget** tab, under any categories whose spending stands out from your 
 
 Switch to Tax deductions to see your spending organized by IRS area: Schedule A itemized deductions, Schedule C business expenses, Form 2441 dependent care, HSA-eligible medical, and non-deductible. Under the chart are the deductible total and **Export for CPA**, which saves a CSV sorted by tax area to share with your accountant.
 
-![Tax deductions Sankey with deductible vs non-deductible breakdown](public/images/us-tax-view.png)
+![Tax deductions Sankey by tax area, with the deductible total and Export for CPA](public/images/us-tax-view.png)
 
 ### Needs and wants
 
 See your spending bucketed into fixed essentials (housing, healthcare), variable essentials (groceries, transport), easy cuts (subscriptions, dining), and discretionary — a quick read on where the flexibility is.
 
-![Needs and wants showing fixed vs discretionary spending](public/images/essentials-view.png)
+![Needs and wants showing fixed vs discretionary spending, with Easy Cut opened into its categories](public/images/essentials-view.png)
 
 ### Tax transaction review
 
 Tax deductions flags transactions that could fit multiple IRS categories for your review. Pick the right classification for each — the Sankey and export update immediately.
 
-![Tax transaction review panel with flagged items](public/images/transaction-editing.png)
+![Tax transaction review panel with what each tax area covers and the flagged items](public/images/transaction-editing.png)
 
 ---
 

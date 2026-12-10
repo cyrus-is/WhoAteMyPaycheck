@@ -12,6 +12,8 @@
   --gray-700: #4a5568;
   --gray-800: #2d3748;
   --gray-900: #1a202c;
+  /* A transaction not sorted yet: a shade above a panel (--gray-900) */
+  --gray-850: #1f2533;
   --slate-700: #3d4f63;
   --navy-800: #1e3a5f;
   --blue-300: #90cdf4;
@@ -32,7 +34,6 @@
   --yellow-600: #d69e2e;
   --yellow-900: #744210;
   --purple-700: #6b46c1;
-  --purple-800: #553c9a;
 }
 
 *, *::before, *::after {
@@ -2002,7 +2003,8 @@ body {
   color: var(--gray-500);
 }
 
-/* Transaction table */
+/* Transaction table (TransactionTable.tsx): a table of date, store, category and amount, or on a
+   phone a list of rows (TransactionItem.tsx) */
 .tx-table-wrap {
   background: var(--gray-900);
   border: 1px solid var(--gray-800);
@@ -2012,8 +2014,9 @@ body {
 
 .tx-table-header {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 12px;
+  gap: 4px 12px;
   padding: 12px 16px;
   background: var(--gray-800);
 }
@@ -2026,18 +2029,91 @@ body {
 .tx-filters {
   display: flex;
   flex-wrap: wrap;
-  align-items: flex-end;
-  gap: 12px 16px;
-  padding: 12px 16px;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 16px;
+}
+
+.tx-filters__field {
+  min-height: 40px;
+  padding: 8px 12px;
+  background: var(--page);
+  border: 1px solid var(--gray-800);
+  border-radius: 8px;
+  color: var(--gray-300);
+  font: inherit;
+  font-size: 0.9375rem;
+  cursor: pointer;
+}
+
+.tx-filters__field:focus {
+  outline: none;
+  border-color: var(--blue-400);
 }
 
 .tx-filters__search {
-  min-width: 16rem;
+  flex: 1 1 280px;
+  min-width: 0;
   cursor: text;
 }
 
+/* Only the purchases not sorted yet, in the orange that marks them in the rows */
+.tx-filters__unsorted {
+  min-height: 40px;
+  padding: 8px 12px;
+  background: transparent;
+  border: 1px solid var(--yellow-900);
+  border-radius: 8px;
+  color: var(--orange-400);
+  font: inherit;
+  font-size: 0.9375rem;
+  cursor: pointer;
+}
+
+.tx-filters__unsorted:hover {
+  border-color: var(--orange-400);
+}
+
+.tx-filters__unsorted[aria-pressed='true'] {
+  background: var(--yellow-900);
+  border-color: var(--orange-400);
+  color: var(--yellow-100);
+}
+
+.tx-filters__flow {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.8125rem;
+  color: var(--gray-500);
+}
+
+/* What was clicked in the chart, which a click lets go of, and Show all */
+.tx-filters__chip,
 .tx-filters__clear {
-  margin-bottom: 4px;
+  min-height: 40px;
+  padding: 8px 12px;
+  background: transparent;
+  border: 1px solid var(--gray-700);
+  border-radius: 8px;
+  color: var(--gray-300);
+  font: inherit;
+  font-size: 0.9375rem;
+  cursor: pointer;
+}
+
+.tx-filters__clear:hover {
+  border-color: var(--gray-500);
+}
+
+.tx-filters__chip {
+  background: var(--blue-700);
+  border-color: var(--blue-600);
+  color: var(--white);
+}
+
+.tx-filters__chip:hover {
+  background: var(--blue-600);
 }
 
 .tx-filters__empty {
@@ -2059,14 +2135,15 @@ body {
 .tx-table {
   width: 100%;
   border-collapse: collapse;
-  font-size: 0.8rem;
-  min-width: 700px;
+  font-size: 0.9375rem;
 }
 
 .tx-table th {
-  background: var(--gray-800);
+  background: var(--gray-900);
+  border-bottom: 1px solid var(--gray-800);
   color: var(--gray-500);
   padding: 8px 12px;
+  font-size: 0.8125rem;
   text-align: left;
   font-weight: 500;
   position: sticky;
@@ -2075,53 +2152,103 @@ body {
 }
 
 .tx-table td {
-  padding: 6px 12px;
+  padding: 10px 12px;
   border-bottom: 1px solid var(--gray-800);
-  color: var(--gray-400);
+  color: var(--gray-300);
+  vertical-align: top;
+}
+
+/* The text level with the category's, whose box is taller */
+.tx-table td:not(.tx-category) {
+  padding-top: 14px;
+}
+
+.tx-table th:first-child,
+.tx-table td:first-child {
+  padding-left: 16px;
+}
+
+.tx-table th:last-child,
+.tx-table td:last-child {
+  padding-right: 16px;
 }
 
 .tx-table tbody tr:hover {
   background: var(--gray-800);
 }
 
+/* A row not sorted yet: a shade above the panel, and below a row the pointer is on */
+.tx-table .tx-row--unsorted:not(:hover),
+.tx-item--unsorted {
+  background: var(--gray-850);
+}
+
 .tx-date {
   white-space: nowrap;
-  color: var(--gray-600);
+  color: var(--gray-500);
 }
 
-.tx-desc {
-  max-width: 280px;
-  overflow: hidden;
-  text-overflow: ellipsis;
+/* The store's name over the bank's own line */
+.tx-merchant__store,
+.tx-merchant__bank {
+  display: block;
+  overflow-wrap: anywhere;
+}
+
+.tx-merchant__bank {
+  margin-top: 2px;
+  font-size: 0.75rem;
+  color: var(--gray-500);
+}
+
+.tx-table .tx-amount {
+  text-align: right;
   white-space: nowrap;
+  font-variant-numeric: tabular-nums;
 }
 
-.tx-amount--debit {
-  color: var(--red-400);
-}
-
-.tx-amount--credit {
+.tx-table td.tx-amount--credit,
+.tx-item__amount.tx-amount--credit {
   color: var(--green-400);
 }
 
 .tx-category-select {
-  background: var(--gray-800);
+  max-width: 100%;
+  padding: 4px 8px;
+  background: var(--gray-900);
   border: 1px solid var(--gray-700);
-  border-radius: 4px;
+  border-radius: 6px;
   color: var(--gray-300);
-  padding: 2px 6px;
-  font-size: 0.75rem;
+  font: inherit;
+  font-size: 0.875rem;
   cursor: pointer;
 }
 
+/* Not sorted yet: it asks for a category */
+.tx-category-select--unsorted {
+  border-style: dashed;
+  border-color: var(--orange-400);
+  color: var(--orange-400);
+}
+
+.tx-category-select--unsorted option {
+  color: var(--gray-300);
+}
+
 .tx-subcategory {
-  color: var(--gray-600);
+  color: var(--gray-500);
   font-size: 0.75rem;
 }
 
-.tx-report-wrap {
-  display: block;
-  margin-top: 3px;
+/* What can be done with a row's correction, under its category */
+.tx-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 12px;
+  margin-top: 4px;
+  font-size: 0.75rem;
+  color: var(--gray-500);
 }
 
 /* A text button beside a row's category or the table's correction count */
@@ -2131,7 +2258,7 @@ body {
   padding: 0;
   color: inherit;
   font: inherit;
-  font-size: 0.7rem;
+  font-size: 0.75rem;
   text-decoration: underline;
   text-underline-offset: 2px;
   cursor: pointer;
@@ -2142,21 +2269,82 @@ body {
   opacity: 1;
 }
 
-.tx-subcategory + .tx-correction-btn,
+.tx-actions span .tx-correction-btn,
 .tx-table-count .tx-correction-btn {
   margin-left: 6px;
 }
 
-.tx-source {
-  color: var(--gray-600);
-  font-size: 0.75rem;
-  max-width: 120px;
+/* On a phone: each row the store over its category and date, with the amount beside them */
+.tx-list {
+  list-style: none;
+}
+
+.tx-item {
+  border-top: 1px solid var(--gray-800);
+}
+
+.tx-item__row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 44px;
+  padding: 12px 16px;
+}
+
+.tx-item__text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.tx-item__store,
+.tx-item__meta {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-/* Labels, fields and buttons of the period picker and the table's filters */
+.tx-item__meta {
+  font-size: 0.8125rem;
+  color: var(--gray-500);
+}
+
+.tx-item--unsorted .tx-item__meta {
+  color: var(--orange-400);
+}
+
+.tx-item__amount {
+  flex: none;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+/* The category lies unseen over the row, so a tap anywhere on it opens the choice; the focus
+   shows round the row */
+.tx-item .tx-category-select {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  opacity: 0;
+}
+
+.tx-item__row:has(.tx-category-select:focus-visible) {
+  outline: 2px solid var(--blue-400);
+  outline-offset: -2px;
+}
+
+/* Close under the row: on a touch screen its buttons are tall enough to tap */
+.tx-item .tx-actions {
+  margin: -8px 0 0;
+  padding: 0 16px 6px;
+}
+
+/* Labels, fields and buttons of the period picker */
 .date-filter__label {
   font-size: 0.75rem;
   color: var(--gray-600);
@@ -2177,48 +2365,6 @@ body {
 .date-filter__input:focus {
   outline: none;
   border-color: var(--blue-400);
-}
-
-.date-filter__btn {
-  background: var(--gray-800);
-  border: 1px solid var(--gray-700);
-  border-radius: 4px;
-  color: var(--gray-500);
-  cursor: pointer;
-  font-size: 0.8rem;
-  padding: 4px 10px;
-  transition: background 0.15s, color 0.15s;
-}
-
-.date-filter__btn:hover {
-  background: var(--blue-600);
-  color: white;
-  border-color: var(--blue-600);
-}
-
-.date-filter__btn--active {
-  background: var(--blue-700);
-  color: white;
-  border-color: var(--blue-600);
-}
-
-.date-filter__how-btn {
-  margin-left: auto;
-  background: transparent;
-  border: none;
-  color: var(--blue-400);
-  cursor: pointer;
-  font-size: 0.8rem;
-  padding: 4px 6px;
-  border-radius: 4px;
-  text-decoration: underline;
-  text-underline-offset: 2px;
-  transition: color 0.15s;
-  white-space: nowrap;
-}
-
-.date-filter__how-btn:hover {
-  color: var(--blue-300);
 }
 
 /* ErrorBoundary */
@@ -2554,6 +2700,155 @@ a.app-header__hiw-btn {
 .sankey-svg-wrap {
   width: 100%;
   overflow-x: auto;
+}
+
+/* On a phone, where the money went as a list first (ResultsView.tsx, CategoryList.tsx), with the
+   flow chart a tap away */
+.results-view {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  background: var(--gray-900);
+  border: 1px solid var(--gray-800);
+  border-radius: 12px;
+  padding: 14px 16px;
+}
+
+.results-view__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.results-view__title {
+  font-size: 1.0625rem;
+  font-weight: 650;
+  color: var(--gray-100);
+}
+
+.results-view__modes {
+  display: flex;
+  gap: 2px;
+  padding: 3px;
+  border: 1px solid var(--gray-800);
+  border-radius: 8px;
+}
+
+.results-view__mode {
+  min-height: 32px;
+  padding: 6px 10px;
+  background: transparent;
+  border: 0;
+  border-radius: 6px;
+  color: var(--gray-500);
+  font: inherit;
+  font-size: 0.8125rem;
+  cursor: pointer;
+}
+
+.results-view__mode[aria-pressed='true'] {
+  background: var(--gray-800);
+  color: var(--gray-100);
+  font-weight: 600;
+}
+
+/* The chart in the list's place, in the same card */
+.results-view .sankey-wrap {
+  padding: 0;
+  background: none;
+  border: 0;
+}
+
+.results-view__hint {
+  font-size: 0.875rem;
+  color: var(--gray-500);
+}
+
+.category-list {
+  list-style: none;
+}
+
+.category-row {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 100%;
+  min-height: 44px;
+  padding: 10px 0;
+  background: transparent;
+  border: 0;
+  border-top: 1px solid var(--gray-800);
+  color: var(--gray-300);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.category-row__text {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+}
+
+.category-row__name {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.category-row--unsorted .category-row__name {
+  color: var(--gray-400);
+  font-style: italic;
+}
+
+.category-row__amount {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+}
+
+.category-row__share {
+  color: var(--gray-500);
+}
+
+.category-row__track {
+  display: block;
+  width: 100%;
+  height: 6px;
+  border-radius: 3px;
+  background: var(--gray-800);
+}
+
+.category-row__bar {
+  display: block;
+  height: 100%;
+  border-radius: 3px;
+}
+
+/* Not sorted yet: an outline, as the chart draws it */
+.category-row--unsorted .category-row__bar {
+  border: 1px dashed var(--gray-500);
+}
+
+/* The parts of the one opened, under it */
+.category-list__parts {
+  list-style: none;
+  padding-left: 16px;
+  font-size: 0.875rem;
+}
+
+.category-list__more {
+  width: 100%;
+  min-height: 44px;
+  padding: 12px 0;
+  background: transparent;
+  border: 0;
+  border-top: 1px solid var(--gray-800);
+  color: var(--blue-300);
+  font: inherit;
+  font-size: 0.875rem;
+  text-align: left;
+  cursor: pointer;
 }
 
 .sankey-tooltip {
@@ -3330,15 +3625,7 @@ a.app-header__hiw-btn {
   color: var(--gray-700);
 }
 
-.comparison-diff--good {
-  color: var(--green-400);
-}
-
-.comparison-diff--bad {
-  color: var(--red-400);
-}
-
-/* Sentiment indicators (replaces old --good/--bad on individual cells) */
+/* Sentiment indicators */
 .comparison-diff {
   display: inline-flex;
   align-items: baseline;
@@ -3638,9 +3925,14 @@ a.app-header__hiw-btn {
   .period-picker__preset,
   .period-picker__days .date-filter__input,
   .cat-visibility__item,
-  .date-filter__btn,
   .cat-visibility__show-all,
   .tx-filters__clear,
+  .tx-filters__chip,
+  .results-view__mode,
+  .tx-filters__field,
+  .tx-filters__unsorted,
+  .tx-category-select,
+  .tx-correction-btn,
   .budget-action-btn,
   .budget-overlay-label,
   .welcome__guide,

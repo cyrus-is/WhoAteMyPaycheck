@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'fs'
 import { resolve } from 'path'
-import { purchasesAndDeposits, storeName, unsortedStores, unsortedSummary } from './unsorted'
+import { isUnsortedPurchase, purchasesAndDeposits, storeName, tableCategory, unsortedStores, unsortedSummary } from './unsorted'
 import { buildSankeyData } from './sankey'
 import { merchantName } from './corrections'
 import { decodeCsv, parseCsvText } from './readCsv'
@@ -75,6 +75,14 @@ describe('unsortedSummary', () => {
     expect(unsortedSummary([], {})).toEqual({ amount: 0, count: 0, sortedPercent: 100 })
   })
 
+  it('leaves out rows of $0.00, which move no money to sort', () => {
+    const holds = [tx('ZQXV HOLD', 0), tx('ZQXV FEE', 0)]
+    const grocer = tx('CORNER GROCER', 100, { category: 'Groceries', subcategory: 'Supermarket' })
+    expect(unsortedSummary([...holds, grocer], {})).toEqual({ amount: 0, count: 0, sortedPercent: 100 })
+    expect(unsortedStores([...holds, grocer], {})).toEqual([])
+    expect(unsortedSummary([...holds, grocer, tx('ZQXV PET SPA', 25)], {})).toMatchObject({ amount: 25, count: 1 })
+  })
+
   it("matches the chart's node for a sample file", () => {
     const { headers, rows } = parseCsvText(decodeCsv(new Uint8Array(readFileSync(resolve(__dirname, '../../sample-data/bofa-credit-card.csv')))))
     const { transactions } = parseTransactions('bofa-credit-card.csv', rows, detectFormat(headers, rows))
@@ -85,6 +93,30 @@ describe('unsortedSummary', () => {
     expect(summary.count).toBe(node?.transactionIds?.length ?? 0)
     const stores = unsortedStores(file.transactions, {})
     expect(stores.reduce((n, s) => n + s.count, 0)).toBe(summary.count)
+  })
+})
+
+describe('isUnsortedPurchase', () => {
+  it('is money out no one has sorted, until it is corrected', () => {
+    const purchase = tx('QWZX PET SPA', 40)
+    expect(isUnsortedPurchase(purchase, {})).toBe(true)
+    expect(isUnsortedPurchase(purchase, { [purchase.id]: 'Shopping' })).toBe(false)
+    expect(isUnsortedPurchase(tx('QWZX REFUND', 40, { type: 'credit', category: 'Income' }), {})).toBe(false)
+    expect(isUnsortedPurchase(tx('CORNER GROCER', 80, { category: 'Groceries', subcategory: 'Supermarket' }), {})).toBe(false)
+    // A pending hold or waived fee of $0.00 moves no money
+    expect(isUnsortedPurchase(tx('ZQXV HOLD', 0), {})).toBe(false)
+  })
+})
+
+describe('tableCategory', () => {
+  it('is the category shown, with money in that no one has sorted as Income, as the chart counts it', () => {
+    const deposit = tx('ZQXW VLORP', 250, { type: 'credit', category: 'Income' })
+    const other = tx('ZQXW TRANSFER', 25, { type: 'credit' })
+    expect([tableCategory(deposit, {}), tableCategory(other, {})]).toEqual(['Income', 'Income'])
+    expect(tableCategory(deposit, { [deposit.id]: 'Transfer' })).toBe('Transfer')
+    expect(tableCategory(tx('QWZX PET SPA', 40), {})).toBe('Uncategorized')
+    // A row of $0.00 keeps the app's category: it's nothing to sort
+    expect(tableCategory(tx('ZQXV HOLD', 0), {})).toBe('Other')
   })
 })
 

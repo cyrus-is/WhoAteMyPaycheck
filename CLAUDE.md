@@ -32,15 +32,15 @@ WhoAteMyPaycheck/
 │   ├── App.tsx                 # Root component — layout and top-level state
 │   ├── main.tsx
 │   ├── components/             # React components (rendering only)
-│   ├── hooks/                  # Custom hooks (useCategorization, useTaxLens, useBudget)
+│   ├── hooks/                  # Custom hooks: the state App holds, and what it does with it
 │   ├── lib/                    # Core logic — pure functions, no React
 │   └── styles/
-│       └── global.css          # Single global stylesheet (~2,000 lines)
+│       └── global.css          # Single global stylesheet (~4,000 lines)
 ├── public/
 │   ├── logo.svg                # The logo; favicon.svg is the same art cropped closer for small sizes
 │   ├── favicon.ico, *.png      # Icons and og-image.png, rendered from those SVGs; re-render after changing them
 │   ├── site.webmanifest
-│   ├── images/                 # Screenshots used in HowItWorksModal carousel
+│   ├── images/                 # Screenshots of the example, in the HowItWorksModal carousel and the README
 │   └── samples/                # Demo dataset for first-time users
 ├── .claude/
 │   └── commands/               # Claude Code slash commands
@@ -64,7 +64,7 @@ WhoAteMyPaycheck/
 | Visualization | D3.js (d3-sankey) — named imports only, no wildcard |
 | AI | Claude API via @anthropic-ai/sdk — lazy-loaded, BYOK |
 | Styling | Plain CSS — single global stylesheet, dark theme |
-| Testing | Vitest — 17 test files, 364+ tests |
+| Testing | Vitest — 102 test files, 1,680+ tests |
 | Hosting | Static (no backend required): S3 + CloudFront. Each push to `main` deploys to staging.whoatemypaycheck.com once CI passes; production is deployed by hand. The link previews in `index.html` name the site from `SITE_URL` (production's by default; CI builds staging's) |
 
 ## Commands
@@ -92,28 +92,45 @@ CSV File
   → categorize.ts (Claude API, only when asked from the Sort screen; lazy-loaded, cached in sessionStorage)
   → App state: categorized transactions
   → savedVisit.ts (IndexedDB, kept for the next visit; main.tsx reads it before the first render)
-  → sankey.ts (buildSankeyData) → SankeyChart.tsx (D3)
-  → budget.ts (generateBudget) → BudgetPanel / BudgetTable
-  → lenses/tax-us.ts (taxCategorize, cached) → TaxFlagPanel
+  → people.ts (whose rows are shown) + dateRange.ts (the days in view)
+  → lenses/lensChart.ts → sankey.ts (buildSankeyData, the view's chart)
+      → ResultsView: SankeyChart.tsx (D3); on a phone, categoryRows.ts → CategoryList first, the chart a tap away
+  → transactionFilter.ts (search, category, Not sorted yet, the chart's pick) → tableRows.ts → TransactionTable
+  → budget.ts (generateBudget) → BudgetTab / BudgetTable
+  → lenses/tax-us.ts (taxCategorize, cached) → TaxPanel / TaxFlagPanel
 ```
 
 ### State management
 
-State is lifted into `App.tsx` and seven custom hooks:
+State is lifted into `App.tsx` and the custom hooks in `src/hooks/`. Those that hold the visit's state:
 - **`useCategorization`** — file loading, CSV parsing, Claude categorization, progress, corrections (kept in `localStorage` via `lib/corrections.ts`; `overrides` is derived from them), a store's pick on the Sort screen (a merchant correction), and answers that come with the rows (the example's). One prompt, with the fixed subcategory list (`decisions/decision-one-categorization-prompt.md`)
 - **`useSorting`** — the Sort screen, and Claude's two optional runs (sorting what's left, and the tax lens) with the key they need, entered on their cards (`components/AiSetupCard.tsx`)
 - **`useTaxLens`** — tax lens API calls, tax overrides, progress
 - **`useBudget`** — budget generate/import/export, comparison, localStorage persistence
 - **`usePeople`** — the names given to accounts and cards, and whose rows are shown (`lib/people.ts`); every view but the budget takes the chosen person's rows
-- **`useTableFilters`** — what narrows the transaction table: a search, a category, and the chart node or flow last clicked (`lib/transactionFilter.ts`; `buildSankeyData` gives each node and flow its transaction ids). A clicked one lists what the chart now draws for it, and is dropped once the chart no longer has it
+- **`useTableFilters`** — what narrows the transaction table: a search, a category, only what's not sorted yet, and the chart node or flow last clicked (`lib/transactionFilter.ts`; `buildSankeyData` gives each node and flow its transaction ids). A clicked one lists what the chart now draws for it, and is dropped once the chart no longer has it
 - **`useSaveVisit`** — keeps the visit for the next one after each change (`lib/savedVisit.ts`); the other hooks start from the visit `main.tsx` loaded
+- **`useDateRange`** — the days in view (`lib/dateRange.ts`): the full span to start, following the data while it's "All time"
+- **`useHiddenCategories`** — the spending categories hidden from the chart, kept in `localStorage`
+- **`useChart`** — the view's chart of the rows in view (`lib/lenses/lensChart.ts`), the category opened into its parts, and what came in and went out
+- **`useInsights`** — the categories whose spending stands out from their history, and the recurring payments
+- **`useNaming`** — naming accounts and cards, given to the files menu by context
+
+Those that act on it, or on the page:
+- **`useVisitActions`** — what the user does to the visit as a whole: add files, try or dismiss the example, forget it, change the view
+- **`useDeleteData`** — **Delete my data** (below), from this tab or another of the app's tabs
+- **`useChartClicks`** — what a click on the chart, or a tap on the phone's list, does: list the rows in the Transactions tab, or open a category
+- **`usePageDrop`** — files dragged anywhere on the page
+- **`usePopover`** — a panel a button opens over the page, kept inside the window
+- **`useElementWidth`** — an element's width as it resizes; `useCompact` says whether it's below `COMPACT_BELOW` (600px), going by the window until it's measured: the chart, the results and the table each lay themselves out compact there
+- **`useFocusOnArrival`** — focuses the files once they replace the welcome
 
 What lives where:
 - Budget → `localStorage` (survives page refresh)
 - Categorization cache → `sessionStorage` (keyed by the prompt, type and description)
 - Tax cache → `sessionStorage` (keyed by description+amount+type)
 - API key → `sessionStorage` by default; `localStorage` when "Remember my key" is checked. Forgotten on Claude's cards or with the files menu's **Forget my key** (`components/ForgetKey.tsx`, given the key by `useSorting`)
-- Hidden categories → `localStorage`
+- Hidden categories → `localStorage` (`whoatemypaycheck:hidden-categories`, `hooks/useHiddenCategories.ts`)
 - Category corrections → `localStorage` (`lib/corrections.ts`): by row and by merchant, under hashed keys so no bank data is stored readable; transactions themselves are kept only with the visit (below)
 - Names of accounts and cards (whose spending, set in the files menu's Whose) → kept with the visit
 - The visit → IndexedDB database `whoatemypaycheck`, one record (`lib/savedVisit.ts`): the files read, with their parsed rows and classifications; the names; the tax lens's answers and picks. Dates kept as calendar days. Each record names the write that made it, and a tab saves only over the write it last read or made, so it never overwrites another tab's save or brings back a forgotten visit. Never raw CSV rows, files that couldn't be read, or the sample data. Each record still writes the Simple/Detailed mode fields older versions read, as Detailed, and a record with or without them opens. **Forget this visit** clears it, and this tab's categorization and tax caches
@@ -123,10 +140,10 @@ What lives where:
 
 The app supports multiple views ("lenses") over the same transaction data:
 - **spending** — default Sankey, income → expense categories
-- **essentials** — groups categories into Needs / Wants / Savings
+- **essentials** — groups categories into Fixed Essential / Variable Essential / Easy Cut / Discretionary
 - **tax-us** — maps transactions to IRS schedules (A, C, SE, 2441, HSA)
 
-Lenses live in `src/lib/lenses/`. Each lens remaps category strings for the Sankey; the budget overlay is orthogonal to lenses and only active on the spending lens.
+Lenses live in `src/lib/lenses/`. Each lens remaps category strings for the Sankey (`lensChart.ts`); the budget overlay is orthogonal to lenses and only active on the spending lens. The page names them as `VIEW_LABELS` in `lenses/types.ts` says: Where it went, Needs and wants, Tax deductions.
 
 ## Key Decisions
 
@@ -173,7 +190,8 @@ Lenses live in `src/lib/lenses/`. Each lens remaps category strings for the Sank
 - Subcategory list: `lib/taxonomy.ts`, shared by `categorize.ts` and the chart, which opens a category into it. Keep it out of `categorize.ts`, whose SDK import must stay out of the first-load bundle
 - Claude model and request settings: `lib/claudeRequest.ts`, shared by categorization and the tax lens
 - Budget: `lib/budget.ts` (generation) + `lib/budget-csv.ts` (export/import) + `lib/budgetStorage.ts` (persistence)
-- Sankey: `lib/sankey.ts`
+- Sankey: `lib/sankey.ts`; a view's chart: `lib/lenses/lensChart.ts`; the phone's ranked list of it: `lib/categoryRows.ts`
+- The transaction table: `lib/transactionFilter.ts` (what's shown) + `lib/tableRows.ts` (each row as shown: store name, signed amount, date). A row's category there is `tableCategory` (`lib/unsorted.ts`): money in that isn't sorted is Income, as the chart counts it, and a row of $0.00 keeps the app's category, so Not sorted yet is only purchases that moved money (`isUnsortedPurchase`)
 - Normalization: `lib/normalize.ts` (shared between sankey, budget, recurring detection)
 - The files menu: `lib/fileSummary.ts` (each file's rows, days and notes) + `lib/fileCoverage.ts` (months an account misses, cards paid whose files aren't loaded) + `lib/people.ts` (whose)
 

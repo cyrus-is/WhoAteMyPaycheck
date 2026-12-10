@@ -287,7 +287,7 @@ function partsOf(node: DrawnSpending, grouped: boolean, overrides: Record<string
       push(byPart, category, tx)
       continue
     }
-    // A subcategory belongs to the app's category (as in CategoryCell): a corrected row no longer has it
+    // A subcategory belongs to the app's category (as in tableRows.ts): a corrected row no longer has it
     const override = overrides[tx.id]
     const sub = override === undefined || override === tx.category ? tx.subcategory : ''
     push(byPart, normalizeSubcategory(category, sub || category), tx)

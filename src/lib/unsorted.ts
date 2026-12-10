@@ -26,18 +26,35 @@ export interface Store {
 /** What's not sorted yet, as the chart's Not sorted yet node draws it */
 export interface UnsortedSummary {
   amount: number
-  /** How many purchases */
+  /** How many purchases: the rows the table's Not sorted yet filter lists */
   count: number
   /** How much of what went out is sorted, by dollars, rounded down: 99 at most while anything isn't */
   sortedPercent: number
 }
 
 /**
- * The purchases (money going out) that show as not sorted yet. Money coming in that isn't sorted
- * counts as what came in, not here, as the chart has it
+ * Whether a row is a purchase (money going out) that shows as not sorted yet. Money coming in that
+ * isn't sorted counts as what came in, not here, as the chart has it. Nor is a row of $0.00, such
+ * as a pending hold or a waived fee: it moves no money, so there's no spending to sort
  */
+export function isUnsortedPurchase(tx: Transaction, overrides: Record<string, string>): boolean {
+  return tx.type === 'debit' && tx.amount !== 0 && displayCategory(tx, overrides) === UNSORTED
+}
+
+/**
+ * The category a row shows under in the transaction table, and its category filter: displayCategory,
+ * but money coming in that isn't sorted is Income, as the chart counts it in what came in, and a row
+ * of $0.00 keeps the app's category. So the table's Not sorted yet rows are the purchases
+ * isUnsortedPurchase finds, and no others
+ */
+export function tableCategory(tx: Transaction, overrides: Record<string, string>): string {
+  const category = displayCategory(tx, overrides)
+  if (category !== UNSORTED || isUnsortedPurchase(tx, overrides)) return category
+  return tx.type === 'credit' ? 'Income' : tx.category
+}
+
 function unsortedPurchases(rows: Transaction[], overrides: Record<string, string>): Transaction[] {
-  return rows.filter((tx) => tx.type === 'debit' && displayCategory(tx, overrides) === UNSORTED)
+  return rows.filter((tx) => isUnsortedPurchase(tx, overrides))
 }
 
 /** The stores with purchases not sorted yet, the most spent at first, then by name */
@@ -86,11 +103,23 @@ export function purchasesAndDeposits(rows: Transaction[]): string {
 }
 
 /**
+ * Each row's store name, worked out once: the transaction table names every row it lists, and its
+ * search looks in each, on every render. A row's description never changes, and a row let go of
+ * is let go of here too
+ */
+const storeNames = new WeakMap<Transaction, string>()
+
+/**
  * A store's name to show: the vendor name the chart's tooltips use, with words the bank wrote in
  * capitals in title case ("FISH MARKET SAN DIEGO" as "Fish Market San Diego"). A short word with no
  * vowel is taken for initials, and kept ("BBQ", "CVS")
  */
 export function storeName(tx: Transaction): string {
-  return normalizeVendorName(tx.description).replace(/[A-Z][A-Z'’.&-]*/g, (word) =>
-    word.length === 1 || (word.length <= 3 && !/[AEIOU]/.test(word)) ? word : word[0] + word.slice(1).toLowerCase())
+  let name = storeNames.get(tx)
+  if (name === undefined) {
+    name = normalizeVendorName(tx.description).replace(/[A-Z][A-Z'’.&-]*/g, (word) =>
+      word.length === 1 || (word.length <= 3 && !/[AEIOU]/.test(word)) ? word : word[0] + word.slice(1).toLowerCase())
+    storeNames.set(tx, name)
+  }
+  return name
 }

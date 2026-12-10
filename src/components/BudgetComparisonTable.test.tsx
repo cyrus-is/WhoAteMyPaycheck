@@ -33,4 +33,11 @@ describe('BudgetComparisonTable', () => {
     expect(screen.getByText('+$3,800.25')).toBeInTheDocument()
     expect(screen.getByText('+$4,600.00')).toBeInTheDocument()
   })
+
+  it('names spending no one has sorted Not sorted yet, as the rest of the page does', () => {
+    const unsorted = { category: 'Uncategorized', type: 'variable-discretionary' as const, budgeted: 0, actual: 37.08, difference: -37.08, percentUsed: 0, section: 'expenses' as const }
+    render(<BudgetComparisonTable result={{ ...result, lines: [...result.lines, unsorted] }} />)
+    expect(screen.getByRole('cell', { name: 'Not sorted yet' })).toBeInTheDocument()
+    expect(screen.queryByText('Uncategorized')).toBeNull()
+  })
 })

@@ -398,6 +398,31 @@ describe('App — offline-first categorization', () => {
     expect(fetchSpy).not.toHaveBeenCalled()
   })
 
+  it('leaves rows of $0.00 out of what is not sorted yet: no line, no button, and no such category', async () => {
+    for (const description of ['PLRV KJX 22', 'QWZX HOLD 41', 'QWZX FEE 77']) expect(classifyByMerchant(description, 'debit')).toBeNull()
+    const csv = [
+      'Date,Description,Category,Amount',
+      '03/02/2024,PLRV KJX 22,Restaurants,30.00',
+      '03/04/2024,QWZX HOLD 41,,0.00',
+      '03/05/2024,QWZX FEE 77,,0.00',
+    ].join('\n')
+    const { container } = render(<App />)
+    await dropFile(container, new File([csv], 'synthetic-holds.csv', { type: 'text/csv' }))
+    await waitFor(() => expect(container.querySelector('.sankey-wrap svg')).toBeInTheDocument())
+
+    expect(screen.queryByText(/^Not sorted yet:/)).toBeNull()
+    const table = screen.getByRole('tabpanel', { name: 'Transactions' })
+    expect(within(table).getAllByRole('row')).toHaveLength(4)
+    expect(within(table).queryByRole('button', { name: /^Not sorted yet/ })).toBeNull()
+    expect(within(table).queryByRole('option', { name: 'Not sorted yet' })).toBeNull()
+    // Each still listed, under the app's category, untinted
+    for (const store of ['Qwzx Hold 41', 'Qwzx Fee 77']) {
+      const row = within(table).getByRole('row', { name: new RegExp(store) })
+      expect(row).not.toHaveClass('tx-row--unsorted')
+      expect(within(row).getByRole('combobox')).toHaveDisplayValue('Other')
+    }
+  })
+
   it("lists each category with the chart's total, net of refunds, and still lists one that is hidden", async () => {
     // The bank's own categories classify the rows: no merchant rule knows these names
     for (const description of ['QWZX GADGET HUT 17', 'PLRV KJX 22']) {

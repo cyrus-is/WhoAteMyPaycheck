@@ -3,6 +3,7 @@ import { categoriesIn, filterTransactions } from './transactionFilter'
 import type { TransactionQuery } from './transactionFilter'
 import type { Transaction } from './types'
 import { formatMoney } from './money'
+import { storeName, unsortedSummary } from './unsorted'
 
 function tx(id: string, fields: Partial<Transaction>): Transaction {
   return {
@@ -16,7 +17,7 @@ const rows = [
   tx('b', { description: 'FUEL STOP 12', category: 'Transport', subcategory: 'Gas', amount: 41.2, sourceFile: 'checking.csv' }),
   tx('c', { description: 'MYSTERY CHARGE', category: 'Other', subcategory: '', amount: 321.68 }),
 ]
-const none: TransactionQuery = { search: '', category: '', ids: null }
+const none: TransactionQuery = { search: '', category: '', ids: null, unsorted: false }
 const ids = (found: Transaction[]) => found.map((t) => t.id)
 
 describe('filterTransactions', () => {
@@ -47,6 +48,36 @@ describe('filterTransactions', () => {
     expect(ids(filterTransactions(rows, { ...none, category: 'Dining' }, corrected))).toEqual([])
     // The app's subcategory went with the app's category
     expect(ids(filterTransactions(rows, { ...none, search: 'coffee' }, corrected))).toEqual([])
+  })
+
+  it('finds a row by the store name the table shows', () => {
+    const shop = [tx('w', { description: 'WHOLEFDS #10 MARKET ST', category: 'Groceries' }), ...rows]
+    expect(storeName(shop[0])).toBe('Whole Foods')
+    expect(ids(filterTransactions(shop, { ...none, search: 'whole foods' }, {}))).toEqual(['w'])
+  })
+
+  it('keeps only the purchases not sorted yet, as many as the Not sorted yet line counts', () => {
+    const more = [
+      ...rows,
+      tx('d', { description: 'QWZX DEPOSIT', type: 'credit', category: 'Income', subcategory: '' }),
+      tx('e', { description: 'QWZX PET SPA', category: 'Other', subcategory: '' }),
+    ]
+    const found = filterTransactions(more, { ...none, unsorted: true }, {})
+    // Money in that isn't sorted counts as what came in, not here, as the line has it
+    expect(ids(found)).toEqual(['c', 'e'])
+    expect(found).toHaveLength(unsortedSummary(more, {}).count)
+    // The category of that name lists the same rows, and the deposit is Income
+    expect(filterTransactions(more, { ...none, category: 'Uncategorized' }, {})).toEqual(found)
+    expect(ids(filterTransactions(more, { ...none, category: 'Income' }, {}))).toEqual(['d'])
+    expect(categoriesIn(more, {})).toEqual(['Dining', 'Income', 'Uncategorized', 'Transport'])
+    expect(ids(filterTransactions(more, { ...none, unsorted: true }, { c: 'Shopping' }))).toEqual(['e'])
+    expect(ids(filterTransactions(more, { ...none, unsorted: true, search: 'pet' }, {}))).toEqual(['e'])
+  })
+
+  it('keeps the rows held whatever else is set, though not outside a clicked flow', () => {
+    const held = new Set(['a', 'c'])
+    expect(ids(filterTransactions(rows, { ...none, unsorted: true, held }, { c: 'Health' }))).toEqual(['a', 'c'])
+    expect(ids(filterTransactions(rows, { ...none, unsorted: true, held, ids: new Set(['c']) }, {}))).toEqual(['c'])
   })
 
   it("keeps a clicked flow's rows, and the other filters still apply", () => {

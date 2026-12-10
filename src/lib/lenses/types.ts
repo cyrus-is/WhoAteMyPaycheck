@@ -1,5 +1,12 @@
 export type LensId = 'spending' | 'tax-us' | 'essentials'
 
+/** The views by the names the page uses for them everywhere, in the order they're offered */
+export const VIEW_LABELS: Record<LensId, string> = {
+  spending: 'Where it went',
+  essentials: 'Needs and wants',
+  'tax-us': 'Tax deductions',
+}
+
 export type TaxArea =
   | 'schedule-a'
   | 'schedule-c'

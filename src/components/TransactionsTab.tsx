@@ -5,7 +5,7 @@ import { TransactionTable } from './TransactionTable'
 
 interface TransactionsTabProps {
   cat: CategorizationState
-  /** What narrows the table: a search, a category, and what was clicked in the chart */
+  /** What narrows the table: a search, a category, what's not sorted yet, and what was clicked in the chart */
   filters: ReturnType<typeof useTableFilters>
   /** How many rows are in view, before the table's own filters */
   total: number
@@ -24,6 +24,9 @@ export function TransactionsTab({ cat, filters, total }: TransactionsTabProps) {
           category={filters.category}
           categories={filters.categories}
           onCategory={filters.setCategory}
+          unsorted={filters.unsorted}
+          unsortedCount={filters.unsortedCount}
+          onUnsorted={filters.setUnsorted}
           flow={filters.flow}
           onClearFlow={filters.clearFlow}
           onClear={filters.clear}
