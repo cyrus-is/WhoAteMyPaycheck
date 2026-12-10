@@ -344,6 +344,7 @@ describe('App — offline-first categorization', () => {
       expect(fireEvent.dragOver(document.body, files([]))).toBe(false)
       expect(fireEvent.drop(document.body, files([loadSampleFile('bofa-credit-card.csv')]))).toBe(false)
       expect(screen.queryByText('Drop to add these files')).not.toBeInTheDocument()
+      expect(box).not.toHaveClass('welcome__box--dragging')
       expect(await screen.findByText('1 file loaded')).toBeInTheDocument()
 
       // Once files are loaded, the drop zone lights up the same way
@@ -490,9 +491,45 @@ describe('App — the welcome screen', () => {
     expect(screen.getByText('1 rows — format not detected')).toBeInTheDocument()
     expect(screen.getByText('See where your paycheck went')).toBeInTheDocument()
     expect(keyField()).not.toBeInTheDocument()
+    // The example isn't offered over it: putting the example away would remove the user's file
+    expect(screen.queryByRole('button', { name: 'Show me an example first' })).not.toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('button', { name: 'Remove notes.csv' }))
     expect(screen.queryByText('1 rows — format not detected')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Show me an example first' })).toBeInTheDocument()
+  })
+
+  it('moves the focus to the file summary once files chosen from the keyboard load, and only then', async () => {
+    const { container } = render(<App />)
+    // The keyboard's way in: the focus on Choose files, which goes with the welcome
+    screen.getByRole('button', { name: 'Choose files' }).focus()
+    await dropFile(container, loadSampleFile('bofa-credit-card.csv'))
+    expect(await screen.findByText('1 file loaded')).toBeInTheDocument()
+    const summary = container.querySelector('.file-summary')!
+    expect(summary).toHaveFocus()
+    expect(summary).toHaveAttribute('tabindex', '-1')
+
+    // Not on later changes: a second file leaves the focus where the user put it
+    const search = screen.getByRole('searchbox')
+    search.focus()
+    await dropFile(container, loadSampleFile('chase-checking.csv'))
+    expect(await screen.findByText('2 files loaded')).toBeInTheDocument()
+    expect(search).toHaveFocus()
+  })
+
+  it('keeps How it works open on its slide when the files finish loading under it', async () => {
+    render(<App />)
+    fireEvent.drop(document.body, { dataTransfer: { types: ['Files'], files: [loadSampleFile('bofa-credit-card.csv')] } })
+    expect(screen.getByText('Reading files…')).toBeInTheDocument()
+    fireEvent.click(howItWorks())
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }))
+    expect(screen.getByText('Auto-categorize in seconds')).toBeInTheDocument()
+
+    expect(await screen.findByText('1 file loaded')).toBeInTheDocument()
+    expect(screen.getByRole('dialog', { name: 'How WhoAteMyPaycheck works' })).toBeInTheDocument()
+    expect(screen.getByText('Auto-categorize in seconds')).toBeInTheDocument()
+    // Not moved behind the dialog to the files
+    expect(document.querySelector('.file-summary')).not.toHaveFocus()
   })
 })
 

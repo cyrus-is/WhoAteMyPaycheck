@@ -8,6 +8,8 @@ interface WelcomeProps {
   onFiles: (files: File[]) => void
   /** Loads the sample data */
   onExample: () => void
+  /** Whether to offer the example: not while a file is loaded, as putting the example away would remove it */
+  offerExample: boolean
   exampleLoading: boolean
   /** Files are being dragged over the page, which takes a drop anywhere (usePageDrop) */
   dragging: boolean
@@ -20,10 +22,14 @@ interface WelcomeProps {
 
 /**
  * The page before any files are added: what the app does, the box to add them, and the example.
- * A phone's words differ from a computer's. Both are in the page, and the stylesheet shows one:
- * welcome__wide on a wide screen, welcome__narrow on a narrow one
+ * Both versions of some words are in the page, and the stylesheet shows one: welcome__wide or
+ * welcome__narrow by the screen's width, and welcome__computer or welcome__phone on a phone, a
+ * narrow screen with a touch screen. A narrow window on a computer gets the narrow layout and the
+ * computer's words
  */
-export function Welcome({ onFiles, onExample, exampleLoading, dragging, busy, onHowItWorks, children }: WelcomeProps) {
+export function Welcome({
+  onFiles, onExample, offerExample, exampleLoading, dragging, busy, onHowItWorks, children,
+}: WelcomeProps) {
   const inputRef = useRef<HTMLInputElement>(null)
   const choose = () => inputRef.current?.click()
 
@@ -48,8 +54,8 @@ export function Welcome({ onFiles, onExample, exampleLoading, dragging, busy, on
           <h1>See where your paycheck went</h1>
           <p>
             Add the spending files you download from your bank and card websites.{' '}
-            <span className="welcome__wide">They&apos;re read right here in your browser: they aren&apos;t uploaded, and there&apos;s no account to make.</span>
-            <span className="welcome__narrow">They&apos;re read right here on your phone: they aren&apos;t uploaded, and there&apos;s no account.</span>
+            <span className="welcome__computer">They&apos;re read right here in your browser: they aren&apos;t uploaded, and there&apos;s no account to make.</span>
+            <span className="welcome__phone">They&apos;re read right here on your phone: they aren&apos;t uploaded, and there&apos;s no account.</span>
           </p>
         </div>
 
@@ -71,9 +77,11 @@ export function Welcome({ onFiles, onExample, exampleLoading, dragging, busy, on
           </div>
 
           <div className="welcome__more">
-            <button className="welcome__example" onClick={onExample} disabled={busy}>
-              {exampleLoading ? 'Loading the example…' : 'Show me an example first'}
-            </button>
+            {offerExample && (
+              <button className="welcome__example" onClick={onExample} disabled={busy}>
+                {exampleLoading ? 'Loading the example…' : 'Show me an example first'}
+              </button>
+            )}
             <a className="hiw-link welcome__guide" href={BANK_FILES_GUIDE_PATH} target="_blank" rel="noopener">
               How to download these files from your bank
             </a>
@@ -94,14 +102,14 @@ export function Welcome({ onFiles, onExample, exampleLoading, dragging, busy, on
           {/* True to what lib/categorize.ts and lib/lenses/tax-us.ts send Claude, and only when asked */}
           <p>
             <strong>
-              Your files stay on this <span className="welcome__wide">computer</span><span className="welcome__narrow">phone</span>.
+              Your files stay on this <span className="welcome__computer">computer</span><span className="welcome__phone">phone</span>.
             </strong>{' '}
             <span className="welcome__wide">
               WhoAteMyPaycheck runs entirely in your browser. There&apos;s no account and no tracking, and your files are never uploaded.{' '}
             </span>
             <span className="welcome__narrow">No account and no tracking. </span>
-            If you ask Claude to sort your spending, it sees only each store&apos;s name and the amount. It&apos;s open
-            source, so anyone can check.
+            If you ask Claude to sort your spending, it sees only each store&apos;s name and the amount. The code is
+            public, so anyone can check.
             <span className="welcome__wide">
               {' '}<button className="welcome__link" onClick={onHowItWorks}>How it works</button>
             </span>

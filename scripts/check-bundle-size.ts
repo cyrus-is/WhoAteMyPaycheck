@@ -36,8 +36,8 @@ const MAX_DICT_CHUNK_GZIP_BYTES = 90 * 1024
 // other 1.4 KB came from changes since that each stayed within the epsilon. Raised from 141827
 // for the welcome screen: components/Welcome.tsx and WelcomeSteps.tsx are the first thing the
 // page shows, so they load with it, adding about 1.2 KB; the other 1.4 KB came from changes since
-// that each stayed within the epsilon. Measured as 144431 on macOS, plus the 340 B above.
-const BASELINE_ENTRY_GZIP_BYTES = 144771
+// that each stayed within the epsilon. 144818 is CI's measurement of that change (#86).
+const BASELINE_ENTRY_GZIP_BYTES = 144818
 const MAX_ENTRY_GZIP_GROWTH_BYTES = 2048
 
 function kb(bytes: number): string {

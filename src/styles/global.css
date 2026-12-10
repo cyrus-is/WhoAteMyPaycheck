@@ -109,8 +109,9 @@ body {
   gap: 24px;
 }
 
-/* Welcome: the page before any files are added (Welcome.tsx). A phone's words differ from a
-   computer's: both are in the page, and the last rules here show one */
+/* Welcome: the page before any files are added (Welcome.tsx). Some words come in two versions,
+   both in the page, and the last rules here show one: by width for the layout, and only on a
+   phone for the words that name it */
 .welcome__bar {
   max-width: 1040px;
   margin: 0 auto 40px;
@@ -357,7 +358,8 @@ body {
   color: var(--blue-400);
 }
 
-.welcome .welcome__narrow {
+.welcome .welcome__narrow,
+.welcome .welcome__phone {
   display: none;
 }
 
@@ -483,6 +485,17 @@ body {
 
   /* Each back to its element's own display */
   .welcome .welcome__narrow {
+    display: revert;
+  }
+}
+
+/* A phone: narrow, and a touch screen. A narrow window on a computer keeps the computer's words */
+@media (max-width: 600px) and (pointer: coarse) {
+  .welcome .welcome__computer {
+    display: none;
+  }
+
+  .welcome .welcome__phone {
     display: revert;
   }
 }

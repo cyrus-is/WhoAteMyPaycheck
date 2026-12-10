@@ -6,11 +6,20 @@ import { Welcome } from './Welcome'
 const csv = new File(['Date,Description,Amount\n'], 'checking.csv', { type: 'text/csv' })
 const pdf = new File(['%PDF-1.7'], 'statement.pdf', { type: 'application/pdf' })
 
-function renderWelcome(props: { dragging?: boolean; busy?: boolean; exampleLoading?: boolean; notice?: string } = {}) {
+interface Options {
+  dragging?: boolean
+  busy?: boolean
+  offerExample?: boolean
+  exampleLoading?: boolean
+  notice?: string
+}
+
+function renderWelcome(props: Options = {}) {
   const handlers = { onFiles: vi.fn(), onExample: vi.fn(), onHowItWorks: vi.fn() }
   const { container } = render(
     <Welcome
       {...handlers}
+      offerExample={props.offerExample ?? true}
       dragging={props.dragging ?? false}
       busy={props.busy ?? false}
       exampleLoading={props.exampleLoading ?? false}
@@ -37,14 +46,28 @@ describe('Welcome', () => {
     ])
   })
 
-  it('has the words for a phone in the page too, for the stylesheet to show on a narrow screen', () => {
+  it('has the narrow layout in the page too, for the stylesheet to show on a narrow screen', () => {
     const { box } = renderWelcome()
-    const phone = screen.getByRole('button', { name: 'Choose your bank files' })
-    expect(phone).toHaveClass('welcome__narrow')
+    const narrow = screen.getByRole('button', { name: 'Choose your bank files' })
+    expect(narrow).toHaveClass('welcome__narrow')
     expect(screen.getByRole('button', { name: 'Choose files' })).toHaveClass('welcome__wide')
     expect(screen.getByText('The CSV files, not the PDF statements. Pick several at once.')).toHaveClass('welcome__narrow')
     expect(screen.getByText('Drop your bank and card files here')).toHaveClass('welcome__wide')
-    expect(box.contains(phone)).toBe(true)
+    expect(box.contains(narrow)).toBe(true)
+  })
+
+  it("names a phone only in the words the stylesheet shows on a phone, not on a computer's narrow window", () => {
+    const { container } = renderWelcome()
+    const phone = [...container.querySelectorAll('.welcome__phone')].map((e) => e.textContent)
+    const computer = [...container.querySelectorAll('.welcome__computer')].map((e) => e.textContent)
+    expect(phone).toEqual([expect.stringContaining('on your phone'), 'phone'])
+    expect(computer).toEqual([expect.stringContaining('in your browser'), 'computer'])
+    // Nowhere else, and not swapped by width
+    for (const words of [/on your phone/, /this phone/]) {
+      const holders = [...container.querySelectorAll('*')].filter((e) => e.childElementCount === 0 && words.test(e.textContent ?? ''))
+      holders.forEach((e) => expect(e.closest('.welcome__phone')).not.toBeNull())
+    }
+    expect(container.querySelector('.welcome__narrow.welcome__phone, .welcome__wide.welcome__computer')).toBeNull()
   })
 
   it('opens the file picker from either Choose button, and hands on every file chosen', () => {
@@ -82,6 +105,12 @@ describe('Welcome', () => {
     expect(screen.getByRole('button', { name: 'Loading the example…' })).toBeDisabled()
   })
 
+  it("doesn't offer the example when told not to, and still links the guide", () => {
+    renderWelcome({ offerExample: false })
+    expect(screen.queryByRole('button', { name: 'Show me an example first' })).not.toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'How to download these files from your bank' })).toBeInTheDocument()
+  })
+
   it('links the guide to downloading bank files in a new tab', () => {
     renderWelcome()
     const link = screen.getByRole('link', { name: 'How to download these files from your bank' })
@@ -106,13 +135,16 @@ describe('Welcome', () => {
     expect(onHowItWorks).toHaveBeenCalledTimes(2)
   })
 
-  it("says what Claude sees when asked to sort, and that the files themselves aren't uploaded", () => {
+  it("says what Claude sees when asked to sort, that the files themselves aren't uploaded, and that the code is public", () => {
     const { container } = renderWelcome()
     const privacy = container.querySelector('.welcome__privacy')!.textContent
     expect(privacy).toMatch(/your files are never uploaded/)
     expect(privacy).toMatch(/If you ask Claude to sort your spending, it sees only each store's name and the amount\./)
     // Every word on the page agrees: no claim that nothing at all leaves the browser
     expect(container.textContent).not.toMatch(/nothing (is )?uploaded/i)
+    // Public, not open source: the license is BSL 1.1 until it becomes MIT
+    expect(privacy).toMatch(/The code is public, so anyone can check\./)
+    expect(container.textContent).not.toMatch(/open source/i)
   })
 
   it('shows what came of the files added under the box, and leaves the place empty when there is none', () => {

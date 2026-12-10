@@ -27,16 +27,16 @@ import { useChart } from './hooks/useChart'
 import { useInsights } from './hooks/useInsights'
 import { useVisitActions } from './hooks/useVisitActions'
 import { usePageDrop } from './hooks/usePageDrop'
+import { useFocusOnArrival } from './hooks/useFocusOnArrival'
 import { SavedVisitNote } from './components/SavedVisitNote'
 import type { SavedVisit, VisitOnLoad } from './lib/savedVisit'
 import { PeoplePanel } from './components/PeoplePanel'
-import { HowItWorksModal } from './components/HowItWorksModal'
 import { AnomalyInsights } from './components/AnomalyInsights'
 import { RecurringPanel } from './components/RecurringPanel'
 import { CategoryVisibilityToggle } from './components/CategoryVisibilityToggle'
 import { ErrorBoundary } from './components/ErrorBoundary'
-import { PageDropOverlay } from './components/PageDropOverlay'
 import { Welcome } from './components/Welcome'
+import { AppFrame } from './components/AppFrame'
 
 interface AppProps {
   /** The visit kept from last time (main.tsx loads it). Without one, nothing is kept */
@@ -129,6 +129,9 @@ export function App({ saved = NOTHING_KEPT }: AppProps) {
     categorized: cat.hasCategorized, lens: activeLens,
   })
 
+  // Where the focus goes once the files load and the welcome, with the control used, is gone
+  const summaryRef = useFocusOnArrival<HTMLDivElement>(cat.allTransactions.length > 0, showHowItWorks)
+
   const totalSkipped = cat.files.reduce((sum, f) => sum + (f.skippedRows ?? 0), 0)
   // What came of the files added, on the welcome screen and once files are loaded
   const notices = (
@@ -174,20 +177,18 @@ export function App({ saved = NOTHING_KEPT }: AppProps) {
   // No files read yet: the welcome, with no key box. A file that couldn't be read shows under its box
   if (cat.allTransactions.length === 0) {
     return (
-      <div className="app">
-        <Welcome onFiles={actions.handleDroppedFiles} onExample={actions.handleTryDemo} exampleLoading={demoLoading}
-          dragging={dragging} busy={busy} onHowItWorks={() => setShowHowItWorks(true)}>
+      <AppFrame howItWorks={showHowItWorks} onCloseHowItWorks={handleCloseHowItWorks} dragging={dragging}>
+        <Welcome onFiles={actions.handleDroppedFiles} onExample={actions.handleTryDemo} offerExample={cat.files.length === 0}
+          exampleLoading={demoLoading} dragging={dragging} busy={busy} onHowItWorks={() => setShowHowItWorks(true)}>
           {notices}
           <RawTable files={cat.files} onRemove={cat.handleRemove} />
         </Welcome>
-        <HowItWorksModal open={showHowItWorks} onClose={handleCloseHowItWorks} />
-        <PageDropOverlay shown={dragging} />
-      </div>
+      </AppFrame>
     )
   }
 
   return (
-    <div className="app">
+    <AppFrame howItWorks={showHowItWorks} onCloseHowItWorks={handleCloseHowItWorks} dragging={dragging}>
       <header className="app-header">
         <img className="app-header__logo" src="/favicon.svg" alt="" width={56} height={56} />
         <div className="app-header__text">
@@ -221,7 +222,7 @@ export function App({ saved = NOTHING_KEPT }: AppProps) {
 
         {notices}
 
-        <div className="file-summary">
+        <div className="file-summary" ref={summaryRef} tabIndex={-1}>
           <span>{cat.files.length} file{cat.files.length !== 1 ? 's' : ''} loaded</span>
           <span className="file-summary__sep">·</span>
           <span>{cat.allTransactions.length} transactions</span>
@@ -474,9 +475,6 @@ export function App({ saved = NOTHING_KEPT }: AppProps) {
           onForgetAll={cat.handleForgetAll}
         />
       </main>
-
-      <HowItWorksModal open={showHowItWorks} onClose={handleCloseHowItWorks} />
-      <PageDropOverlay shown={dragging} />
-    </div>
+    </AppFrame>
   )
 }
