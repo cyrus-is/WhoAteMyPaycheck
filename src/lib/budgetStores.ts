@@ -18,7 +18,7 @@ export interface BudgetStores {
   keysOf: Map<string, string[]>
 }
 
-/** The stores of a budget's source rows (budgetSource) */
+/** The stores of a budget's source rows (budgetSource: in the categories they show under, overrides included) */
 export function budgetStores(transactions: Transaction[]): BudgetStores {
   const recurring = detectRecurring(transactions)
   const recurringNames = new Set(recurring.map((r) => r.merchant))
@@ -26,7 +26,9 @@ export function budgetStores(transactions: Transaction[]): BudgetStores {
   for (const tx of transactions) {
     if (spendingAmount(tx, tx.category) !== 0) vendorOf.set(tx, normalizeVendorName(tx.description))
   }
-  const groups = groupStores([...vendorOf.values()].filter((vendor) => !recurringNames.has(vendor)))
+  const groups = groupStores([...vendorOf]
+    .filter(([, vendor]) => !recurringNames.has(vendor))
+    .map(([tx, vendor]) => ({ name: vendor, category: tx.category })))
   const storeOf = new Map<Transaction, string>()
   const keysOf = new Map<string, string[]>(recurring.map((r) => [r.merchant, [storeKey(r.merchant)]]))
   for (const [tx, vendor] of vendorOf) {
@@ -52,11 +54,4 @@ export function storeNamed(stores: BudgetStores, merchant: string): string | und
 export function storeKeys(stores: BudgetStores, merchant: string): string[] {
   const store = storeNamed(stores, merchant)
   return store === undefined ? [storeKey(merchant)] : stores.keysOf.get(store)!
-}
-
-/** The rows with spending at the store a budget line's merchant names */
-export function storeRows(stores: BudgetStores, merchant: string): Transaction[] {
-  const store = storeNamed(stores, merchant)
-  if (store === undefined) return []
-  return [...stores.storeOf].filter(([, s]) => s === store).map(([tx]) => tx)
 }

@@ -1,7 +1,7 @@
 /**
  * Delete my data: everything the app keeps in this browser but the visit (lib/savedVisit.ts, whose
  * forgetting stops other tabs saving theirs over it). That is all of this site's local storage
- * (corrections, the budget and the types picked for its stores, hidden categories, a remembered API
+ * (corrections, the budget and the types picked for its lines, hidden categories, a remembered API
  * key) and this tab's session storage (Claude's answers for the tab, the tab's API key). The site is
  * the app's own, so clearing both whole can't miss a key.
  */

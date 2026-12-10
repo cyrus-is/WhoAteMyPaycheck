@@ -9,7 +9,7 @@ import { LineTypeSelect } from './LineTypeSelect'
 interface BudgetTableProps {
   budget: Budget
   onUpdate: (updated: Budget) => void
-  /** Change an expense line's type (useBudget's handleRetypeLine): it fills in or sets aside the amount, and keeps a store's type for the next budget */
+  /** Change an expense line's type (useBudget's handleRetypeLine), as Regenerate Budget would then have it, and keep the type for the next budget */
   onRetype: (index: number, type: BudgetLineType) => void
 }
 
@@ -25,6 +25,11 @@ function updateLine(lines: BudgetLine[], index: number, patch: Partial<BudgetLin
   return lines.map((l, i) => (i === index ? { ...l, ...patch } : l))
 }
 
+/**
+ * The budget's income and expense lines, with their totals. The tables say their roles outright:
+ * on a phone their rows are laid out as grids (global.css), which drops a table's own roles in
+ * some browsers, and the hidden headings still name the columns.
+ */
 export function BudgetTable({ budget, onUpdate, onRetype }: BudgetTableProps) {
   function handleIncomeAmount(index: number, amount: number) {
     const income = updateLine(budget.income, index, { amount })
@@ -60,73 +65,73 @@ export function BudgetTable({ budget, onUpdate, onRetype }: BudgetTableProps) {
   return (
     <div className="budget-table-wrap">
       <h3 className="budget-section-title">Income</h3>
-      <table className="budget-table">
-        <thead>
-          <tr>
-            <th>Source</th>
-            <th>Type</th>
-            <th>Monthly</th>
-            <th>Notes</th>
+      <table className="budget-table" role="table">
+        <thead role="rowgroup">
+          <tr role="row">
+            <th role="columnheader">Source</th>
+            <th role="columnheader">Type</th>
+            <th role="columnheader">Monthly</th>
+            <th role="columnheader">Notes</th>
           </tr>
         </thead>
-        <tbody>
+        <tbody role="rowgroup">
           {budget.income.map((line, i) => (
-            <tr key={`income-${i}`} className={`budget-row budget-row--${line.type}`}>
-              <td>{decodeEntities(line.category)}</td>
-              <td><span className="budget-type-badge">{TYPE_LABELS[line.type]}</span></td>
-              <td><EditableAmount value={line.amount} onChange={(v) => handleIncomeAmount(i, v)} /></td>
-              <td><EditableNotes value={line.notes} onChange={(v) => handleIncomeNotes(i, v)} /></td>
+            <tr role="row" key={`income-${i}`} className={`budget-row budget-row--${line.type}`}>
+              <td role="cell">{decodeEntities(line.category)}</td>
+              <td role="cell"><span className="budget-type-badge">{TYPE_LABELS[line.type]}</span></td>
+              <td role="cell"><EditableAmount value={line.amount} onChange={(v) => handleIncomeAmount(i, v)} /></td>
+              <td role="cell"><EditableNotes value={line.notes} onChange={(v) => handleIncomeNotes(i, v)} /></td>
             </tr>
           ))}
         </tbody>
-        <tfoot>
-          <tr className="budget-total-row">
-            <td colSpan={2}><strong>Total Income</strong></td>
-            <td><strong>{formatMoney(totalIncome, { cents: true })}</strong></td>
-            <td />
+        <tfoot role="rowgroup">
+          <tr role="row" className="budget-total-row">
+            <td role="cell" colSpan={2}><strong>Total Income</strong></td>
+            <td role="cell"><strong>{formatMoney(totalIncome, { cents: true })}</strong></td>
+            <td role="cell" />
           </tr>
         </tfoot>
       </table>
 
       <h3 className="budget-section-title">Expenses</h3>
-      <table className="budget-table">
-        <thead>
-          <tr>
-            <th>Category / Merchant</th>
-            <th>Type</th>
-            <th>Monthly</th>
-            <th>Notes</th>
+      <table className="budget-table" role="table">
+        <thead role="rowgroup">
+          <tr role="row">
+            <th role="columnheader">Category / Merchant</th>
+            <th role="columnheader">Type</th>
+            <th role="columnheader">Monthly</th>
+            <th role="columnheader">Notes</th>
           </tr>
         </thead>
-        <tbody>
+        <tbody role="rowgroup">
           {budget.expenses.map((line, i) => {
             const name = decodeEntities(line.merchant ?? categoryLabel(line.category))
             return (
-              <tr key={`expense-${i}`} className={`budget-row budget-row--${line.type}`}>
-                <td>{name}</td>
-                <td><LineTypeSelect name={name} type={line.type} onChange={(type) => onRetype(i, type)} /></td>
-                <td>
+              <tr role="row" key={`expense-${i}`} className={`budget-row budget-row--${line.type}`}>
+                <td role="cell">{name}</td>
+                <td role="cell"><LineTypeSelect name={name} type={line.type} onChange={(type) => onRetype(i, type)} /></td>
+                <td role="cell">
                   <EditableAmount
                     value={line.amount}
                     onChange={(v) => handleExpenseAmount(i, v)}
                     disabled={line.type === 'one-time'}
                   />
                 </td>
-                <td><EditableNotes value={line.notes} onChange={(v) => handleExpenseNotes(i, v)} /></td>
+                <td role="cell"><EditableNotes value={line.notes} onChange={(v) => handleExpenseNotes(i, v)} /></td>
               </tr>
             )
           })}
         </tbody>
-        <tfoot>
-          <tr className="budget-total-row">
-            <td colSpan={2}><strong>Total Expenses</strong></td>
-            <td><strong>{formatMoney(totalExpenses, { cents: true })}</strong></td>
-            <td />
+        <tfoot role="rowgroup">
+          <tr role="row" className="budget-total-row">
+            <td role="cell" colSpan={2}><strong>Total Expenses</strong></td>
+            <td role="cell"><strong>{formatMoney(totalExpenses, { cents: true })}</strong></td>
+            <td role="cell" />
           </tr>
-          <tr className={`budget-surplus-row ${surplus >= 0 ? 'budget-surplus-row--positive' : 'budget-surplus-row--negative'}`}>
-            <td colSpan={2}><strong>{surplus >= 0 ? 'Monthly Surplus' : 'Monthly Deficit'}</strong></td>
-            <td><strong>{formatMoney(surplus, { cents: true, signed: true })}</strong></td>
-            <td />
+          <tr role="row" className={`budget-surplus-row ${surplus >= 0 ? 'budget-surplus-row--positive' : 'budget-surplus-row--negative'}`}>
+            <td role="cell" colSpan={2}><strong>{surplus >= 0 ? 'Monthly Surplus' : 'Monthly Deficit'}</strong></td>
+            <td role="cell"><strong>{formatMoney(surplus, { cents: true, signed: true })}</strong></td>
+            <td role="cell" />
           </tr>
         </tfoot>
       </table>

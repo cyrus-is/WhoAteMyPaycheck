@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest'
-import { loadStoreTypes, pickedType, saveStoreTypes, withPick } from './storeTypes'
+import { categoryKeys, loadStoreTypes, pickedType, saveStoreTypes, withPick, withoutPick } from './storeTypes'
 import { clearStorage } from './deleteData'
 
 // Node's experimental webstorage shadows jsdom's localStorage with a non-functional stub
@@ -46,6 +46,26 @@ describe('picked store types', () => {
     expect(pickedType(picks, SPELLINGS)).toBe('one-time')
   })
 
+  it("takes the latest pick of a store's spellings, picked apart before they were found to be one store", () => {
+    const [store, inSpokane] = SPELLINGS
+    const picks = withPick(withPick({}, [inSpokane], 'one-time'), [store], 'fixed')
+    expect(pickedType(picks, [inSpokane, store])).toBe('fixed')
+    expect(pickedType(withPick(picks, [inSpokane], 'variable-predictable'), SPELLINGS)).toBe('variable-predictable')
+  })
+
+  it("drops a line's pick, for each of its spellings, keeping the rest", () => {
+    const picks = withPick(withPick({}, SPELLINGS, 'fixed'), ['MARLOS DELI'], 'one-time')
+    const dropped = withoutPick(picks, SPELLINGS)
+    expect(pickedType(dropped, SPELLINGS)).toBeUndefined()
+    expect(pickedType(dropped, ['MARLOS DELI'])).toBe('one-time')
+  })
+
+  it("keeps a category's line's pick apart from a store's of the same name", () => {
+    const picks = withPick({}, categoryKeys('Dining'), 'one-time')
+    expect(pickedType(picks, categoryKeys('Dining'))).toBe('one-time')
+    expect(pickedType(picks, ['DINING', 'CATEGORY DINING'])).toBeUndefined()
+  })
+
   it('keeps them in this browser with no store name readable', () => {
     expect(saveStoreTypes(withPick({}, SPELLINGS, 'variable-predictable'))).toBe(true)
     const kept = localStorage.getItem('whoatemypaycheck:store-types')!
@@ -58,10 +78,18 @@ describe('picked store types', () => {
     expect(loadStoreTypes()).toEqual({})
     localStorage.setItem('whoatemypaycheck:store-types', '{not json')
     expect(loadStoreTypes()).toEqual({})
-    localStorage.setItem('whoatemypaycheck:store-types', JSON.stringify({ v: 2, stores: { a: 'fixed' } }))
+    localStorage.setItem('whoatemypaycheck:store-types', JSON.stringify({ v: 2, stores: { a: { type: 'fixed', seq: 1 } } }))
     expect(loadStoreTypes()).toEqual({})
-    localStorage.setItem('whoatemypaycheck:store-types', JSON.stringify({ v: 1, stores: { a: 'fixed', b: 'monthly', c: 3 } }))
-    expect(loadStoreTypes()).toEqual({ a: 'fixed' })
+    localStorage.setItem('whoatemypaycheck:store-types', JSON.stringify({
+      v: 1, stores: { a: { type: 'fixed', seq: 1 }, b: { type: 'monthly', seq: 2 }, c: 'fixed', d: { type: 'one-time' } },
+    }))
+    expect(loadStoreTypes()).toEqual({ a: { type: 'fixed', seq: 1 } })
+  })
+
+  it('keeps no entry for no picks', () => {
+    saveStoreTypes(withPick({}, SPELLINGS, 'fixed'))
+    expect(saveStoreTypes({})).toBe(true)
+    expect(localStorage.getItem('whoatemypaycheck:store-types')).toBeNull()
   })
 
   it('says nothing was kept when the browser refuses', () => {

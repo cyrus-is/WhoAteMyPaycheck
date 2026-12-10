@@ -2,8 +2,9 @@ import { describe, it, expect } from 'vitest'
 import { buildBudgetCSV, parseBudgetCSV, BudgetCSVParseError } from './budget-csv'
 import type { Budget } from './budget-types'
 import type { Transaction } from './types'
-import { generateBudget, retypeLine } from './budget'
+import { generateBudget } from './budget'
 import { budgetStores } from './budgetStores'
+import { retypeLine } from './retypeLine'
 
 function makeBudget(overrides: Partial<Budget> = {}): Budget {
   return {
@@ -210,11 +211,12 @@ describe('a budget with lines whose types were changed', () => {
   ]
 
   it('loads back from its export as it was', () => {
-    const stores = budgetStores(rows)
+    const made = { stores: budgetStores(rows), months: 6 }
     const generated = generateBudget(rows, { start: '2024-01-01', end: '2024-06-30' })
     const gym = generated.expenses.findIndex((l) => l.merchant === 'PEBBLEWORKS CLIMBING')
     const rent = generated.expenses.findIndex((l) => l.merchant === 'QWZX PROPERTY MGMT')
-    const edited = retypeLine(retypeLine(generated, gym, 'fixed', stores), rent, 'one-time', stores)
+    const first = retypeLine(generated, gym, 'fixed', made, {})
+    const edited = retypeLine(first.budget, rent, 'one-time', made, first.picks).budget
     expect(edited.expenses[gym]).toMatchObject({ type: 'fixed', amount: 89 })
     expect(edited.expenses[rent]).toMatchObject({ type: 'one-time', amount: 0 })
 

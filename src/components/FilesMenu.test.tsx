@@ -164,7 +164,7 @@ describe('FilesMenu', () => {
     expect(within(question).getAllByRole('listitem').map((item) => item.textContent)).toEqual([
       'your files, with the names and tax picks you gave them',
       'your category corrections',
-      'your budget, and the types you picked for its stores',
+      'your budget, and the types you picked for its lines',
       'the categories you hid from the chart',
       'the answers Claude gave, kept until you close the tab',
       'your Claude API key, whether remembered or for this tab only',

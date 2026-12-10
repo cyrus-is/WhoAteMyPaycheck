@@ -54,7 +54,7 @@ export function DeleteData({ onDelete, buttonClass = 'files-menu__forget' }: Del
       <ul className="delete-data__list">
         <li>your files, with the names and tax picks you gave them</li>
         <li>your category corrections</li>
-        <li>your budget, and the types you picked for its stores</li>
+        <li>your budget, and the types you picked for its lines</li>
         <li>the categories you hid from the chart</li>
         <li>the answers Claude gave, kept until you close the tab</li>
         <li>your Claude API key, whether remembered or for this tab only</li>

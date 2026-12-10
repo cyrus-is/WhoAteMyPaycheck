@@ -3586,7 +3586,9 @@ a.app-header__hiw-btn {
 }
 
 /* On a phone each line is a few rows: its name with its amount, then its type, then its notes, so
-   nothing is off the side of the screen. The columns' headings stay for screen readers */
+   nothing is off the side of the screen. Laid out as blocks and grids, a table's parts lose their
+   roles in some browsers, so BudgetTable gives them outright: the headings, hidden here, still
+   name the columns to a screen reader */
 @media (max-width: 600px) {
   .budget-table,
   .budget-table tbody,

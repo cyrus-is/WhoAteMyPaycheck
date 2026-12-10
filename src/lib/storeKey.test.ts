@@ -1,9 +1,13 @@
 import { describe, it, expect } from 'vitest'
 import { groupStores, storeKey } from './storeKey'
+import type { StoreRow } from './storeKey'
 
-/** Each store found, by its name, with its spellings' keys */
+/** A row for each name, in `category` */
+const rows = (names: string[], category = 'Shopping'): StoreRow[] => names.map((name) => ({ name, category }))
+
+/** Each store found, by its name, with its spellings' keys: of names whose rows are all in one category */
 function stores(names: string[]): Record<string, string[]> {
-  return Object.fromEntries([...new Set(groupStores(names).values())].map((group) => [group.name, group.keys]))
+  return Object.fromEntries([...new Set(groupStores(rows(names)).values())].map((group) => [group.name, group.keys]))
 }
 
 describe('storeKey', () => {
@@ -44,7 +48,7 @@ describe('groupStores', () => {
   })
 
   it('takes in every name starting with a store\'s, two cities included', () => {
-    const found = groupStores(['QUILLBY PILATES SPOKANE', 'QUILLBY PILATES', 'QUILLBY PILATES BOISE'])
+    const found = groupStores(rows(['QUILLBY PILATES SPOKANE', 'QUILLBY PILATES', 'QUILLBY PILATES BOISE']))
     expect(new Set(found.values()).size).toBe(1)
     expect(found.get('QUILLBY PILATES BOISE')!.keys).toEqual(['QUILLBY PILATES', 'QUILLBY PILATES SPOKANE', 'QUILLBY PILATES BOISE'])
   })
@@ -69,8 +73,33 @@ describe('groupStores', () => {
   })
 
   it('gives every name its store', () => {
-    const found = groupStores(['QUILLBY PILATES', 'QUILLBY PILATES SPOKANE', 'MARLOS DELI'])
+    const found = groupStores(rows(['QUILLBY PILATES', 'QUILLBY PILATES SPOKANE', 'MARLOS DELI']))
     expect(found.get('QUILLBY PILATES SPOKANE')).toBe(found.get('QUILLBY PILATES'))
     expect(found.get('MARLOS DELI')).toEqual({ name: 'MARLOS DELI', keys: ['MARLOS DELI'] })
+  })
+
+  it("keeps apart names that start alike when most of each one's rows are in different categories", () => {
+    // A city's parking and its utilities
+    const city = groupStores([...rows(['CITY OF BRAMBLETON', 'CITY OF BRAMBLETON'], 'Transport'), ...rows(['CITY OF BRAMBLETON UTILITIES'], 'Housing')])
+    expect(city.get('CITY OF BRAMBLETON')).not.toBe(city.get('CITY OF BRAMBLETON UTILITIES'))
+    // A name long enough to be a bank's cut, going on into a longer word: a garden shop and a bistro
+    const garden = groupStores([...rows(['GREENLEAF GARDEN']), ...rows(['GREENLEAF GARDENIA BISTRO'], 'Dining')])
+    expect(garden.get('GREENLEAF GARDEN')).not.toBe(garden.get('GREENLEAF GARDENIA BISTRO'))
+    // The same in one category: one store
+    const one = groupStores([...rows(['GREENLEAF GARDEN']), ...rows(['GREENLEAF GARDENIA BISTRO'])])
+    expect(one.get('GREENLEAF GARDEN')).toBe(one.get('GREENLEAF GARDENIA BISTRO'))
+  })
+
+  it("goes by the category most of a name's rows are in", () => {
+    const found = groupStores([
+      ...rows(['QUILLBY PILATES', 'QUILLBY PILATES'], 'Health'), ...rows(['QUILLBY PILATES'], 'Shopping'),
+      ...rows(['QUILLBY PILATES SPOKANE'], 'Health'),
+    ])
+    expect(found.get('QUILLBY PILATES')).toBe(found.get('QUILLBY PILATES SPOKANE'))
+  })
+
+  it('makes "&" and "and" one spelling whatever the categories', () => {
+    const found = groupStores([...rows(['HOLT & VANE'], 'Shopping'), ...rows(['HOLT AND VANE'], 'Dining')])
+    expect(found.get('HOLT & VANE')).toBe(found.get('HOLT AND VANE'))
   })
 })

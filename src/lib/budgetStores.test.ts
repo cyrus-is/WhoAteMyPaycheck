@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { budgetStores, storeKeys, storeNamed, storeRows } from './budgetStores'
+import { budgetStores, storeKeys, storeNamed } from './budgetStores'
 import type { Transaction } from './types'
 
 let seq = 0
@@ -19,6 +19,7 @@ const stores = budgetStores(rows)
 
 describe('budgetStores', () => {
   it("puts each row with spending at its store: a recurring merchant's, or every spelling of one store's", () => {
+    // The refund at the gym is in its category too, so its spelling is the gym's
     expect(stores.recurring.map((r) => r.merchant)).toEqual(['QWZX PROPERTY MGMT'])
     expect([...stores.storeOf].map(([row, store]) => [row.description, store])).toEqual([
       ['QWZX PROPERTY MGMT', 'QWZX PROPERTY MGMT'],
@@ -38,10 +39,5 @@ describe('budgetStores', () => {
     expect(storeKeys(stores, 'QWZX PROPERTY MGMT')).toEqual(['QWZX PROPERTY MGMT'])
     // A store not among the rows, from a budget loaded from a file: by its own name
     expect(storeKeys(stores, "Marlo's Deli")).toEqual(['MARLOS DELI'])
-  })
-
-  it("lists a store's rows, its refunds included", () => {
-    expect(storeRows(stores, 'PEBBLEWORKS CLIMBING').map((row) => row.amount)).toEqual([89, 89, 10])
-    expect(storeRows(stores, 'MARLOS DELI')).toEqual([])
   })
 })

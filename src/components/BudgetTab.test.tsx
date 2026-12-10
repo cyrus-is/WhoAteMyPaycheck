@@ -197,6 +197,31 @@ describe('BudgetTab: the types of expense lines', () => {
     expect(typeOf('QWZX PROPERTY MGMT').value).toBe('fixed')
   })
 
+  it("keeps a category's line's type through Regenerate Budget, and Clear forgets every type picked", () => {
+    render(<HalfYearTab />)
+    press('Generate Budget')
+    fireEvent.change(typeOf('Entertainment'), { target: { value: 'fixed' } })
+    fireEvent.change(typeOf('PEBBLEWORKS CLIMBING'), { target: { value: 'fixed' } })
+    press('Regenerate Budget')
+    expect(typeOf('Entertainment').value).toBe('fixed')
+    expect(typeOf('PEBBLEWORKS CLIMBING').value).toBe('fixed')
+
+    press('Clear')
+    expect(localStorage.getItem('whoatemypaycheck:store-types')).toBeNull()
+    press('Generate Budget')
+    expect(typeOf('Entertainment').value).toBe('variable-discretionary')
+    expect(typeOf('PEBBLEWORKS CLIMBING').value).toBe('one-time')
+  })
+
+  it('forgets the pick for a line set back to the type its rows give it', () => {
+    render(<HalfYearTab />)
+    press('Generate Budget')
+    fireEvent.change(typeOf('PEBBLEWORKS CLIMBING'), { target: { value: 'fixed' } })
+    expect(localStorage.getItem('whoatemypaycheck:store-types')).not.toBeNull()
+    fireEvent.change(typeOf('PEBBLEWORKS CLIMBING'), { target: { value: 'one-time' } })
+    expect(localStorage.getItem('whoatemypaycheck:store-types')).toBeNull()
+  })
+
   it('loads a budget saved before types could be changed, and changes them', () => {
     // As the app saved it before: one store's two spellings as two one-time lines
     localStorage.setItem('whoatemypaycheck:budget', JSON.stringify({
@@ -220,14 +245,18 @@ describe('BudgetTab: the types of expense lines', () => {
       .toEqual(['fixed', 'variable-discretionary', 'one-time', 'one-time'])
     expect(totals()).toEqual(['Total Expenses$1,830.00', 'Monthly Surplus+$2,170.00'])
 
-    // Either spelling finds the store's rows: two months of $89
+    // Either spelling finds the store's rows, and its two lines become one, counted once: as Varies,
+    // its $178 over the six months
     fireEvent.change(typeOf('PEBBLEWORKS CLIMBING TACOMA'), { target: { value: 'variable-predictable' } })
-    expect(within(typeOf('PEBBLEWORKS CLIMBING TACOMA').closest('tr')!).getByRole('button', { name: '$89.00' })).toBeInTheDocument()
-    expect(totals()).toEqual(['Total Expenses$1,919.00', 'Monthly Surplus+$2,081.00'])
+    expect(screen.getAllByRole('combobox', { name: /PEBBLEWORKS/ })).toHaveLength(1)
+    expect(typeOf('PEBBLEWORKS CLIMBING').value).toBe('variable-predictable')
+    expect(within(typeOf('PEBBLEWORKS CLIMBING').closest('tr')!).getByRole('button', { name: '$29.67' })).toBeInTheDocument()
+    expect(totals()).toEqual(['Total Expenses$1,859.67', 'Monthly Surplus+$2,140.33'])
 
-    // And Regenerate Budget makes the one line, in the type picked
+    // And Regenerate Budget makes the same
     press('Regenerate Budget')
     expect(screen.getAllByRole('combobox', { name: /PEBBLEWORKS/ })).toHaveLength(1)
     expect(typeOf('PEBBLEWORKS CLIMBING').value).toBe('variable-predictable')
+    expect(totals()).toEqual(['Total Expenses$1,859.67', 'Monthly Surplus+$2,140.33'])
   })
 })

@@ -97,4 +97,16 @@ describe('BudgetTable', () => {
     expect(onUpdate).toHaveBeenCalledWith(expect.objectContaining({ totalExpenses: 1895 }))
     expect(onUpdate.mock.calls[0][0].expenses[1]).toMatchObject({ type: 'fixed', amount: 95 })
   })
+
+  it('says its tables\' roles outright, so its columns keep their headings on a phone', () => {
+    render(<BudgetTable budget={budget(4000, 1800)} onUpdate={vi.fn()} onRetype={vi.fn()} />)
+    const [, expenses] = screen.getAllByRole('table')
+    expect(expenses).toHaveAttribute('role', 'table')
+    expect(within(expenses).getAllByRole('columnheader').map((th) => [th.textContent, th.getAttribute('role')])).toEqual([
+      ['Category / Merchant', 'columnheader'], ['Type', 'columnheader'], ['Monthly', 'columnheader'], ['Notes', 'columnheader'],
+    ])
+    for (const part of expenses.querySelectorAll('thead, tbody, tfoot')) expect(part).toHaveAttribute('role', 'rowgroup')
+    for (const row of expenses.querySelectorAll('tr')) expect(row).toHaveAttribute('role', 'row')
+    for (const cell of expenses.querySelectorAll('td')) expect(cell).toHaveAttribute('role', 'cell')
+  })
 })

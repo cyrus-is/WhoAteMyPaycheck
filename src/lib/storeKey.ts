@@ -48,21 +48,44 @@ export interface StoreGroup {
   keys: string[]
 }
 
-/**
- * Each store name's store, by name: names with the same key are one store, and so are names whose
- * keys start with a shorter one's, as startsStore has it. `names` holds a name for each row, so a
- * store is named by its most used spelling.
- */
-export function groupStores(names: string[]): Map<string, StoreGroup> {
+/** A row's store name, and the category it shows under (overrides included) */
+export interface StoreRow {
+  name: string
+  category: string
+}
+
+/** The category most of the rows have; the first one's, of those with as many */
+function mainCategory(categories: string[]): string {
   const counts = new Map<string, number>()
-  for (const name of names) counts.set(name, (counts.get(name) ?? 0) + 1)
+  for (const category of categories) counts.set(category, (counts.get(category) ?? 0) + 1)
+  return [...counts].sort((a, b) => b[1] - a[1])[0][0]
+}
+
+/**
+ * Each store name's store, by name. Names with the same key are one store, whatever their rows'
+ * categories ("&" and "and" are one spelling). A name whose key starts with a shorter one's, as
+ * startsStore has it, is that store only when most of the rows of each are in the same category:
+ * "CITY OF X" for parking and "CITY OF X UTILITIES" stay apart. `rows` holds a name for each row,
+ * so a store is named by its most used spelling.
+ */
+export function groupStores(rows: StoreRow[]): Map<string, StoreGroup> {
+  const counts = new Map<string, number>()
+  const categoriesOf = new Map<string, string[]>()
+  for (const { name, category } of rows) {
+    counts.set(name, (counts.get(name) ?? 0) + 1)
+    const key = storeKey(name)
+    const categories = categoriesOf.get(key)
+    if (categories) categories.push(category)
+    else categoriesOf.set(key, [category])
+  }
   const keyOf = new Map([...counts.keys()].map((name) => [name, storeKey(name)]))
+  const categoryOf = new Map([...categoriesOf].map(([key, categories]) => [key, mainCategory(categories)]))
 
   // The shortest keys first, so each key goes to the shortest one it starts with: the store's first
   const rootOf = new Map<string, string>()
   const roots: string[] = []
-  for (const key of [...new Set(keyOf.values())].sort((a, b) => a.length - b.length || a.localeCompare(b))) {
-    const root = roots.find((r) => startsStore(r, key))
+  for (const key of [...categoryOf.keys()].sort((a, b) => a.length - b.length || a.localeCompare(b))) {
+    const root = roots.find((r) => startsStore(r, key) && categoryOf.get(r) === categoryOf.get(key))
     if (root === undefined) roots.push(key)
     rootOf.set(key, root ?? key)
   }
