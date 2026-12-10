@@ -78,4 +78,14 @@ describe('DropZone', () => {
     expect(onFiles).toHaveBeenCalledTimes(1)
     expect(onRejected).not.toHaveBeenCalled()
   })
+
+  it('links the guide to downloading bank files in a new tab, from under the zone rather than inside it', () => {
+    const { zone } = renderZone()
+    const link = screen.getByRole('link', { name: 'How to download these files from your bank' })
+    expect(link.getAttribute('href')).toBe('/bank-files')
+    expect(link.getAttribute('target')).toBe('_blank')
+    expect(link.getAttribute('rel')).toBe('noopener')
+    // Inside the zone, choosing the link would open the file picker as well
+    expect(zone.contains(link)).toBe(false)
+  })
 })

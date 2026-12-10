@@ -12,7 +12,7 @@ Export CSVs from your banks and credit cards, drop them in, and get an interacti
 
 ## How it works
 
-1. **Export CSVs** from your bank(s) — Chase, BofA, Amex, Monzo, credit unions, most others work out of the box
+1. **Export CSVs** from your bank(s) — Chase, BofA, Amex, Monzo, credit unions, most others work out of the box. [whoatemypaycheck.com/bank-files](https://whoatemypaycheck.com/bank-files) shows where to find the download
 2. **Drop them in** — the app auto-detects each bank's column layout, date format, and amount convention
 3. **Categorize** — click "Categorize with Claude" and your transactions get sorted into spending categories
 4. **Explore** — interactive Sankey diagram shows income → spending flow; hover any category for a top-5 vendor breakdown; filter by date range
