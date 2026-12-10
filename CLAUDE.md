@@ -187,7 +187,7 @@ Lenses live in `src/lib/lenses/`. Each lens remaps category strings for the Sank
 ### CSS
 - Single global stylesheet: `src/styles/global.css`
 - Dark theme only (light mode is a tracked issue)
-- Hardcoded hex values throughout — CSS custom properties are a tracked issue, don't add more raw hex in the meantime
+- Colors are the custom properties in the `:root` block at the top of global.css: use `var(--name)`. A new color gets a name there, never a raw hex value further down
 - No CSS Modules, no Tailwind
 
 ## Credentials
