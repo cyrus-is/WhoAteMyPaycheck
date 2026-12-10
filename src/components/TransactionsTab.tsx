@@ -2,10 +2,11 @@ import type { CategorizationState } from '../hooks/useCategorization'
 import type { useTableFilters } from '../hooks/useTableFilters'
 import { TransactionFilters } from './TransactionFilters'
 import { TransactionTable } from './TransactionTable'
+import { SortHeaders } from './SortHeaders'
 
 interface TransactionsTabProps {
   cat: CategorizationState
-  /** What narrows the table: a search, a category, what's not sorted yet, and what was clicked in the chart */
+  /** What narrows the table: a search, a category, what's not sorted yet, and what was clicked in the chart; and its order */
   filters: ReturnType<typeof useTableFilters>
   /** How many rows are in view, before the table's own filters */
   total: number
@@ -17,6 +18,9 @@ export function TransactionsTab({ cat, filters, total }: TransactionsTabProps) {
     <TransactionTable
       transactions={filters.shown}
       total={total}
+      sort={filters.sort}
+      listing={filters.listing}
+      head={<SortHeaders sort={filters.sort} onSort={filters.setSort} />}
       filters={
         <TransactionFilters
           search={filters.search}
@@ -24,6 +28,8 @@ export function TransactionsTab({ cat, filters, total }: TransactionsTabProps) {
           category={filters.category}
           categories={filters.categories}
           onCategory={filters.setCategory}
+          sort={filters.sort}
+          onSort={filters.setSort}
           unsorted={filters.unsorted}
           unsortedCount={filters.unsortedCount}
           onUnsorted={filters.setUnsorted}

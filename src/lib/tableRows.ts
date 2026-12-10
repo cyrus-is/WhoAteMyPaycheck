@@ -37,15 +37,14 @@ export interface TableRow {
 }
 
 /**
- * The rows as the transaction table lists them: newest first, rows of one day in the order given.
+ * The rows as the transaction table lists them, in the order given: lib/tableSort.ts orders them.
  * A day leaves its year out when every row listed is of that one year. `subcategories` are the ones
  * picked with corrections, by row id.
  */
 export function tableRows(rows: Transaction[], overrides: Record<string, string>, subcategories: Record<string, string> = {}): TableRow[] {
-  const sorted = [...rows].sort((a, b) => b.date.getTime() - a.date.getTime())
-  const years = new Set(sorted.map((tx) => String(tx.date.getFullYear())))
+  const years = new Set(rows.map((tx) => String(tx.date.getFullYear())))
   const knownYear = years.size === 1 ? [...years][0] : undefined
-  return sorted.map((tx) => {
+  return rows.map((tx) => {
     const day = localIso(tx.date)
     const category = tableCategory(tx, overrides)
     const store = storeName(tx)

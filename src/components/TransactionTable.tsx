@@ -3,6 +3,8 @@ import type { ReactNode } from 'react'
 import type { Transaction } from '../lib/types'
 import type { CorrectionInfo } from '../lib/corrections'
 import { tableRows } from '../lib/tableRows'
+import type { TableSort } from '../lib/tableSort'
+import { useSortedRows } from '../hooks/useSortedRows'
 import { useCompact } from '../hooks/useElementWidth'
 import { CategoryPick } from './CategoryPick'
 import { CategoryPartPick } from './CategoryPartPick'
@@ -16,6 +18,12 @@ interface TransactionTableProps {
   transactions: Transaction[]
   /** How many rows there are before the filters */
   total: number
+  /** The order to list them in */
+  sort: TableSort
+  /** What's listed, and in what order: while it's unchanged, a row changed here keeps its place (useSortedRows) */
+  listing: string
+  /** The table's header row (SortHeaders), which sets the order */
+  head: ReactNode
   /** Controls that narrow the rows, shown above them */
   filters?: ReactNode
   overrides: Record<string, string>
@@ -35,22 +43,26 @@ interface TransactionTableProps {
 }
 
 /**
- * The rows in view, newest first: a table of date, store, category and amount, or on a phone, as
+ * The rows in view, in the order chosen: a table of date, store, category and amount, or on a phone, as
  * narrow as the chart draws itself compact, a list with the store over its category and date
  */
 export function TransactionTable({
-  transactions, total, filters, overrides, subcategories, correctionInfo, correctionCount, correctionsKept,
-  onOverride, onRemember, onUndo, onForget, onForgetAll,
+  transactions, total, sort, listing, head, filters, overrides, subcategories, correctionInfo, correctionCount, correctionsKept,
+  onOverride: override, onRemember, onUndo: undo, onForget, onForgetAll,
 }: TransactionTableProps) {
   const [body, setBody] = useState<HTMLDivElement | null>(null)
   const compact = useCompact(body)
+  const { rows: listed, hold } = useSortedRows(tableRows(transactions, overrides, subcategories), sort, listing)
+  // A row's category or part picked or undone here: it stays where it's listed until the order or a filter changes
+  const onOverride = (id: string, ...pick: [category: string, subcategory?: string]) => { hold(id); override(id, ...pick) }
+  const onUndo = (id: string) => { hold(id); undo(id) }
   const corrections = `${correctionCount} ${correctionCount === 1 ? 'correction' : 'corrections'}`
   const forgetAll = () => {
     if (window.confirm(`Forget all ${corrections}? Every corrected transaction goes back to the app's category.`)) onForgetAll()
   }
   if (total === 0) return null
 
-  const rows = tableRows(transactions, overrides, subcategories).map((row) => {
+  const rows = listed.map((row) => {
     const id = row.tx.id
     const actions = (
       <CorrectionActions row={row} info={correctionInfo[id]} onRemember={onRemember} onUndo={onUndo} onForget={onForget} />
@@ -88,14 +100,7 @@ export function TransactionTable({
         ) : (
           <div className="tx-table-scroll">
             <table className="tx-table">
-              <thead>
-                <tr>
-                  <th>Date</th>
-                  <th>Merchant</th>
-                  <th>Category</th>
-                  <th className="tx-amount">Amount</th>
-                </tr>
-              </thead>
+              <thead>{head}</thead>
               <tbody>{rows}</tbody>
             </table>
           </div>

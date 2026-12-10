@@ -48,6 +48,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup()
   vi.unstubAllGlobals()
+  vi.restoreAllMocks()
 })
 
 describe('TransactionsTab', () => {
@@ -92,5 +93,131 @@ describe('TransactionsTab', () => {
 
     fireEvent.change(screen.getByLabelText('Search'), { target: { value: 'plonk' } })
     expect(screen.getByText('No transactions match.')).toBeInTheDocument()
+  })
+
+  describe('the order', () => {
+    const orderMenu = () => screen.getByRole('combobox', { name: 'Order' })
+    const header = (name: string) => screen.getByRole('button', { name })
+    const sortedBy = () => screen.getAllByRole('columnheader').filter((th) => th.hasAttribute('aria-sort'))
+      .map((th) => [th.textContent, th.getAttribute('aria-sort')])
+
+    it('lists the rows in the order the Order menu chooses, newest first to start', async () => {
+      await renderTab()
+      expect(orderMenu()).toHaveDisplayValue('Newest first')
+      expect(within(orderMenu()).getAllByRole('option').map((o) => o.textContent)).toEqual([
+        'Newest first', 'Oldest first', 'Largest amount', 'Smallest amount', 'Store A–Z', 'Category A–Z',
+      ])
+      expect(listed()).toEqual(['PayrollACME PAYROLL', 'Zqxw Plonk', 'Zqxw Vlorp'])
+      const orders = { oldest: 'Oldest first', largest: 'Largest amount', smallest: 'Smallest amount', 'store-az': 'Store A–Z', 'category-az': 'Category A–Z' }
+      const lists = Object.entries(orders).map(([sort, label]) => {
+        fireEvent.change(orderMenu(), { target: { value: sort } })
+        expect(orderMenu()).toHaveDisplayValue(label)
+        return listed()
+      })
+      expect(lists).toEqual([
+        ['Zqxw Vlorp', 'Zqxw Plonk', 'PayrollACME PAYROLL'],
+        // By size, money in beside money out
+        ['PayrollACME PAYROLL', 'Zqxw Vlorp', 'Zqxw Plonk'],
+        ['Zqxw Plonk', 'Zqxw Vlorp', 'PayrollACME PAYROLL'],
+        ['PayrollACME PAYROLL', 'Zqxw Plonk', 'Zqxw Vlorp'],
+        // Income, the deposit with no subcategory first, then Not sorted yet
+        ['Zqxw Vlorp', 'PayrollACME PAYROLL', 'Zqxw Plonk'],
+      ])
+    })
+
+    it("sets the order from a column's header, the other way on a second click, and says which way", async () => {
+      await renderTab()
+      expect(sortedBy()).toEqual([['Date▼', 'descending']])
+      fireEvent.click(header('Amount'))
+      expect(orderMenu()).toHaveDisplayValue('Largest amount')
+      expect(sortedBy()).toEqual([['Amount▼', 'descending']])
+      expect(listed()).toEqual(['PayrollACME PAYROLL', 'Zqxw Vlorp', 'Zqxw Plonk'])
+      fireEvent.click(header('Amount'))
+      expect(orderMenu()).toHaveDisplayValue('Smallest amount')
+      expect(sortedBy()).toEqual([['Amount▲', 'ascending']])
+
+      // Store Z–A is no choice of the menu's, but it shows while the rows are in that order
+      fireEvent.click(header('Store'))
+      fireEvent.click(header('Store'))
+      expect(orderMenu()).toHaveDisplayValue('Store Z–A')
+      expect(sortedBy()).toEqual([['Store▼', 'descending']])
+      expect(listed()).toEqual(['Zqxw Vlorp', 'Zqxw Plonk', 'PayrollACME PAYROLL'])
+      fireEvent.change(orderMenu(), { target: { value: 'oldest' } })
+      expect(sortedBy()).toEqual([['Date▲', 'ascending']])
+      expect(within(orderMenu()).queryByRole('option', { name: 'Store Z–A' })).toBeNull()
+    })
+
+    it('keeps the order through Show all, which clears only the filters', async () => {
+      await renderTab()
+      fireEvent.change(orderMenu(), { target: { value: 'largest' } })
+      fireEvent.change(categoryFilter(), { target: { value: 'Income' } })
+      expect(listed()).toEqual(['PayrollACME PAYROLL', 'Zqxw Vlorp'])
+      fireEvent.click(screen.getByRole('button', { name: 'Show all' }))
+      expect(categoryFilter()).toHaveDisplayValue('All categories')
+      expect(orderMenu()).toHaveDisplayValue('Largest amount')
+      expect(listed()).toEqual(['PayrollACME PAYROLL', 'Zqxw Vlorp', 'Zqxw Plonk'])
+    })
+
+    it("keeps a row picked a category in its place, with its Undo, until the order or a filter changes", async () => {
+      await renderTab()
+      fireEvent.click(header('Category'))
+      expect(listed()).toEqual(['Zqxw Vlorp', 'PayrollACME PAYROLL', 'Zqxw Plonk'])
+      // Dining comes before Income, but the row stays where it was picked
+      fireEvent.change(screen.getByRole('combobox', { name: /^Category for Zqxw Plonk/ }), { target: { value: 'Dining' } })
+      expect(listed()).toEqual(['Zqxw Vlorp', 'PayrollACME PAYROLL', 'Zqxw Plonk'])
+      fireEvent.click(screen.getByRole('button', { name: 'Undo the correction to Dining' }))
+      fireEvent.change(screen.getByRole('combobox', { name: /^Category for Zqxw Plonk/ }), { target: { value: 'Dining' } })
+      expect(listed()).toEqual(['Zqxw Vlorp', 'PayrollACME PAYROLL', 'Zqxw Plonk'])
+
+      fireEvent.change(screen.getByLabelText('Search'), { target: { value: 'zqxw' } })
+      expect(listed()).toEqual(['Zqxw Plonk', 'Zqxw Vlorp'])
+      fireEvent.change(screen.getByLabelText('Search'), { target: { value: '' } })
+      expect(listed()).toEqual(['Zqxw Plonk', 'Zqxw Vlorp', 'PayrollACME PAYROLL'])
+    })
+
+    it('keeps a row picked a part in its place too, until the order changes', async () => {
+      await renderTab()
+      fireEvent.click(header('Category'))
+      expect(listed()).toEqual(['Zqxw Vlorp', 'PayrollACME PAYROLL', 'Zqxw Plonk'])
+      // Tax Refund comes after Payroll among Income's parts, but the row stays where it was picked
+      fireEvent.change(screen.getByRole('combobox', { name: /^Subcategory for Zqxw Vlorp/ }), { target: { value: 'Tax Refund' } })
+      expect(screen.getByRole('combobox', { name: /^Subcategory for Zqxw Vlorp/ })).toHaveDisplayValue('Tax Refund')
+      expect(listed()).toEqual(['Zqxw Vlorp', 'PayrollACME PAYROLL', 'Zqxw Plonk'])
+      fireEvent.change(orderMenu(), { target: { value: 'newest' } })
+      fireEvent.change(orderMenu(), { target: { value: 'category-az' } })
+      expect(listed()).toEqual(['PayrollACME PAYROLL', 'Zqxw Vlorp', 'Zqxw Plonk'])
+    })
+
+    it('re-sorts at once a row whose category changed outside the table, as from the Sort screen', async () => {
+      const cat = await renderTab()
+      const id = (description: string) => cat().allTransactions.find((tx) => tx.description === description)!.id
+      fireEvent.click(header('Category'))
+      expect(listed()).toEqual(['Zqxw Vlorp', 'PayrollACME PAYROLL', 'Zqxw Plonk'])
+      // A store's pick on the Sort screen: Dining comes first
+      act(() => cat().handleSortStore(id('ZQXW PLONK'), 'Dining'))
+      expect(listed()).toEqual(['Zqxw Plonk', 'Zqxw Vlorp', 'PayrollACME PAYROLL'])
+
+      // A pick in the table holds its row, while another store picked outside it moves
+      fireEvent.change(screen.getByRole('combobox', { name: /^Category for Zqxw Vlorp/ }), { target: { value: 'Transfer' } })
+      expect(listed()).toEqual(['Zqxw Plonk', 'Zqxw Vlorp', 'PayrollACME PAYROLL'])
+      act(() => cat().handleSortStore(id('ACME PAYROLL'), 'Childcare'))
+      expect(listed()).toEqual(['PayrollACME PAYROLL', 'Zqxw Plonk', 'Zqxw Vlorp'])
+      // Forget all, from the table's header, moves every row to where it now goes
+      vi.spyOn(window, 'confirm').mockReturnValue(true)
+      fireEvent.click(screen.getByRole('button', { name: 'Forget all' }))
+      expect(listed()).toEqual(['Zqxw Vlorp', 'PayrollACME PAYROLL', 'Zqxw Plonk'])
+    })
+
+    it('lists the rows on a phone in the order the Order menu chooses', async () => {
+      vi.stubGlobal('matchMedia', (query: string) => ({ matches: query === '(max-width: 599px)', media: query }))
+      await renderTab()
+      expect(screen.queryByRole('table')).toBeNull()
+      const stores = () => screen.getAllByRole('listitem').map((item) => item.querySelector('.tx-item__store')?.textContent)
+      expect(stores()).toEqual(['Payroll', 'Zqxw Plonk', 'Zqxw Vlorp'])
+      fireEvent.change(orderMenu(), { target: { value: 'smallest' } })
+      expect(stores()).toEqual(['Zqxw Plonk', 'Zqxw Vlorp', 'Payroll'])
+      fireEvent.change(orderMenu(), { target: { value: 'store-az' } })
+      expect(stores()).toEqual(['Payroll', 'Zqxw Plonk', 'Zqxw Vlorp'])
+    })
   })
 })

@@ -26,11 +26,11 @@ describe('tableRows', () => {
     expect(row.bank).toBe('')
   })
 
-  it('lists the newest first, rows of one day as given, and leaves the year out when all share it', () => {
+  it('keeps the order given, which tableSort.ts sets, and leaves the year out when all share it', () => {
     const rows = [tx('a', new Date(2026, 0, 5)), tx('b', new Date(2026, 2, 31)), tx('c', new Date(2026, 0, 5))]
-    expect(tableRows(rows, {}).map((r) => [r.tx.id, r.date])).toEqual([['b', 'Mar 31'], ['a', 'Jan 5'], ['c', 'Jan 5']])
+    expect(tableRows(rows, {}).map((r) => [r.tx.id, r.date])).toEqual([['a', 'Jan 5'], ['b', 'Mar 31'], ['c', 'Jan 5']])
     const twoYears = tableRows([tx('a', new Date(2025, 11, 30)), tx('b', new Date(2026, 0, 2))], {})
-    expect(twoYears.map((r) => r.date)).toEqual(['Jan 2, 2026', 'Dec 30, 2025'])
+    expect(twoYears.map((r) => r.date)).toEqual(['Dec 30, 2025', 'Jan 2, 2026'])
   })
 
   it('says which purchases are not sorted yet, until they are corrected, and drops the subcategory of a corrected row', () => {
@@ -39,7 +39,8 @@ describe('tableRows', () => {
       tx('unsorted', new Date(2026, 0, 2), { category: 'Other', subcategory: '' }),
       tx('deposit', new Date(2026, 0, 3), { type: 'credit', category: 'Income', subcategory: '' }),
     ]
-    const before = tableRows(rows, {})
+    // Listed newest first, as the table starts
+    const before = tableRows([...rows].reverse(), {})
     // Money in that no one has sorted is Income, as the chart counts it, with nothing to choose
     expect(before.map((r) => [r.tx.id, r.category, r.unsorted])).toEqual([
       ['deposit', 'Income', false], ['unsorted', 'Uncategorized', true], ['sorted', 'Shopping', false],
@@ -50,7 +51,7 @@ describe('tableRows', () => {
     // Nothing to pick for a row not sorted yet
     expect(before[1].parts).toEqual([])
 
-    const after = tableRows(rows, { unsorted: 'Health', sorted: 'Groceries' })
+    const after = tableRows([...rows].reverse(), { unsorted: 'Health', sorted: 'Groceries' })
     expect(after.map((r) => [r.tx.id, r.category, r.unsorted, r.part])).toEqual([
       ['deposit', 'Income', false, ''], ['unsorted', 'Health', false, ''], ['sorted', 'Groceries', false, ''],
     ])

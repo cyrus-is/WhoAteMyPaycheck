@@ -64,7 +64,7 @@ WhoAteMyPaycheck/
 | Visualization | D3.js (d3-sankey) — named imports only, no wildcard |
 | AI | Claude API via @anthropic-ai/sdk — lazy-loaded, BYOK |
 | Styling | Plain CSS — single global stylesheet, dark theme |
-| Testing | Vitest — 102 test files, 1,680+ tests |
+| Testing | Vitest — 109 test files, 1,800+ tests |
 | Hosting | Static (no backend required): S3 + CloudFront. Each push to `main` deploys to staging.whoatemypaycheck.com once CI passes; production is deployed by hand. The link previews in `index.html` name the site from `SITE_URL` (production's by default; CI builds staging's) |
 
 ## Commands
@@ -95,7 +95,7 @@ CSV File
   → people.ts (whose rows are shown) + dateRange.ts (the days in view)
   → lenses/lensChart.ts → sankey.ts (buildSankeyData, the view's chart)
       → ResultsView: SankeyChart.tsx (D3); on a phone, categoryRows.ts → CategoryList first, the chart a tap away
-  → transactionFilter.ts (search, category, Not sorted yet, the chart's pick) → tableRows.ts → TransactionTable
+  → transactionFilter.ts (search, category, Not sorted yet, the chart's pick) → tableRows.ts → tableSort.ts (the order) → TransactionTable
   → budget.ts (generateBudget) → BudgetTab / BudgetTable
   → lenses/tax-us.ts (taxCategorize, cached) → TaxPanel / TaxFlagPanel
 ```
@@ -108,7 +108,7 @@ State is lifted into `App.tsx` and the custom hooks in `src/hooks/`. Those that 
 - **`useTaxLens`** — tax lens API calls, tax overrides, progress
 - **`useBudget`** — budget generate/import/export, comparison, localStorage persistence
 - **`usePeople`** — the names given to accounts and cards, and whose rows are shown (`lib/people.ts`); every view but the budget takes the chosen person's rows
-- **`useTableFilters`** — what narrows the transaction table: a search, a category, only what's not sorted yet, and the chart node or flow last clicked (`lib/transactionFilter.ts`; `buildSankeyData` gives each node and flow its transaction ids). A clicked one lists what the chart now draws for it, and is dropped once the chart no longer has it
+- **`useTableFilters`** — what narrows the transaction table: a search, a category, only what's not sorted yet, and the chart node or flow last clicked (`lib/transactionFilter.ts`; `buildSankeyData` gives each node and flow its transaction ids). A clicked one lists what the chart now draws for it, and is dropped once the chart no longer has it. And the order the table lists rows in (`lib/tableSort.ts`), set by the Order menu or a column's header: no filter, so Show all keeps it, and kept for the visit only. A row whose category is picked or undone in the table keeps its place until the order or a filter changes (`hooks/useSortedRows.ts`); a change from anywhere else re-sorts at once
 - **`useSaveVisit`** — keeps the visit for the next one after each change (`lib/savedVisit.ts`); the other hooks start from the visit `main.tsx` loaded
 - **`useDateRange`** — the days in view (`lib/dateRange.ts`): the full span to start, following the data while it's "All time"
 - **`useHiddenCategories`** — the spending categories hidden from the chart, kept in `localStorage`
@@ -193,7 +193,7 @@ Lenses live in `src/lib/lenses/`. Each lens remaps category strings for the Sank
 - Claude model and request settings: `lib/claudeRequest.ts`, shared by categorization and the tax lens
 - Budget: `lib/budget.ts` (generation) + `lib/retypeLine.ts` (changing a line's type, as Regenerate Budget would have it) + `lib/budgetStores.ts` (the store each row's line is for; one store's spellings joined by `lib/storeKey.ts`) + `lib/budget-csv.ts` (export/import) + `lib/budgetStorage.ts` (persistence) + `lib/storeTypes.ts` (the types picked for lines)
 - Sankey: `lib/sankey.ts`; a view's chart: `lib/lenses/lensChart.ts`; the phone's ranked list of it: `lib/categoryRows.ts`
-- The transaction table: `lib/transactionFilter.ts` (what's shown) + `lib/tableRows.ts` (each row as shown: store name, signed amount, date). A row's category there is `tableCategory` (`lib/unsorted.ts`): money in that isn't sorted is Income, as the chart counts it, and a row of $0.00 keeps the app's category, so Not sorted yet is only purchases that moved money (`isUnsortedPurchase`)
+- The transaction table: `lib/transactionFilter.ts` (what's shown) + `lib/tableRows.ts` (each row as shown: store name, signed amount, date) + `lib/tableSort.ts` (the order: newest or oldest, by size whichever way the money moved, store or category A–Z or Z–A; ties newest first). A row's category there is `tableCategory` (`lib/unsorted.ts`): money in that isn't sorted is Income, as the chart counts it, and a row of $0.00 keeps the app's category, so Not sorted yet is only purchases that moved money (`isUnsortedPurchase`)
 - Normalization: `lib/normalize.ts` (shared between sankey, budget, recurring detection)
 - The files menu: `lib/fileSummary.ts` (each file's rows, days and notes) + `lib/fileCoverage.ts` (months an account misses, cards paid whose files aren't loaded) + `lib/people.ts` (whose)
 

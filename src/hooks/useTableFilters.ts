@@ -5,6 +5,7 @@ import { rowsOf } from '../lib/sankey'
 import { categoriesIn, filterTransactions } from '../lib/transactionFilter'
 import { isUnsortedPurchase } from '../lib/unsorted'
 import { UNSORTED } from '../lib/classification'
+import type { TableSort } from '../lib/tableSort'
 
 const NONE: ReadonlySet<string> = new Set()
 
@@ -23,6 +24,8 @@ export function useTableFilters(
   const [category, setCategory] = useState('')
   const [picked, setPicked] = useState<ChartPick | null>(null)
   const [unsorted, setUnsorted] = useState(false)
+  // The order the table lists the rows in: no filter, so Show all keeps it
+  const [sort, setSort] = useState<TableSort>('newest')
   // The rows the filters listed as last changed, and those filters
   const [held, setHeld] = useState<{ filters: string; ids: ReadonlySet<string> } | null>(null)
 
@@ -51,5 +54,8 @@ export function useTableFilters(
   return {
     search, setSearch, category, setCategory, categories, unsorted, setUnsorted, unsortedCount, flow, shown,
     pick: setPicked, clearFlow: () => setPicked(null), clear,
+    sort, setSort,
+    /** What's listed, and in what order: while it's unchanged, a row changed in the table keeps its place (useSortedRows) */
+    listing: `${filters}${sort}`,
   }
 }
