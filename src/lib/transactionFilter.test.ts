@@ -57,3 +57,11 @@ describe('categoriesIn', () => {
     expect(categoriesIn([...rows, rows[0]], { b: 'Travel' })).toEqual(['Dining', 'Travel', 'Uncategorized'])
   })
 })
+
+describe('filterTransactions with HTML entities in a description', () => {
+  it('finds a description by what the table shows, with its entities decoded', () => {
+    const escaped = [tx('e', { description: 'PLRV&#39;S TOOLS &AMP; GARDEN' }), ...rows]
+    expect(ids(filterTransactions(escaped, { ...none, search: "plrv's & garden" }, {}))).toEqual(['e'])
+    expect(ids(filterTransactions(escaped, { ...none, search: '&amp;' }, {}))).toEqual([])
+  })
+})

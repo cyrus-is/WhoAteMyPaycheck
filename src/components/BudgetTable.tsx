@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { decodeEntities } from '../lib/htmlEntities'
 import type { Budget, BudgetLine, BudgetLineType } from '../lib/budget-types'
 
 interface BudgetTableProps {
@@ -159,7 +160,7 @@ export function BudgetTable({ budget, onUpdate }: BudgetTableProps) {
         <tbody>
           {budget.income.map((line, i) => (
             <tr key={`income-${i}`} className={`budget-row budget-row--${line.type}`}>
-              <td>{line.category}</td>
+              <td>{decodeEntities(line.category)}</td>
               <td><span className="budget-type-badge">{TYPE_LABELS[line.type]}</span></td>
               <td><EditableAmount value={line.amount} onChange={(v) => handleIncomeAmount(i, v)} /></td>
               <td><EditableNotes value={line.notes} onChange={(v) => handleIncomeNotes(i, v)} /></td>
@@ -188,7 +189,7 @@ export function BudgetTable({ budget, onUpdate }: BudgetTableProps) {
         <tbody>
           {budget.expenses.map((line, i) => (
             <tr key={`expense-${i}`} className={`budget-row budget-row--${line.type}`}>
-              <td>{line.merchant ?? line.category}</td>
+              <td>{decodeEntities(line.merchant ?? line.category)}</td>
               <td><span className="budget-type-badge">{TYPE_LABELS[line.type]}</span></td>
               <td>
                 <EditableAmount

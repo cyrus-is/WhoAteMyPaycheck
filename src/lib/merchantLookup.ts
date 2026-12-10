@@ -14,6 +14,7 @@
 
 import type { Category } from './types'
 import { normalizeMerchant, PROCESSOR_PREFIXES, stripProcessorPrefix } from './merchant'
+import { decodeEntities } from './htmlEntities'
 import { CARD_PAYMENT_LABEL, CARD_PAYMENT_NAMED, isAppTopUp, isPeerPayment, isPeerReturned, isReturnedItem, PEER_CARD_PAYMENT } from './transfers'
 
 // Re-exported for callers/tests that used to import processor-prefix handling from here —
@@ -993,6 +994,9 @@ function matchRules(text: string, type: 'debit' | 'credit' | undefined, canonica
  * text must get first look, mirroring the two-pass shape this table used before the
  * normalizer existed.
  *
+ * HTML entities some banks write are decoded first, so "CRATE &AMP; BARREL" matches as
+ * "CRATE & BARREL" does.
+ *
  * @param rawDescription - The raw description from the bank CSV
  * @param type - 'debit' | 'credit', when known — gates rules marked `requiresCredit` or `requiresDebit`
  */
@@ -1000,13 +1004,14 @@ export function classifyByMerchant(
   rawDescription: string,
   type?: 'debit' | 'credit',
 ): ClassificationResult | null {
-  const raw = rawDescription.trim().toUpperCase()
+  const description = decodeEntities(rawDescription)
+  const raw = description.trim().toUpperCase()
   if (!raw) return null
 
   const rawMatch = matchRules(raw, type, false)
   if (rawMatch) return rawMatch
 
-  const { canonical } = normalizeMerchant(rawDescription)
+  const { canonical } = normalizeMerchant(description)
   if (canonical && canonical !== raw) return matchRules(canonical, type, true)
 
   return null

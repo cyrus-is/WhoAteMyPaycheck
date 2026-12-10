@@ -1,3 +1,4 @@
+import { decodeEntities } from '../lib/htmlEntities'
 import type { BudgetComparisonResult, BudgetComparison } from '../lib/budget-types'
 
 interface BudgetComparisonTableProps {
@@ -35,7 +36,10 @@ function incomeSentiment(line: BudgetComparison): { arrow: string; cls: string }
 }
 
 export function BudgetComparisonTable({ result }: BudgetComparisonTableProps) {
-  const incomeLines = result.lines.filter((l) => l.section === 'income')
+  // An income line is named from the bank's description, which may hold HTML entities
+  const incomeLines = result.lines
+    .filter((l) => l.section === 'income')
+    .map((l) => ({ ...l, category: decodeEntities(l.category) }))
   const expenseLines = result.lines.filter((l) => l.section === 'expenses')
   const hasAvg = result.lines.some((l) => l.avgPerMonth !== undefined)
 

@@ -137,3 +137,15 @@ describe('merchantDict', () => {
     })
   })
 })
+
+describe('classifyByDictionary with HTML entities in the description', () => {
+  beforeAll(async () => {
+    await loadMerchantDict()
+  })
+
+  it('matches an entry whose name a bank wrote with entities, in any letter case', () => {
+    expect(classifyByDictionary('PG&AMP;E ELECTRIC 0412')).toEqual({ category: 'Housing', subcategory: 'Utilities' })
+    expect(classifyByDictionary('m&amp;s food 0187')).toEqual(classifyByDictionary('M&S FOOD 0187'))
+    expect(classifyByDictionary('M&AMP;S FOOD')).not.toBeNull()
+  })
+})

@@ -817,3 +817,12 @@ describe('classifyByMerchant — bills, card payments and peer payments', () => 
     })
   })
 })
+
+describe('classifyByMerchant with HTML entities in the description', () => {
+  it('matches a merchant whose name a bank wrote with entities, in any letter case', () => {
+    expect(classifyByMerchant('CRATE &AMP; BARREL #0412')?.merchant).toBe('Crate & Barrel')
+    expect(classifyByMerchant('crate &amp; barrel #0412')?.merchant).toBe('Crate & Barrel')
+    expect(classifyByMerchant('H&#38;M 0187')?.merchant).toBe('H&M')
+    expect(classifyByMerchant('AT&amp;T WIRELESS', 'debit')).toEqual(classifyByMerchant('AT&T WIRELESS', 'debit'))
+  })
+})

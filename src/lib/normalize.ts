@@ -7,6 +7,7 @@
 import { classifyByMerchant } from './merchantLookup'
 import { peerParty } from './transfers'
 import { normalizeMerchant } from './merchant'
+import { decodeEntities } from './htmlEntities'
 
 /** Strip a disambiguating "(...)" suffix from a merchant rule name, e.g.
  *  "Uber (ride)" -> "Uber", "AT&T (generic)" -> "AT&T". Those suffixes exist to keep
@@ -38,15 +39,19 @@ function peerVendor(description: string): string | undefined {
  * the same generic rule, so using the rule name here would group distinct businesses (two
  * different apartment complexes, two different clinics) into one vendor bucket. Those fall
  * through to the canonical text instead, same as an unmatched description.
+ *
+ * A name to show and group by, which nothing kept is matched against: HTML entities some banks
+ * write ("&AMP;") are decoded first, before the name is shortened.
  */
 export function normalizeVendorName(description: string): string {
-  const match = classifyByMerchant(description)
+  const text = decodeEntities(description)
+  const match = classifyByMerchant(text)
   if (match && !match.generic) return cleanDisplayName(match.merchant)
-  const peer = peerVendor(description)
+  const peer = peerVendor(text)
   if (peer) return peer
 
-  const { canonical } = normalizeMerchant(description)
-  if (!canonical) return description.trim()
+  const { canonical } = normalizeMerchant(text)
+  if (!canonical) return text.trim()
   return canonical.length > 28 ? canonical.substring(0, 28) + '…' : canonical
 }
 
@@ -78,10 +83,15 @@ export function isMerchantCredit(description: string): boolean {
   // debit-only rules (a brokerage contribution, a card payment) don't claim money coming in.
   const match = classifyByMerchant(description, 'credit')
   if (match && match.category !== 'Income') return true
-  return VENDOR_INDICATOR_PATTERNS.some((pattern) => pattern.test(description))
+  const text = decodeEntities(description)
+  return VENDOR_INDICATOR_PATTERNS.some((pattern) => pattern.test(text))
 }
 
-/** Normalize an income source description to a clean label. */
+/**
+ * Normalize an income source description to a clean label. Left as the bank wrote it, HTML
+ * entities included: a saved budget's income lines are matched to this visit's income by it.
+ * Decode it where it is shown.
+ */
 export function normalizeSource(description: string): string {
   if (/payroll|salary|direct.dep|employer|ach.credit/i.test(description)) return 'Salary'
   if (/interest/i.test(description)) return 'Interest'

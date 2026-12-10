@@ -2,6 +2,7 @@ import type { Transaction } from '../lib/types'
 import { CATEGORIES } from '../lib/types'
 import { isUnclassifiedDefault } from '../lib/classification'
 import type { CorrectionInfo } from '../lib/corrections'
+import { decodeEntities } from '../lib/htmlEntities'
 
 interface CategoryCellProps {
   tx: Transaction
@@ -15,6 +16,7 @@ interface CategoryCellProps {
 }
 
 export function CategoryCell({ tx, override, info, onOverride, onRemember, onUndo, onForget }: CategoryCellProps) {
+  const merchant = info ? decodeEntities(info.merchant) : ''
   const category = override ?? tx.category
   const ownCorrection = info?.source === 'row'
   // A subcategory belongs to the app's category: a corrected row no longer has it
@@ -33,12 +35,12 @@ export function CategoryCell({ tx, override, info, onOverride, onRemember, onUnd
       )}
       {info?.source === 'merchant' && (
         <span className="tx-report-wrap">
-          <span className="tx-subcategory">Remembered for {info.merchant}</span>
+          <span className="tx-subcategory">Remembered for {merchant}</span>
           <button
             type="button"
             className="tx-correction-btn"
             onClick={() => onForget(tx.id)}
-            aria-label={`Forget the correction for ${info.merchant}`}
+            aria-label={`Forget the correction for ${merchant}`}
           >
             Forget
           </button>
@@ -57,9 +59,9 @@ export function CategoryCell({ tx, override, info, onOverride, onRemember, onUnd
             type="button"
             className="tx-correction-btn"
             onClick={() => onRemember(tx.id)}
-            title={`Also gives ${info.merchant}'s transactions in later visits this category, until you forget it`}
+            title={`Also gives ${merchant}'s transactions in later visits this category, until you forget it`}
           >
-            Apply to {info.others} more from {info.merchant}
+            Apply to {info.others} more from {merchant}
           </button>
         </span>
       )}
