@@ -2787,19 +2787,21 @@ a.app-header__hiw-btn {
   scroll-snap-stop: always;
 }
 
+/* A row of tabs over the strip, which grows and shrinks below it */
 .chart-pager__buttons {
   display: flex;
-  justify-content: center;
-  gap: 4px;
-  margin-top: 8px;
+  margin-bottom: 8px;
+  border-bottom: 1px solid var(--gray-800);
 }
 
 .chart-pager__button {
+  flex: 1;
   min-height: 36px;
-  padding: 8px 14px;
+  margin-bottom: -1px;
+  padding: 8px 12px;
   background: transparent;
-  border: 1px solid var(--gray-800);
-  border-radius: 999px;
+  border: 0;
+  border-bottom: 2px solid transparent;
   color: var(--gray-500);
   font: inherit;
   font-size: 0.875rem;
@@ -2807,9 +2809,9 @@ a.app-header__hiw-btn {
 }
 
 .chart-pager__button[aria-current='true'] {
-  background: var(--gray-800);
   color: var(--gray-100);
   font-weight: 600;
+  border-bottom-color: var(--blue-300);
 }
 
 .sankey-tooltip {

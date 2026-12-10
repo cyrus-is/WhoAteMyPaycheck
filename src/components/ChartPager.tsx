@@ -14,8 +14,9 @@ interface ChartPagerProps {
 
 /**
  * Charts side by side, one in view at a time, swiped between: a strip that scrolls sideways inside
- * itself, not the page, and comes to rest on a page. A button for each page under it says which is
- * in view and goes to it. The strip is as tall as the page in view, so the buttons sit under it.
+ * itself, not the page, and comes to rest on a page. A row of buttons over it, one for each page,
+ * says which is in view and goes to it. The strip is as tall as the page in view, and grows or
+ * shrinks below the buttons, so a page gone to shows from its top without the page scrolling.
  */
 export function ChartPager({ pages }: ChartPagerProps) {
   const [strip, setStrip] = useState<HTMLDivElement | null>(null)
@@ -62,18 +63,18 @@ export function ChartPager({ pages }: ChartPagerProps) {
 
   return (
     <div className="chart-pager">
-      <div className="chart-pager__strip" ref={setStrip} onScroll={onScroll} onTouchStart={takeOver} onWheel={takeOver} onKeyDown={takeOver}
-        style={{ height: heights[current] || undefined }}>
-        {pages.map((page) => (
-          <div key={page.name} className="chart-pager__page" role="group" aria-label={page.name}>{page.chart}</div>
-        ))}
-      </div>
       <div className="chart-pager__buttons" role="group" aria-label="Pages of the chart">
         {pages.map((page, i) => (
           <button key={page.name} type="button" className="chart-pager__button" aria-current={i === current ? 'true' : undefined}
             onClick={() => go(i)}>
             {page.name}
           </button>
+        ))}
+      </div>
+      <div className="chart-pager__strip" ref={setStrip} onScroll={onScroll} onTouchStart={takeOver} onWheel={takeOver} onKeyDown={takeOver}
+        style={{ height: heights[current] || undefined }}>
+        {pages.map((page) => (
+          <div key={page.name} className="chart-pager__page" role="group" aria-label={page.name}>{page.chart}</div>
         ))}
       </div>
     </div>

@@ -23,8 +23,11 @@ afterEach(() => {
 })
 
 describe('ChartPager', () => {
-  it('shows the first page first, each page named, with a button for each saying which is in view', () => {
+  it('shows the first page first, each page named, under a row of buttons, one for each, saying which is in view', () => {
     render(<ChartPager pages={pages} />)
+    // Over the pages, so a taller page grows below them and shows from its top
+    const buttons = screen.getByRole('group', { name: 'Pages of the chart' })
+    expect(buttons.compareDocumentPosition(screen.getByRole('group', { name: 'In and out' })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     expect(screen.getByRole('group', { name: 'In and out' })).toHaveTextContent('The first chart')
     expect(screen.getByRole('group', { name: "What's in each" })).toHaveTextContent('The second chart')
     expect(screen.getByRole('button', { name: 'In and out' })).toHaveAttribute('aria-current', 'true')
