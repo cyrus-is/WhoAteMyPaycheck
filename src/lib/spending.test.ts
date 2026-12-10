@@ -66,6 +66,24 @@ describe('spendingByCategory', () => {
     expect([...totals]).toEqual([['Groceries', 50], ['Uncategorized', 15]])
   })
 
+  it('rounds each total to the cent, so refunds that cancel a purchase leave exactly 0', () => {
+    const totals = spendingByCategory([
+      row('a', 'debit', 30.1, 'Shopping'),
+      row('b', 'credit', 10.05, 'Shopping'),
+      row('c', 'credit', 20.05, 'Shopping'),
+      // Added up as floats, 30.30 − 10.10 − 20.20 comes to 3.6e-15, not 0
+      row('d', 'debit', 30.3, 'Travel'),
+      row('e', 'credit', 10.1, 'Travel'),
+      row('f', 'credit', 20.2, 'Travel'),
+      row('g', 'debit', 10.1, 'Dining'),
+      row('h', 'credit', 10.05, 'Dining'),
+    ], {})
+    expect([...totals]).toEqual([['Shopping', 0], ['Travel', 0], ['Dining', 0.05]])
+    // So the chart draws neither: no hairline node for a cancelled category
+    expect(buildSankeyData([row('d', 'debit', 30.3, 'Travel'), row('e', 'credit', 10.1, 'Travel'), row('f', 'credit', 20.2, 'Travel')], {}).nodes.map((n) => n.id))
+      .not.toContain('cat:Travel')
+  })
+
   it('gives the totals the Sankey draws its categories with', () => {
     const rows = [
       row('a', 'debit', 120.1, 'Shopping'),

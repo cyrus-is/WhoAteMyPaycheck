@@ -123,15 +123,16 @@ export function App({ saved = NOTHING_KEPT }: AppProps) {
   // Categories present in the current filtered view (for the visibility toggle), with the totals
   // the Sankey draws them with: net of refunds, by the same displayCategory relabel, so
   // "Uncategorized" spend is listed (and hideable) as its own entry instead of hiding under "Other".
-  // From every row in view, not the Sankey's: a hidden category is still listed, to be shown again.
-  // A category whose refunds cancel its spending isn't drawn, so isn't listed.
+  // From every row in view, not the Sankey's: a hidden category is still listed, to be shown again,
+  // even when its refunds bring it to $0 or less. A shown category whose refunds cancel its
+  // spending isn't drawn, so isn't listed.
   const spendingCategories = useMemo(() => {
     if (cat.allTransactions.length === 0 || activeLens !== 'spending') return []
     return [...spendingByCategory(filteredTransactions, cat.overrides)]
-      .filter(([name, amount]) => amount > 0 && (name === 'Uncategorized' || EXPENSE_CATEGORIES.has(name)))
+      .filter(([name, amount]) => (amount > 0 || hiddenCategories.has(name)) && (name === 'Uncategorized' || EXPENSE_CATEGORIES.has(name)))
       .map(([name, amount]) => ({ name, amount }))
       .sort((a, b) => b.amount - a.amount)
-  }, [cat.allTransactions.length, activeLens, filteredTransactions, cat.overrides])
+  }, [cat.allTransactions.length, activeLens, filteredTransactions, cat.overrides, hiddenCategories])
 
   // Transactions passed to Sankey — excludes hidden categories (spending lens only)
   const sankeyTransactions = useMemo(() => {

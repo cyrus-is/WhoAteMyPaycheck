@@ -18,7 +18,8 @@ export function spendingAmount(tx: Transaction, category: string): number {
  * each transaction shows as (displayCategory under `overrides`). Every category with a debit or a
  * refund is listed, whatever its total; the Sankey draws those above zero. Debits' categories come
  * first, in the order of their first debit, then categories with refunds only: the order the
- * Sankey lists its category nodes in.
+ * Sankey lists its category nodes in. Each total is rounded to the cent, so refunds that cancel a
+ * purchase leave exactly 0, not float noise a hair above it.
  */
 export function spendingByCategory(transactions: Transaction[], overrides: Record<string, string>): Map<string, number> {
   const totals = new Map<string, number>()
@@ -31,6 +32,8 @@ export function spendingByCategory(transactions: Transaction[], overrides: Recor
       totals.set(category, (totals.get(category) ?? 0) + spendingAmount(tx, category))
     }
   }
+  // `|| 0` turns a rounded -0 into 0
+  for (const [category, total] of totals) totals.set(category, Math.round(total * 100) / 100 || 0)
   return totals
 }
 
