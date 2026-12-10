@@ -80,9 +80,17 @@ async function dropFile(container: HTMLElement, file: File) {
   fireEvent.change(input)
 }
 
-/** The welcome's box, before any file is read; the drop zone once one is */
+/** The welcome's box, before any file is read */
 const welcomeBox = () => document.querySelector('.welcome__box') as HTMLElement
-const dropZone = () => screen.getByRole('button', { name: 'Drop CSV files here or click to browse' })
+/** The top bar's files button once files are read, "2 files, 300 transactions", which opens the files menu */
+const filesName = (files: number) => new RegExp(`^${files} files?, \\d+ transactions?`)
+const filesButton = (files: number) => screen.getByRole('button', { name: filesName(files) })
+const findFilesButton = (files: number) => screen.findByRole('button', { name: filesName(files) })
+const anyFilesButton = () => screen.queryByRole('button', { name: /^\d+ files?, / })
+/** Opens the files menu from the top bar */
+const openFilesMenu = () => fireEvent.click(screen.getByRole('button', { name: /^\d+ files?, / }))
+/** The transaction table's count of the rows in view */
+const rowsInView = () => Number(screen.getByText(/^\d+ transactions$/).textContent!.split(' ')[0])
 /** How it works at the top of the page: the welcome has it in its privacy line too */
 const howItWorks = () => within(screen.getByRole('banner')).getByRole('button', { name: 'How it works' })
 
@@ -146,9 +154,11 @@ describe('App — offline-first categorization', () => {
     const overlay = () => screen.queryByRole('checkbox', { name: 'Show budget limits on chart' })
     expect(overlay()).toBeInTheDocument()
 
+    const everyone = rowsInView()
     fireEvent.change(whose, { target: { value: 'person:John Doe' } })
-    const shown = screen.getByText(/ for John Doe$/).textContent!
-    expect(Number(shown.split(' ')[0])).toBeGreaterThan(0)
+    const johns = rowsInView()
+    expect(johns).toBeGreaterThan(0)
+    expect(johns).toBeLessThan(everyone)
     expect(screen.getByText(/The budget covers everyone's spending/)).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /generate budget/i })).not.toBeInTheDocument()
     expect(overlay()).not.toBeInTheDocument()
@@ -161,10 +171,11 @@ describe('App — offline-first categorization', () => {
     const insights = container.querySelector('.anomaly-insights')!.textContent
     expect(insights).toMatch(/Groceries/)
     expect(insights).not.toMatch(/Travel/)
-    expect(screen.getByText(/ for John Doe in range$/)).toBeInTheDocument()
+    const johnsLately = rowsInView()
+    expect(johnsLately).toBeLessThan(johns)
 
     fireEvent.change(whose, { target: { value: 'everyone' } })
-    expect(screen.queryByText(/ for John Doe/)).not.toBeInTheDocument()
+    expect(rowsInView()).toBeGreaterThan(johnsLately)
     expect(screen.getByRole('button', { name: /generate budget/i })).toBeInTheDocument()
     // The budget is as the user left it
     expect(screen.getByRole('button', { name: 'vs Actual' }).className).toContain('budget-view-tab--active')
@@ -198,8 +209,9 @@ describe('App — offline-first categorization', () => {
       await dropFile(container, loadSampleFile('amex-gold.csv'))
       await waitFor(() => expect(range()).toEqual(['2024-01-04', '2024-12-27']))
       expect(screen.getByRole('button', { name: 'All time' })).toHaveClass('date-filter__btn--active')
-      // No count "in range": the rows on the last day are in view too
-      expect(container.querySelector('.file-summary')).not.toHaveTextContent(/in range/)
+      // Every row in view: the rows on the last day too
+      const loaded = Number(filesButton(1).textContent!.match(/, (\d+) transactions/)![1])
+      expect(rowsInView()).toBe(loaded)
     })
   })
 
@@ -274,7 +286,7 @@ describe('App — offline-first categorization', () => {
     const spending = totals()
     expect(spending.slice(0, 2)).toEqual(['$0.00', '$105.00'])
     // Nothing came in: the middle node is what went out, and the difference is drawn beside it
-    expect(container.querySelector('svg')?.textContent).toMatch(/Went out \$105.*More than came in \$105/)
+    expect(container.querySelector('.sankey-wrap svg')?.textContent).toMatch(/Went out \$105.*More than came in \$105/)
 
     fireEvent.click(screen.getByRole('button', { name: 'Essentials' }))
     expect(await screen.findByRole('button', { name: 'List the 2 transactions in Discretionary' })).toBeInTheDocument()
@@ -316,14 +328,14 @@ describe('App — offline-first categorization', () => {
     // Every file rejected: the message is all that shows, on the welcome
     fireEvent.drop(welcomeBox(), { dataTransfer: { files: [pdf] } })
     expect(screen.getByText(notCsv)).toBeInTheDocument()
-    expect(screen.queryByText(/file loaded/)).not.toBeInTheDocument()
+    expect(anyFilesButton()).not.toBeInTheDocument()
 
     fireEvent.drop(welcomeBox(), { dataTransfer: { files: [loadSampleFile('bofa-credit-card.csv'), pdf] } })
-    expect(await screen.findByText('1 file loaded')).toBeInTheDocument()
+    expect(await findFilesButton(1)).toBeInTheDocument()
     expect(screen.getByText(notCsv)).toBeInTheDocument()
 
-    fireEvent.drop(dropZone(), { dataTransfer: { files: [loadSampleFile('chase-checking.csv')] } })
-    expect(await screen.findByText('2 files loaded')).toBeInTheDocument()
+    fireEvent.drop(screen.getByRole('main'), { dataTransfer: { files: [loadSampleFile('chase-checking.csv')] } })
+    expect(await findFilesButton(2)).toBeInTheDocument()
     expect(screen.queryByText(notCsv)).not.toBeInTheDocument()
   })
 
@@ -345,13 +357,13 @@ describe('App — offline-first categorization', () => {
       expect(fireEvent.drop(document.body, files([loadSampleFile('bofa-credit-card.csv')]))).toBe(false)
       expect(screen.queryByText('Drop to add these files')).not.toBeInTheDocument()
       expect(box).not.toHaveClass('welcome__box--dragging')
-      expect(await screen.findByText('1 file loaded')).toBeInTheDocument()
+      expect(await findFilesButton(1)).toBeInTheDocument()
 
-      // Once files are loaded, the drop zone lights up the same way
+      // Once files are loaded, with no box to drop them on, the page shows it takes them all the same
       fireEvent.dragEnter(document.body, files([]))
-      expect(dropZone()).toHaveClass('drop-zone--dragging')
+      expect(screen.getByText('Drop to add these files')).toBeInTheDocument()
       fireEvent.dragLeave(document.body, files([]))
-      expect(dropZone()).not.toHaveClass('drop-zone--dragging')
+      expect(screen.queryByText('Drop to add these files')).not.toBeInTheDocument()
 
       fireEvent.drop(document.body, files([new File(['%PDF-1.7'], 'statement.pdf', { type: 'application/pdf' })]))
       expect(screen.getByText(/^statement\.pdf isn't a CSV file\./)).toBeInTheDocument()
@@ -367,10 +379,10 @@ describe('App — offline-first categorization', () => {
       expect(fireEvent.drop(document.body, files([loadSampleFile('chase-checking.csv')]))).toBe(false)
       expect(screen.getByText("Still working on your files. Drop these again when it's done.")).toBeInTheDocument()
 
-      expect(await screen.findByText('1 file loaded')).toBeInTheDocument()
+      expect(await findFilesButton(1)).toBeInTheDocument()
       // Long enough for the second file to have loaded, had it been taken
       await act(() => new Promise((done) => setTimeout(done, 200)))
-      expect(screen.getByText('1 file loaded')).toBeInTheDocument()
+      expect(filesButton(1)).toBeInTheDocument()
     })
 
     it('closes How it works on a drop, so the files show loaded', async () => {
@@ -381,7 +393,7 @@ describe('App — offline-first categorization', () => {
       fireEvent.dragEnter(document.body, files([]))
       fireEvent.drop(document.body, files([loadSampleFile('bofa-credit-card.csv')]))
       expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
-      expect(await screen.findByText('1 file loaded')).toBeInTheDocument()
+      expect(await findFilesButton(1)).toBeInTheDocument()
     })
 
     it("closes How it works on a drop while files are read, so the note that they weren't taken shows", async () => {
@@ -391,7 +403,7 @@ describe('App — offline-first categorization', () => {
       fireEvent.drop(document.body, files([loadSampleFile('chase-checking.csv')]))
       expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
       expect(screen.getByText("Still working on your files. Drop these again when it's done.")).toBeInTheDocument()
-      expect(await screen.findByText('1 file loaded')).toBeInTheDocument()
+      expect(await findFilesButton(1)).toBeInTheDocument()
     })
 
     it("leaves the logo dragged over the page to the browser, rather than naming favicon.svg", () => {
@@ -464,7 +476,7 @@ describe('App — the welcome screen', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
 
     await dropFile(container, loadSampleFile('bofa-credit-card.csv'))
-    expect(await screen.findByText('1 file loaded')).toBeInTheDocument()
+    expect(await findFilesButton(1)).toBeInTheDocument()
     expect(keyField()).toBeInTheDocument()
     expect(screen.queryByText('See where your paycheck went')).not.toBeInTheDocument()
   })
@@ -472,8 +484,8 @@ describe('App — the welcome screen', () => {
   it('shows the example from "Show me an example first"', async () => {
     render(<App />)
     fireEvent.click(screen.getByRole('button', { name: 'Show me an example first' }))
-    expect(await screen.findByText(/Viewing sample data/)).toBeInTheDocument()
-    expect(screen.getByText('1 file loaded')).toBeInTheDocument()
+    expect(await screen.findByText('Example, not saved')).toBeInTheDocument()
+    expect(filesButton(1)).toBeInTheDocument()
     expect(fetch).toHaveBeenCalledWith(DEMO_SAMPLE_PATH)
   })
 
@@ -499,21 +511,19 @@ describe('App — the welcome screen', () => {
     expect(screen.getByRole('button', { name: 'Show me an example first' })).toBeInTheDocument()
   })
 
-  it('moves the focus to the file summary once files chosen from the keyboard load, and only then', async () => {
+  it('moves the focus to the files button once files chosen from the keyboard load, and only then', async () => {
     const { container } = render(<App />)
     // The keyboard's way in: the focus on Choose files, which goes with the welcome
     screen.getByRole('button', { name: 'Choose files' }).focus()
     await dropFile(container, loadSampleFile('bofa-credit-card.csv'))
-    expect(await screen.findByText('1 file loaded')).toBeInTheDocument()
-    const summary = container.querySelector('.file-summary')!
-    expect(summary).toHaveFocus()
-    expect(summary).toHaveAttribute('tabindex', '-1')
+    expect(await findFilesButton(1)).toBeInTheDocument()
+    expect(filesButton(1)).toHaveFocus()
 
     // Not on later changes: a second file leaves the focus where the user put it
     const search = screen.getByRole('searchbox')
     search.focus()
     await dropFile(container, loadSampleFile('chase-checking.csv'))
-    expect(await screen.findByText('2 files loaded')).toBeInTheDocument()
+    expect(await findFilesButton(2)).toBeInTheDocument()
     expect(search).toHaveFocus()
   })
 
@@ -525,11 +535,115 @@ describe('App — the welcome screen', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Next' }))
     expect(screen.getByText('Auto-categorize in seconds')).toBeInTheDocument()
 
-    expect(await screen.findByText('1 file loaded')).toBeInTheDocument()
+    expect(await findFilesButton(1)).toBeInTheDocument()
     expect(screen.getByRole('dialog', { name: 'How WhoAteMyPaycheck works' })).toBeInTheDocument()
     expect(screen.getByText('Auto-categorize in seconds')).toBeInTheDocument()
     // Not moved behind the dialog to the files
-    expect(document.querySelector('.file-summary')).not.toHaveFocus()
+    expect(filesButton(1)).not.toHaveFocus()
+  })
+})
+
+describe('App — the top bar and the files menu', () => {
+  const demoCsv = readFileSync(resolve(__dirname, '../public/samples/sfbay-mid-career-tech-couple/checking.csv'), 'utf8')
+  const menu = () => document.getElementById(anyFilesButton()!.getAttribute('aria-controls')!)!
+
+  beforeEach(async () => {
+    vi.stubGlobal('localStorage', createMemoryStorage())
+    vi.stubGlobal('sessionStorage', createMemoryStorage())
+    vi.stubGlobal('fetch', vi.fn((url: string) => {
+      if (url === DEMO_SAMPLE_PATH) return Promise.resolve(new Response(demoCsv))
+      return Promise.reject(new Error('unexpected network request in test'))
+    }))
+    await savedVisits.forget()
+  })
+
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    vi.restoreAllMocks()
+  })
+
+  it('lists each file with its rows and days, and removes one that was read, keeping the visit without it', async () => {
+    const { container } = render(<App saved={await savedVisits.load()} />)
+    await dropFile(container, loadSampleFile('amex-gold.csv'))
+    await dropFile(container, loadSampleFile('chase-checking.csv'))
+    fireEvent.click(await findFilesButton(2))
+    expect(within(menu()).getByRole('heading', { name: 'Your files' })).toBeInTheDocument()
+    expect(within(menu()).getByText('Jan 1 to Dec 31, 2024')).toBeInTheDocument()
+    expect(within(menu()).getByText(/^\d+ transactions, Jan 4 to Dec 27$/)).toBeInTheDocument()
+    expect(within(menu()).getByText(/^\d+ transactions, Jan 1 to Dec 31$/)).toBeInTheDocument()
+    const kept = async () => (await savedVisits.load()).visit?.files.map((f) => f.name)
+    await waitFor(async () => expect(await kept()).toEqual(['amex-gold.csv', 'chase-checking.csv']))
+
+    fireEvent.click(within(menu()).getByRole('button', { name: 'Remove amex-gold.csv' }))
+    expect(filesButton(1)).toBeInTheDocument()
+    // The menu stays open on what's left
+    expect(within(menu()).queryByText('amex-gold.csv')).not.toBeInTheDocument()
+    expect(within(menu()).getByRole('heading', { name: 'Your files' })).toHaveFocus()
+    await waitFor(async () => expect(await kept()).toEqual(['chase-checking.csv']))
+
+    // The last file read taken away, the welcome is back
+    fireEvent.click(within(menu()).getByRole('button', { name: 'Remove chase-checking.csv' }))
+    expect(screen.getByRole('heading', { level: 1, name: 'See where your paycheck went' })).toBeInTheDocument()
+  })
+
+  it('counts the files with something to check on the files button, and says what in the menu, not in banners', async () => {
+    const { container } = render(<App />)
+    await dropFile(container, loadSampleFile('bofa-credit-card.csv'))
+    expect(await findFilesButton(1)).not.toHaveTextContent(/to check/)
+
+    const odd = new File(['Date,Description,Amount\n01/05/2024,CORNER GROCER,-12.00\nsoon,CORNER GROCER,-3.00\n'], 'odd.csv', { type: 'text/csv' })
+    const notes = new File(['Date,Description,Notes\n01/02/2024,CORNER GROCER,weekly\n'], 'notes.csv', { type: 'text/csv' })
+    await dropFile(container, odd)
+    expect(await findFilesButton(2)).toHaveTextContent('1 to check')
+    await dropFile(container, notes)
+    // The file that couldn't be read is listed too
+    expect(await findFilesButton(3)).toHaveTextContent('2 to check')
+    expect(screen.queryByText(/skipped|Format detection failed/)).not.toBeInTheDocument()
+
+    openFilesMenu()
+    expect(within(menu()).getByText("1 row skipped: its date or amount couldn't be read.")).toBeInTheDocument()
+    expect(within(menu()).getByText(/^Couldn't be read: no amount column/)).toBeInTheDocument()
+    fireEvent.click(within(menu()).getByRole('button', { name: 'Remove notes.csv' }))
+    expect(filesButton(2)).toHaveTextContent('1 to check')
+  })
+
+  it('adds files from the top bar and from the menu', async () => {
+    const { container } = render(<App />)
+    await dropFile(container, loadSampleFile('amex-gold.csv'))
+    await findFilesButton(1)
+    const click = vi.spyOn(HTMLInputElement.prototype, 'click').mockImplementation(() => {})
+    const choose = (file: File) => {
+      const input = click.mock.contexts[click.mock.contexts.length - 1] as HTMLInputElement
+      Object.defineProperty(input, 'files', { value: [file], configurable: true })
+      fireEvent.change(input)
+    }
+
+    fireEvent.click(within(screen.getByRole('banner')).getByRole('button', { name: 'Add files' }))
+    expect(click).toHaveBeenCalledTimes(1)
+    choose(loadSampleFile('chase-checking.csv'))
+    expect(await findFilesButton(2)).toBeInTheDocument()
+
+    openFilesMenu()
+    fireEvent.click(within(menu()).getByRole('button', { name: 'Add more files' }))
+    expect(click).toHaveBeenCalledTimes(2)
+    choose(loadSampleFile('bofa-credit-card.csv'))
+    expect(await findFilesButton(3)).toBeInTheDocument()
+    expect(within(menu()).getByText('bofa-credit-card.csv')).toBeInTheDocument()
+  })
+
+  it("says the example isn't saved, and puts it away from the menu, which has no Remove or Forget for it", async () => {
+    render(<App />)
+    fireEvent.click(screen.getByRole('button', { name: 'Show me an example first' }))
+    expect(await screen.findByText('Example, not saved')).toBeInTheDocument()
+    expect(screen.queryByText('Saved on this computer only')).not.toBeInTheDocument()
+
+    openFilesMenu()
+    expect(within(menu()).getByRole('heading', { name: 'The example' })).toBeInTheDocument()
+    expect(within(menu()).queryByRole('button', { name: /^Remove / })).not.toBeInTheDocument()
+    expect(within(menu()).queryByRole('button', { name: 'Forget this visit' })).not.toBeInTheDocument()
+    fireEvent.click(within(menu()).getByRole('button', { name: 'Put the example away' }))
+    expect(screen.getByRole('button', { name: 'Show me an example first' })).toBeInTheDocument()
+    expect(anyFilesButton()).not.toBeInTheDocument()
   })
 })
 
@@ -576,12 +690,13 @@ describe('App — demo mode', () => {
     expect(screen.getByText('Transactions')).toBeInTheDocument()
 
     // Demo state is clearly labeled
-    expect(screen.getByText(/Viewing sample data/)).toBeInTheDocument()
+    expect(screen.getByText('Example, not saved')).toBeInTheDocument()
 
-    // Dismiss returns to a clean empty state
-    fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }))
+    // Putting it away, from the files menu, returns to a clean empty state
+    openFilesMenu()
+    fireEvent.click(screen.getByRole('button', { name: 'Put the example away' }))
 
-    expect(screen.queryByText(/Viewing sample data/)).not.toBeInTheDocument()
+    expect(screen.queryByText('Example, not saved')).not.toBeInTheDocument()
     expect(screen.queryByText('Transactions')).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Show me an example first' })).toBeInTheDocument()
   })
@@ -602,7 +717,7 @@ describe('App — demo mode', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Show me an example first' }))
     await waitFor(() => {
-      expect(screen.getByText(/Viewing sample data/)).toBeInTheDocument()
+      expect(screen.getByText('Example, not saved')).toBeInTheDocument()
     })
     expect(screen.getAllByText(/NVIDIA CORPORATION PAYROLL/).length).toBeGreaterThan(0)
 
@@ -613,7 +728,7 @@ describe('App — demo mode', () => {
     await dropFile(container, loadSampleFile('bofa-credit-card.csv'))
 
     await waitFor(() => {
-      expect(screen.queryByText(/Viewing sample data/)).not.toBeInTheDocument()
+      expect(screen.queryByText('Example, not saved')).not.toBeInTheDocument()
     })
 
     // The fictional demo transactions are gone entirely, not merged in unlabeled
@@ -626,16 +741,17 @@ describe('App — demo mode', () => {
     expect(screen.queryByText(/No income or expenses to display/)).not.toBeInTheDocument()
   })
 
-  it('resets the stale demo date range on explicit Dismiss so a subsequently dropped file renders', async () => {
+  it('resets the stale demo date range when it is put away, so a subsequently dropped file renders', async () => {
     const { container } = render(<App />)
 
     fireEvent.click(screen.getByRole('button', { name: 'Show me an example first' }))
     await waitFor(() => {
-      expect(screen.getByText(/Viewing sample data/)).toBeInTheDocument()
+      expect(screen.getByText('Example, not saved')).toBeInTheDocument()
     })
 
-    fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }))
-    expect(screen.queryByText(/Viewing sample data/)).not.toBeInTheDocument()
+    openFilesMenu()
+    fireEvent.click(screen.getByRole('button', { name: 'Put the example away' }))
+    expect(screen.queryByText('Example, not saved')).not.toBeInTheDocument()
 
     // Same disjoint-date fixture as above — this is the exact "try demo, dismiss, drop own
     // CSV" conversion flow the feature exists to drive.
@@ -651,7 +767,7 @@ describe('App — demo mode', () => {
     render(<App />)
     fireEvent.click(screen.getByRole('button', { name: 'Show me an example first' }))
     await waitFor(() => {
-      expect(screen.getByText(/Viewing sample data/)).toBeInTheDocument()
+      expect(screen.getByText('Example, not saved')).toBeInTheDocument()
     })
     const select = document.querySelector<HTMLSelectElement>('.tx-category-select')!
     fireEvent.change(select, { target: { value: select.value === 'Travel' ? 'Health' : 'Travel' } })
@@ -664,7 +780,7 @@ describe('App — demo mode', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Show me an example first' }))
     await waitFor(() => {
-      expect(screen.getByText(/Viewing sample data/)).toBeInTheDocument()
+      expect(screen.getByText('Example, not saved')).toBeInTheDocument()
     })
 
     expect(screen.queryByRole('button', { name: /Generate Budget/ })).not.toBeInTheDocument()
@@ -679,7 +795,7 @@ describe('App — demo mode', () => {
     await waitFor(() => {
       expect(screen.getByText('network down')).toBeInTheDocument()
     })
-    expect(screen.queryByText(/Viewing sample data/)).not.toBeInTheDocument()
+    expect(screen.queryByText('Example, not saved')).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Show me an example first' })).toBeInTheDocument()
   })
 
@@ -696,7 +812,7 @@ describe('App — demo mode', () => {
     await waitFor(() => {
       expect(screen.getByText(/Failed to load sample data/)).toBeInTheDocument()
     })
-    expect(screen.queryByText(/Viewing sample data/)).not.toBeInTheDocument()
+    expect(screen.queryByText('Example, not saved')).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Show me an example first' })).toBeInTheDocument()
   })
 })
@@ -704,7 +820,8 @@ describe('App — demo mode', () => {
 describe('App — saving between visits', () => {
   let fetchSpy: ReturnType<typeof vi.fn>
   const demoCsv = readFileSync(resolve(__dirname, '../public/samples/sfbay-mid-career-tech-couple/checking.csv'), 'utf8')
-  const summary = (container: HTMLElement) => container.querySelector('.file-summary')?.textContent ?? null
+  /** The top bar's files button's words, "2 files, 300 transactions", or null with none loaded */
+  const summary = () => anyFilesButton()?.textContent ?? null
   const kept = async () => (await savedVisits.load()).visit
   const nameField = (file: string) => screen.getByText(new RegExp(`^${file.replace('.', '\\.')} · `)).closest('label')!.querySelector('input')!
 
@@ -742,9 +859,9 @@ describe('App — saving between visits', () => {
     const checking = nameField('chase-checking.csv')
     fireEvent.change(checking, { target: { value: 'John Doe' } })
     fireEvent.blur(checking)
-    expect(screen.getByText('Saved in this browser for your next visit')).toBeInTheDocument()
+    expect(screen.getByText('Saved on this computer only')).toBeInTheDocument()
     await waitFor(async () => expect(Object.values((await kept())?.names ?? {})).toContain('John Doe'))
-    const before = summary(first.container)
+    const before = summary()
     first.unmount()
     // As a visit that used the tax lens keeps them
     const visit = (await kept())!
@@ -752,7 +869,7 @@ describe('App — saving between visits', () => {
     await savedVisits.save({ ...visit, taxResults: [{ id, taxArea: 'schedule-a', ambiguous: false }], taxOverrides: { [id]: 'schedule-c' } })
 
     const next = render(<App saved={await savedVisits.load()} />)
-    expect(summary(next.container)).toBe(before)
+    expect(summary()).toBe(before)
     // Two people named, the card member and John Doe: there is a choice between them again
     expect(screen.getByRole('combobox', { name: 'Whose spending' })).toBeInTheDocument()
     // The tax answers kept need no API key (none is kept from the last visit) to be seen
@@ -764,11 +881,14 @@ describe('App — saving between visits', () => {
     sessionStorage.setItem('whoatemypaycheck:cat-cache', '{}')
     sessionStorage.setItem('whoatemypaycheck:tax-cache', '{}')
     const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true)
+    // From the files menu
+    openFilesMenu()
     fireEvent.click(screen.getByRole('button', { name: 'Forget this visit' }))
-    expect(summary(next.container)).toBe(before)
+    expect(summary()).toBe(before)
     fireEvent.click(screen.getByRole('button', { name: 'Forget this visit' }))
     expect(confirm).toHaveBeenLastCalledWith(expect.stringContaining('Forget this visit?'))
-    expect(summary(next.container)).toBeNull()
+    expect(confirm).toHaveBeenLastCalledWith(expect.stringContaining('Your corrections and budget stay.'))
+    expect(summary()).toBeNull()
     expect(screen.queryByRole('combobox', { name: 'Whose spending' })).not.toBeInTheDocument()
     expect(sessionStorage.getItem('whoatemypaycheck:cat-cache')).toBeNull()
     expect(sessionStorage.getItem('whoatemypaycheck:tax-cache')).toBeNull()
@@ -797,7 +917,7 @@ describe('App — saving between visits', () => {
     expect(node.getAttribute('fill')).toBe(TAX_AREAS.find((a) => a.id === 'schedule-c')!.color)
     // Spending with no tax benefit is still drawn muted
     expect(screen.getByRole('button', { name: /^List the \d+ transactions in Personal$/ }).getAttribute('opacity')).toBe('0.5')
-    expect(container.querySelector('svg')?.textContent).not.toMatch(/schedule-c|non-deductible/)
+    expect(container.querySelector('.sankey-wrap svg')?.textContent).not.toMatch(/schedule-c|non-deductible/)
     const money = (n: number) => `$${n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
     expect(screen.getByText('Total Deductible').nextElementSibling?.textContent).toBe(money(business.amount))
     // The rest is totalled under the name its node shows
@@ -852,8 +972,8 @@ describe('App — saving between visits', () => {
     expect(save).not.toHaveBeenCalled()
 
     respond(new Response(demoCsv))
-    await waitFor(() => expect(screen.getByText(/Viewing sample data/)).toBeInTheDocument())
-    expect(screen.queryByText('Saved in this browser for your next visit')).not.toBeInTheDocument()
+    await waitFor(() => expect(screen.getByText('Example, not saved')).toBeInTheDocument())
+    expect(screen.queryByText('Saved on this computer only')).not.toBeInTheDocument()
     leave()
     expect(save).not.toHaveBeenCalled()
 
@@ -898,7 +1018,7 @@ describe('App — the budget with the sample data', () => {
     expect(screen.queryByRole('heading', { name: 'Budget' })).not.toBeInTheDocument()
 
     sendSample()
-    expect(await screen.findByText(/Viewing sample data/)).toBeInTheDocument()
+    expect(await screen.findByText('Example, not saved')).toBeInTheDocument()
     expect(screen.getByText(sampleMessage)).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /Generate Budget/ })).not.toBeInTheDocument()
   })
