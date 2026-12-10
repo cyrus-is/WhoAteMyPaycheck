@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi, afterEach } from 'vitest'
 import { buildTaxCSV } from './export'
 import type { Transaction } from '../types'
 import type { TaxResult } from './types'
@@ -104,5 +104,21 @@ describe('buildTaxCSV', () => {
     const csv = buildTaxCSV(txns, results, {})
     expect(csv).toContain('"Schedule A"')
     expect(csv).toContain('"Schedule C"')
+  })
+})
+
+// A row's date is its day's local midnight, which east of UTC is the day before in UTC
+describe('buildTaxCSV east of UTC', () => {
+  afterEach(() => {
+    vi.unstubAllEnvs()
+  })
+
+  it("writes each row's own calendar day, not the UTC one", () => {
+    vi.stubEnv('TZ', 'Asia/Tokyo')
+    expect(new Date(2024, 0, 1).getTimezoneOffset()).toBe(-540)
+    const txns = [{ ...makeTx('tx-1', 'NEW YEAR GIFT'), date: new Date(2024, 0, 1) }]
+    const csv = buildTaxCSV(txns, [{ id: 'tx-1', taxArea: 'schedule-a', ambiguous: false }], {})
+    expect(csv).toContain('"2024-01-01"')
+    expect(csv).not.toContain('2023-12-31')
   })
 })

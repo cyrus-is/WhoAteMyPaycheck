@@ -1,4 +1,5 @@
 import type { Budget, BudgetLine, BudgetLineType } from './budget-types'
+import { localIso } from './spending'
 
 const FORMAT_VERSION = '2'
 
@@ -159,7 +160,7 @@ export function parseBudgetCSV(csv: string): Budget {
     name: sourceStart && sourceEnd
       ? formatBudgetName(sourceStart, sourceEnd)
       : 'Imported Budget',
-    generatedAt: generatedAt || new Date().toISOString().substring(0, 10),
+    generatedAt: generatedAt || localIso(new Date()),
     sourceRange: { start: sourceStart, end: sourceEnd },
     income,
     expenses,

@@ -1,6 +1,7 @@
 import type { Transaction } from '../types'
 import type { TaxResult, TaxArea } from './types'
 import { TAX_AREAS } from './types'
+import { localIso } from '../spending'
 
 /** Prevent spreadsheet formula injection: prefix dangerous-start characters with a space. */
 function sanitizeCsvCell(value: string): string {
@@ -33,7 +34,7 @@ export function buildTaxCSV(
     for (const tx of txns) {
       rows.push([
         areaLabels[areaId] ?? areaId,
-        tx.date.toISOString().substring(0, 10),
+        localIso(tx.date),
         tx.description.substring(0, 50),
         tx.description,
         tx.amount.toFixed(2),
