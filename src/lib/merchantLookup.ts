@@ -15,6 +15,7 @@
 import type { Category } from './types'
 import { normalizeMerchant, PROCESSOR_PREFIXES, stripProcessorPrefix } from './merchant'
 import { decodeEntities } from './htmlEntities'
+import { stripPaymentPrefix } from './paymentPrefix'
 import { CARD_PAYMENT_LABEL, CARD_PAYMENT_NAMED, isAppTopUp, isPeerPayment, isPeerReturned, isReturnedItem, PEER_CARD_PAYMENT } from './transfers'
 
 // Re-exported for callers/tests that used to import processor-prefix handling from here —
@@ -996,7 +997,8 @@ function matchRules(text: string, type: 'debit' | 'credit' | undefined, canonica
  * Returns null if no merchant pattern matches (caller should fall back to the API).
  *
  * Matches against the raw uppercased description first, then the fully normalized
- * canonical string. Some rules need text the normalizer would otherwise strip before
+ * canonical string, then both again without the payment words before the store
+ * (stripPaymentPrefix). Some rules need text the normalizer would otherwise strip before
  * matching — store-number qualifiers (e.g. "BK #", "GAP #") and brand names that are
  * also processor prefixes (e.g. "GITHUB", "GODADDY") — so a rule that only matches raw
  * text must get first look, mirroring the two-pass shape this table used before the
@@ -1012,6 +1014,19 @@ export function classifyByMerchant(
   rawDescription: string,
   type?: 'debit' | 'credit',
 ): ClassificationResult | null {
+  return classify(rawDescription, type, true)
+}
+
+/**
+ * classifyByMerchant without the last passes, on the store's name without the payment words: as
+ * it was before them, which the names budget line types were kept by come from (normalize.ts
+ * legacyVendorName)
+ */
+export function classifyAsWritten(rawDescription: string, type?: 'debit' | 'credit'): ClassificationResult | null {
+  return classify(rawDescription, type, false)
+}
+
+function classify(rawDescription: string, type: 'debit' | 'credit' | undefined, withoutPaymentWords: boolean): ClassificationResult | null {
   const description = decodeEntities(rawDescription)
   const raw = description.trim().toUpperCase()
   if (!raw) return null
@@ -1020,9 +1035,21 @@ export function classifyByMerchant(
   if (rawMatch) return rawMatch
 
   const { canonical } = normalizeMerchant(description)
-  if (canonical && canonical !== raw) return matchRules(canonical, type, true)
+  if (canonical && canonical !== raw) {
+    const canonicalMatch = matchRules(canonical, type, true)
+    if (canonicalMatch) return canonicalMatch
+  }
+  if (!withoutPaymentWords) return null
 
-  return null
+  // Last, the store's name without the payment words before it (stripPaymentPrefix): a known
+  // store paid by phone ("APLPAY ...") or through a channel code normalizeMerchant leaves on. Not
+  // the line as the bank wrote it, so not for the rules that read its purchase words (rawOnly)
+  const store = stripPaymentPrefix(raw)
+  if (store === raw) return null
+  const storeMatch = matchRules(store, type, true)
+  if (storeMatch) return storeMatch
+  const storeCanonical = normalizeMerchant(store).canonical
+  return storeCanonical && storeCanonical !== store && storeCanonical !== canonical ? matchRules(storeCanonical, type, true) : null
 }
 
 /**

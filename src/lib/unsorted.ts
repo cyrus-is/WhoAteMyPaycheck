@@ -110,9 +110,10 @@ export function purchasesAndDeposits(rows: Transaction[]): string {
 const storeNames = new WeakMap<Transaction, string>()
 
 /**
- * A store's name to show: the vendor name the chart's tooltips use, with words the bank wrote in
- * capitals in title case ("FISH MARKET SAN DIEGO" as "Fish Market San Diego"). A short word with no
- * vowel is taken for initials, and kept ("BBQ", "CVS")
+ * A store's name to show: the vendor name the chart's tooltips and the budget use, which leaves out
+ * the payment words before the store's name ("APLPAY", "POS DEBIT"), with words the bank wrote in
+ * capitals in title case ("FISH MARKET SAN DIEGO" as "Fish Market San Diego"). A
+ * short word with no vowel is taken for initials, and kept ("BBQ", "CVS")
  */
 export function storeName(tx: Transaction): string {
   let name = storeNames.get(tx)

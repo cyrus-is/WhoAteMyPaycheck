@@ -1,6 +1,6 @@
 import type { Transaction } from './types'
 import { normalizeVendorName, normalizeSource } from './normalize'
-import { categoryLabel, displayCategory, UNSORTED } from './classification'
+import { categoryLabel, displayCategory, displaySubcategory, UNSORTED } from './classification'
 import { inChartOrder, isIncome, spendingAmount, spendingByCategory, toCents } from './spending'
 import { normalizeSubcategory } from './taxonomy'
 
@@ -68,6 +68,11 @@ export interface SankeyOptions {
    * opened, as it would only be drawn again.
    */
   expand?: string | null
+  /**
+   * The subcategory picked with a row's correction, by row id ('' for none), which an opened
+   * category splits its rows by in place of the app's (displaySubcategory)
+   */
+  subcategories?: Record<string, string>
 }
 
 /** Income sources under this share of what came in fold into "Other Income", when there are more than 3 */
@@ -128,7 +133,7 @@ const OTHER_COLOR = '#a0aec0'
 export function buildSankeyData(
   transactions: Transaction[],
   overrides: Record<string, string>,
-  { groups = {}, colors = {}, expand = null }: SankeyOptions = {},
+  { groups = {}, colors = {}, expand = null, subcategories = {} }: SankeyOptions = {},
 ): SankeyData {
   const nodeColors = { ...CATEGORY_COLORS, ...colors }
 
@@ -182,7 +187,7 @@ export function buildSankeyData(
     const color = nodeColors[node.name] ?? OTHER_COLOR
     // A group opens into its categories, in their own colors; a category into its subcategories, in its color
     const grouped = node.rows.some((tx) => groups[tx.id] !== undefined)
-    const parts = unsorted ? [] : partsOf(node, grouped, overrides)
+    const parts = unsorted ? [] : partsOf(node, grouped, overrides, subcategories)
     nodes.push({
       id, label: categoryLabel(node.name), value: node.amount, color, kind: unsorted ? 'unsorted' : 'category',
       topVendors: topVendors(node.rows, overrides), transactionIds: node.ids, ...(unsorted ? {} : { opens: parts.length > 1 }),
@@ -273,13 +278,16 @@ function incomeSources(income: Transaction[], cameIn: number): IncomeSource[] {
 /**
  * What an opened node is drawn as, biggest first, adding up to its total. A view's group opens into
  * its categories, each as the node draws it. A category opens into its subcategories, as the fixed
- * list names them: a row with no subcategory, or one the list doesn't have (the removed Simple mode's and older
- * visits' own words), is under the category's own name, and so is a row corrected to this category
- * from another. Each part nets its refunds. Refunds past a part's purchases come off the other
+ * list names them, the user's pick where a correction gives one (displaySubcategory): a row with no
+ * subcategory, or one the list doesn't have (the removed Simple mode's and older visits' own words),
+ * is under the category's own name, and so is a row corrected to this category from another with
+ * no part picked. Each part nets its refunds. Refunds past a part's purchases come off the other
  * parts in proportion to their size, as they come off the category's total, and leave that part
  * undrawn: each other part keeps its share of the total, so none is wiped out by another's refunds.
  */
-function partsOf(node: DrawnSpending, grouped: boolean, overrides: Record<string, string>): DrawnSpending[] {
+function partsOf(
+  node: DrawnSpending, grouped: boolean, overrides: Record<string, string>, subcategories: Record<string, string>,
+): DrawnSpending[] {
   const byPart = new Map<string, Transaction[]>()
   for (const tx of node.rows) {
     const category = displayCategory(tx, overrides)
@@ -287,9 +295,7 @@ function partsOf(node: DrawnSpending, grouped: boolean, overrides: Record<string
       push(byPart, category, tx)
       continue
     }
-    // A subcategory belongs to the app's category (as in tableRows.ts): a corrected row no longer has it
-    const override = overrides[tx.id]
-    const sub = override === undefined || override === tx.category ? tx.subcategory : ''
+    const sub = displaySubcategory(tx, category, subcategories)
     push(byPart, normalizeSubcategory(category, sub || category), tx)
   }
   // In cents, so the parts add up to the cent

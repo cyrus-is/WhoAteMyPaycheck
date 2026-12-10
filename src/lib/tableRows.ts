@@ -4,6 +4,8 @@ import { formatMoney } from './money'
 import { rangeLabel } from './dateRange'
 import { localIso } from './spending'
 import { isUnsortedPurchase, storeName, tableCategory } from './unsorted'
+import { displaySubcategory } from './classification'
+import { normalizeSubcategory, subcategoriesOf } from './taxonomy'
 
 /** A transaction as the transaction table lists it */
 export interface TableRow {
@@ -20,21 +22,31 @@ export interface TableRow {
   category: string
   /** A purchase no one has sorted yet, so its category is still to choose. Money in that isn't sorted is Income */
   unsorted: boolean
-  /** The app's subcategory; '' once the row is corrected, as it belonged to the app's category */
-  subcategory: string
+  /**
+   * The parts its category can be split into, to pick from (subcategoriesOf), and after them the
+   * app's own words for its part where they're off that list (a bank's own "Misc"), while it is in
+   * the app's category, so they can be picked again; none for a category with no parts, or a row
+   * not sorted yet
+   */
+  parts: string[]
+  /**
+   * The part it shows under, as the list names it: the user's pick, else the app's
+   * (displaySubcategory); '' for none, which the chart draws under the category's own name
+   */
+  part: string
 }
 
 /**
  * The rows as the transaction table lists them, in the order given: lib/tableSort.ts orders them.
- * A day leaves its year out when every row listed is of that one year.
+ * A day leaves its year out when every row listed is of that one year. `subcategories` are the ones
+ * picked with corrections, by row id.
  */
-export function tableRows(rows: Transaction[], overrides: Record<string, string>): TableRow[] {
+export function tableRows(rows: Transaction[], overrides: Record<string, string>, subcategories: Record<string, string> = {}): TableRow[] {
   const years = new Set(rows.map((tx) => String(tx.date.getFullYear())))
   const knownYear = years.size === 1 ? [...years][0] : undefined
   return rows.map((tx) => {
     const day = localIso(tx.date)
     const category = tableCategory(tx, overrides)
-    const override = overrides[tx.id]
     const store = storeName(tx)
     const bank = decodeEntities(tx.description).trim()
     return {
@@ -45,9 +57,29 @@ export function tableRows(rows: Transaction[], overrides: Record<string, string>
       amount: formatMoney(tx.type === 'credit' ? tx.amount : -tx.amount, { cents: true, signed: true }),
       category,
       unsorted: isUnsortedPurchase(tx, overrides),
-      subcategory: override === undefined || override === tx.category ? tx.subcategory : '',
+      ...partsOf(tx, category, displaySubcategory(tx, category, subcategories)),
     }
   })
+}
+
+/** Words for a category's part that aren't one of its parts, nor none, nor the category's own name */
+function offList(category: string, words: string): boolean {
+  return words !== '' && words.toLowerCase() !== category.toLowerCase() && normalizeSubcategory(category, words) === category
+}
+
+/**
+ * A row's parts to pick from in `category`, and the one it shows (`shown`) as the list names it.
+ * None, the category's own name or words off the list all fold into the category's name in the
+ * chart: none of them is a part, but the app's words off the list stay among the choices while the
+ * row is in the app's category, the only one it shows them in (appSubcategory)
+ */
+function partsOf(tx: Transaction, category: string, shown: string): Pick<TableRow, 'parts' | 'part'> {
+  const listed = subcategoriesOf(category)
+  if (listed.length === 0) return { parts: listed, part: '' }
+  const parts = category === tx.category && offList(category, tx.subcategory) ? [...listed, tx.subcategory] : listed
+  if (offList(category, shown)) return { parts: parts.includes(shown) ? parts : [...parts, shown], part: shown }
+  const named = normalizeSubcategory(category, shown || category)
+  return { parts, part: named === category ? '' : named }
 }
 
 /** Whether two names are the same words, whatever their case and spacing: "NETFLIX" and "Netflix" */

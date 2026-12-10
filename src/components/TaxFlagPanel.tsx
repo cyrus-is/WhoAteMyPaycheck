@@ -59,9 +59,11 @@ export function TaxFlagPanel({ transactions, taxResults, taxOverrides, onOverrid
       </p>
       <ul className="tax-flag-panel__list">
         {flagged.map((tx) => {
-          const suggestion = resultMap.get(tx.id)?.taxArea ?? 'non-deductible'
+          const result = resultMap.get(tx.id)
+          const suggestion = result?.taxArea ?? 'non-deductible'
           return (
-            <li key={tx.id} className="tax-flag-item">
+            // Keyed by the suggestion too, so a row whose suggestion changes (a category changed to a donation) shows it
+            <li key={`${tx.id}:${suggestion}`} className="tax-flag-item">
               <div className="tax-flag-item__info">
                 <span className="tax-flag-item__desc">{decodeEntities(tx.description)}</span>
                 <span className="tax-flag-item__amount">
@@ -87,6 +89,11 @@ export function TaxFlagPanel({ transactions, taxResults, taxOverrides, onOverrid
                   ✓
                 </button>
               </div>
+              {result?.donation && (
+                <p className="tax-flag-item__why">
+                  A donation is deductible only if it went to a qualifying 501(c)(3) organization, and only if you itemize.
+                </p>
+              )}
             </li>
           )
         })}

@@ -64,7 +64,8 @@ export interface SortKeys {
   store: string
   /** Its category as the table names it: "Not sorted yet" for one not sorted */
   category: string
-  subcategory: string
+  /** Its part of the category as the table shows it: '' for none */
+  part: string
 }
 
 export function sortKeys(row: TableRow): SortKeys {
@@ -73,14 +74,14 @@ export function sortKeys(row: TableRow): SortKeys {
     size: row.tx.amount,
     store: row.store,
     category: categoryLabel(row.category),
-    subcategory: row.subcategory,
+    part: row.part,
   }
 }
 
 // Names as the reader's language orders them, case aside, and "Store 9" before "Store 10"
 const names = new Intl.Collator(undefined, { sensitivity: 'base', numeric: true })
 
-const byCategory = (a: SortKeys, b: SortKeys) => names.compare(a.category, b.category) || names.compare(a.subcategory, b.subcategory)
+const byCategory = (a: SortKeys, b: SortKeys) => names.compare(a.category, b.category) || names.compare(a.part, b.part)
 
 const ORDERS: Record<TableSort, (a: SortKeys, b: SortKeys) => number> = {
   newest: (a, b) => b.time - a.time,

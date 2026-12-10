@@ -46,6 +46,12 @@ describe('unsortedStores', () => {
     expect(merchantName(rows[2])).toBe(spa.merchant)
   })
 
+  it('lists a store paid by phone or through a processor as the one store, by its own name', () => {
+    const rows = [tx('APLPAY QWZX TOOLS', 30), tx('QWZX TOOLS', 20), tx('POS DEBIT GPAY QWZX TOOLS', 10), tx('SQ *QWZX TOOLS', 5)]
+    const stores = unsortedStores(rows, {})
+    expect(stores.map((s) => [s.name, s.count, s.amount])).toEqual([['Qwzx Tools', 4, 65]])
+  })
+
   it('lists none when everything is sorted', () => {
     expect(unsortedStores([tx('CORNER GROCER', 80, { category: 'Groceries', subcategory: 'Supermarket' })], {})).toEqual([])
   })
@@ -135,5 +141,20 @@ describe('storeName', () => {
   it('writes words in capitals in title case, and keeps initials', () => {
     expect(storeName(tx('FISH MARKET SAN DIEGO CA', 1))).toBe('Fish Market San Diego')
     expect(storeName(tx("KANG NAM BBQ SANTA CLARA CA", 1))).toMatch(/^Kang Nam BBQ/)
+  })
+
+  it('leaves out the payment words before the store, and keeps what names the payee', () => {
+    const names: [string, string][] = [
+      ['APLPAY SOME STORE CITY ST', 'Some Store City ST'],
+      ['APPLE PAY CORNER GROCER', 'Corner Grocer'],
+      ['GOOGLE PAY QWZX TOOLS', 'Qwzx Tools'],
+      ['GPAY FUEL STOP 1234', 'Fuel Stop 1234'],
+      ['SQ *CORNER GROCER', 'Corner Grocer'],
+      ['TST* NOODLE BAR', 'Noodle Bar'],
+      ['PAYPAL *QWZXSHOP', 'Qwzxshop'],
+      ['POS DEBIT APLPAY SQ *BLUE KETTLE', 'Blue Kettle'],
+      ['DR SOMEONE MD OFFICE', 'DR Someone MD Office'],
+    ]
+    for (const [description, name] of names) expect(storeName(tx(description, 1)), description).toBe(name)
   })
 })

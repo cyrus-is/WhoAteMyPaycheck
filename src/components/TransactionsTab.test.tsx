@@ -59,10 +59,10 @@ describe('TransactionsTab', () => {
     // The deposit counts as what came in, as Income, untinted, with nothing to choose
     const deposit = screen.getByRole('row', { name: /Zqxw Vlorp/ })
     expect(deposit).not.toHaveClass('tx-row--unsorted')
-    expect(within(deposit).getByRole('combobox')).toHaveDisplayValue('Income')
+    expect(within(deposit).getByRole('combobox', { name: /^Category for/ })).toHaveDisplayValue('Income')
     const purchase = screen.getByRole('row', { name: /Zqxw Plonk/ })
     expect(purchase).toHaveClass('tx-row--unsorted')
-    expect(within(purchase).getByRole('combobox')).toHaveDisplayValue('Choose a category')
+    expect(within(purchase).getByRole('combobox', { name: /^Category for/ })).toHaveDisplayValue('Choose a category')
     expect(screen.getAllByRole('row').filter((row) => row.classList.contains('tx-row--unsorted'))).toHaveLength(1)
 
     const button = screen.getByRole('button', { name: 'Not sorted yet (1)' })
@@ -173,6 +173,19 @@ describe('TransactionsTab', () => {
       expect(listed()).toEqual(['Zqxw Plonk', 'Zqxw Vlorp'])
       fireEvent.change(screen.getByLabelText('Search'), { target: { value: '' } })
       expect(listed()).toEqual(['Zqxw Plonk', 'Zqxw Vlorp', 'PayrollACME PAYROLL'])
+    })
+
+    it('keeps a row picked a part in its place too, until the order changes', async () => {
+      await renderTab()
+      fireEvent.click(header('Category'))
+      expect(listed()).toEqual(['Zqxw Vlorp', 'PayrollACME PAYROLL', 'Zqxw Plonk'])
+      // Tax Refund comes after Payroll among Income's parts, but the row stays where it was picked
+      fireEvent.change(screen.getByRole('combobox', { name: /^Subcategory for Zqxw Vlorp/ }), { target: { value: 'Tax Refund' } })
+      expect(screen.getByRole('combobox', { name: /^Subcategory for Zqxw Vlorp/ })).toHaveDisplayValue('Tax Refund')
+      expect(listed()).toEqual(['Zqxw Vlorp', 'PayrollACME PAYROLL', 'Zqxw Plonk'])
+      fireEvent.change(orderMenu(), { target: { value: 'newest' } })
+      fireEvent.change(orderMenu(), { target: { value: 'category-az' } })
+      expect(listed()).toEqual(['PayrollACME PAYROLL', 'Zqxw Vlorp', 'Zqxw Plonk'])
     })
 
     it('re-sorts at once a row whose category changed outside the table, as from the Sort screen', async () => {

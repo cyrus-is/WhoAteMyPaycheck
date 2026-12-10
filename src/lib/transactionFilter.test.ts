@@ -48,6 +48,9 @@ describe('filterTransactions', () => {
     expect(ids(filterTransactions(rows, { ...none, category: 'Dining' }, corrected))).toEqual([])
     // The app's subcategory went with the app's category
     expect(ids(filterTransactions(rows, { ...none, search: 'coffee' }, corrected))).toEqual([])
+    // A subcategory picked with a correction is found in its place
+    expect(ids(filterTransactions(rows, { ...none, search: 'electronics' }, corrected, { a: 'Electronics' }))).toEqual(['a'])
+    expect(ids(filterTransactions(rows, { ...none, search: 'coffee' }, { a: 'Dining' }, { a: 'Restaurant' }))).toEqual([])
   })
 
   it('finds a row by the store name the table shows', () => {

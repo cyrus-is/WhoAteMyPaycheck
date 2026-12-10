@@ -39,6 +39,7 @@ export function TransactionsTab({ cat, filters, total }: TransactionsTabProps) {
         />
       }
       overrides={cat.overrides}
+      subcategories={cat.subcategories}
       correctionInfo={cat.correctionInfo}
       correctionCount={cat.correctionCount}
       correctionsKept={cat.correctionsKept}

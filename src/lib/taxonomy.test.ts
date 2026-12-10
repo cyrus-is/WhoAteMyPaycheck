@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { normalizeSubcategory, SUBCATEGORY_TAXONOMY } from './taxonomy'
+import { normalizeSubcategory, subcategoriesOf, SUBCATEGORY_TAXONOMY } from './taxonomy'
 
 describe('normalizeSubcategory', () => {
   it('returns the subcategory unchanged when it is already in the taxonomy', () => {
@@ -28,5 +28,14 @@ describe('normalizeSubcategory', () => {
         expect(normalizeSubcategory(category, sub)).toBe(sub)
       }
     }
+  })
+})
+
+describe('subcategoriesOf', () => {
+  it("lists a category's parts to pick from, less its own name, which stands for none", () => {
+    expect(subcategoriesOf('Education')).toEqual(['Tuition', 'Student Loan', 'Tutoring', 'Online Course', 'Test Prep'])
+    expect(subcategoriesOf('Other')).toEqual(['Peer Payment', 'Card Payment', 'Donation', 'Gifts'])
+    expect(subcategoriesOf('Transfer')).toEqual([])
+    expect(subcategoriesOf('Uncategorized')).toEqual([])
   })
 })

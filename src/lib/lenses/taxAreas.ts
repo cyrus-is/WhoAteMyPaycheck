@@ -1,6 +1,7 @@
 import type { Transaction } from '../types'
 import type { SankeyNode } from '../sankey'
-import { displayCategory } from '../classification'
+import { displayCategory, displaySubcategory } from '../classification'
+import { normalizeSubcategory } from '../taxonomy'
 import { isIncome, toCents } from '../spending'
 import { TAX_AREAS } from './types'
 import type { TaxArea, TaxResult } from './types'
@@ -66,6 +67,41 @@ export function taxGroups(
     else groups[tx.id] = node
   }
   return groups
+}
+
+/**
+ * The tax area a row's category gives money out, whoever gave the category (a correction, Claude,
+ * the offline lookup): a donation (Other › Donation) is an itemized deduction, flagged for review,
+ * as only a gift to a qualifying 501(c)(3) organization counts; a personal gift (Other › Gifts) is
+ * not deductible. None for money in (a refund of one is no deduction), nor for any other row:
+ * Claude's answer stands, as Claude is asked about every row
+ */
+function taxRule(tx: Transaction, overrides: Record<string, string>, subcategories: Record<string, string>): Omit<TaxResult, 'id'> | undefined {
+  if (tx.type !== 'debit') return undefined
+  const category = displayCategory(tx, overrides)
+  if (category !== 'Other') return undefined
+  const part = normalizeSubcategory(category, displaySubcategory(tx, category, subcategories) || category)
+  if (part === 'Donation') return { taxArea: 'schedule-a', ambiguous: true, donation: true }
+  if (part === 'Gifts') return { taxArea: 'non-deductible', ambiguous: false }
+  return undefined
+}
+
+/**
+ * The tax view's answers for the rows: for a donation or a personal gift, its category's
+ * (taxRule), as its category is now; for any other row, Claude's or the example's. The user's own
+ * picks go over these wherever they're used (taxGroups, the flagged list, the CPA export), so the
+ * chart, the panel and the export agree
+ */
+export function taxAnswers(
+  rows: Transaction[], results: TaxResult[], overrides: Record<string, string>, subcategories: Record<string, string>,
+): TaxResult[] {
+  const ruled = new Map<string, TaxResult>()
+  for (const tx of rows) {
+    const rule = taxRule(tx, overrides, subcategories)
+    if (rule) ruled.set(tx.id, { id: tx.id, ...rule })
+  }
+  if (ruled.size === 0) return results
+  return [...results.filter((result) => !ruled.has(result.id)), ...ruled.values()]
 }
 
 /** What a tax chart draws as deductible, and as spending with no tax benefit */

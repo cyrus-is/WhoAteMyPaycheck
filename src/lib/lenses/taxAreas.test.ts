@@ -1,5 +1,8 @@
 import { describe, it, expect } from 'vitest'
-import { deductibleTotals, TAX_COLORS, taxAreaName, taxGroups } from './taxAreas'
+import { deductibleTotals, TAX_COLORS, taxAnswers, taxAreaName, taxGroups } from './taxAreas'
+import { buildTaxCSV } from './export'
+import { lensChart } from './lensChart'
+import { NO_CORRECTIONS, correctedCategories, correctedSubcategories, withPick } from '../corrections'
 import { TAX_AREAS } from './types'
 import type { TaxArea } from './types'
 import { CATEGORIES } from '../types'
@@ -96,5 +99,66 @@ describe('TAX_COLORS', () => {
   it("colors each area by the name the chart shows", () => {
     expect(TAX_COLORS['Business Expenses']).toBe(TAX_AREAS.find((a) => a.id === 'schedule-c')!.color)
     expect(Object.keys(TAX_COLORS)).toHaveLength(TAX_AREAS.length)
+  })
+})
+
+describe('taxAnswers: a donation is an itemized deduction, whoever said it was one', () => {
+  // A made-up school whose charges are tuition on some rows and a donation on others
+  const school = (id: string, amount: number, day: number): Transaction => ({
+    id, date: new Date(2024, 8, day), description: 'QWZX ACADEMY BURSAR', amount, type: 'debit', category: 'Education',
+    subcategory: 'Tuition', sourceFile: 'a.csv',
+  })
+  const tuition = school('tuition', 4200, 3)
+  const donation = school('gift', 250, 10)
+  const rows = [tuition, donation]
+  // Claude sees one store, so gives both rows one area
+  const claude = [
+    { id: 'tuition', taxArea: 'non-deductible' as const, ambiguous: false },
+    { id: 'gift', taxArea: 'non-deductible' as const, ambiguous: false },
+  ]
+  const corrections = withPick(NO_CORRECTIONS, donation, 'Other', 'Donation')
+  const overrides = correctedCategories(rows, corrections)
+  const subcategories = correctedSubcategories(rows, corrections)
+
+  it('puts only the donation in Schedule A, flagged for review, and leaves the tuition Personal', () => {
+    const answers = taxAnswers(rows, claude, overrides, subcategories)
+    expect(answers.find((a) => a.id === 'gift')).toEqual({ id: 'gift', taxArea: 'schedule-a', ambiguous: true, donation: true })
+    expect(answers.find((a) => a.id === 'tuition')).toEqual(claude[0])
+    const chart = lensChart('tax-us', rows, overrides, new Set(), { results: answers, picks: {} })
+    expect(chart.nodes.find((n) => n.id === 'cat:Itemized Deductions')).toMatchObject({ value: 250, transactionIds: ['gift'] })
+    expect(chart.nodes.find((n) => n.id === 'cat:Personal')).toMatchObject({ value: 4200, transactionIds: ['tuition'] })
+    expect(chart.totalDeductible).toBe(250)
+    // Back to tuition: Claude's answer again, at once
+    expect(taxAnswers(rows, claude, {}, {})).toBe(claude)
+  })
+
+  it("gives way to the user's own pick", () => {
+    const answers = taxAnswers(rows, claude, overrides, subcategories)
+    const groups = taxGroups(rows, overrides, answers, { gift: 'non-deductible' })
+    expect(groups.gift).toBe('Personal')
+    expect(buildTaxCSV(rows, answers, { gift: 'schedule-c' })).toMatch(/"Schedule C","2024-09-10","QWZX ACADEMY BURSAR"/)
+  })
+
+  it('lists the donation under Schedule A in the CPA export', () => {
+    const csv = buildTaxCSV(rows, taxAnswers(rows, claude, overrides, subcategories), {})
+    expect(csv).toMatch(/"Schedule A","2024-09-10","QWZX ACADEMY BURSAR","QWZX ACADEMY BURSAR","250.00"/)
+    expect(csv).toMatch(/"Non-Deductible","2024-09-03","QWZX ACADEMY BURSAR","QWZX ACADEMY BURSAR","4200.00"/)
+  })
+
+  it("takes the offline lookup's or Claude's Donation too, and keeps a personal gift Personal", () => {
+    const fromLookup = { ...donation, category: 'Other', subcategory: 'Donation' }
+    const gift = { ...tuition, category: 'Other', subcategory: 'Gifts' }
+    const answers = taxAnswers([fromLookup, gift], [{ id: 'tuition', taxArea: 'schedule-a', ambiguous: true }], {}, {})
+    expect(answers).toEqual([
+      { id: 'gift', taxArea: 'schedule-a', ambiguous: true, donation: true },
+      { id: 'tuition', taxArea: 'non-deductible', ambiguous: false },
+    ])
+  })
+
+  it('leaves money in to Claude: a refund of a donation is no deduction', () => {
+    const refund: Transaction = { ...donation, id: 'refund', type: 'credit', category: 'Other', subcategory: 'Donation' }
+    const gift: Transaction = { ...tuition, id: 'back', type: 'credit', category: 'Other', subcategory: 'Gifts' }
+    const answers = [{ id: 'refund', taxArea: 'non-deductible' as const, ambiguous: false }, { id: 'back', taxArea: 'schedule-c' as const, ambiguous: true }]
+    expect(taxAnswers([refund, gift], answers, {}, {})).toBe(answers)
   })
 })

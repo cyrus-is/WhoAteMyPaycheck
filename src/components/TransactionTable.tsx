@@ -7,6 +7,8 @@ import type { TableSort } from '../lib/tableSort'
 import { useSortedRows } from '../hooks/useSortedRows'
 import { useCompact } from '../hooks/useElementWidth'
 import { CategoryPick } from './CategoryPick'
+import { CategoryPartPick } from './CategoryPartPick'
+import { SubcategoryPick } from './SubcategoryPick'
 import { CorrectionActions } from './CorrectionActions'
 import { TransactionRow } from './TransactionRow'
 import { TransactionItem } from './TransactionItem'
@@ -25,12 +27,15 @@ interface TransactionTableProps {
   /** Controls that narrow the rows, shown above them */
   filters?: ReactNode
   overrides: Record<string, string>
+  /** The subcategories picked with corrections, by row id ('' for none) */
+  subcategories: Record<string, string>
   correctionInfo: Record<string, CorrectionInfo>
   /** How many corrections there are */
   correctionCount: number
   /** Whether they are kept between visits */
   correctionsKept: boolean
-  onOverride: (id: string, category: string) => void
+  /** A category picked for a row, alone, or with a subcategory ('' for none) */
+  onOverride: (id: string, category: string, subcategory?: string) => void
   onRemember: (id: string) => void
   onUndo: (id: string) => void
   onForget: (id: string) => void
@@ -42,14 +47,14 @@ interface TransactionTableProps {
  * narrow as the chart draws itself compact, a list with the store over its category and date
  */
 export function TransactionTable({
-  transactions, total, sort, listing, head, filters, overrides, correctionInfo, correctionCount, correctionsKept,
+  transactions, total, sort, listing, head, filters, overrides, subcategories, correctionInfo, correctionCount, correctionsKept,
   onOverride: override, onRemember, onUndo: undo, onForget, onForgetAll,
 }: TransactionTableProps) {
   const [body, setBody] = useState<HTMLDivElement | null>(null)
   const compact = useCompact(body)
-  const { rows: listed, hold } = useSortedRows(tableRows(transactions, overrides), sort, listing)
-  // A row's category picked or undone here: it stays where it's listed until the order or a filter changes
-  const onOverride = (id: string, category: string) => { hold(id); override(id, category) }
+  const { rows: listed, hold } = useSortedRows(tableRows(transactions, overrides, subcategories), sort, listing)
+  // A row's category or part picked or undone here: it stays where it's listed until the order or a filter changes
+  const onOverride = (id: string, ...pick: [category: string, subcategory?: string]) => { hold(id); override(id, ...pick) }
   const onUndo = (id: string) => { hold(id); undo(id) }
   const corrections = `${correctionCount} ${correctionCount === 1 ? 'correction' : 'corrections'}`
   const forgetAll = () => {
@@ -59,13 +64,16 @@ export function TransactionTable({
 
   const rows = listed.map((row) => {
     const id = row.tx.id
-    const pick = <CategoryPick row={row} onOverride={onOverride} />
     const actions = (
       <CorrectionActions row={row} info={correctionInfo[id]} onRemember={onRemember} onUndo={onUndo} onForget={onForget} />
     )
-    return compact
-      ? <TransactionItem key={id} row={row} pick={pick} actions={actions} />
-      : <TransactionRow key={id} row={row} pick={pick} actions={actions} />
+    // On a phone, one choice of category and part; else a choice of each, the part's for a category with parts
+    if (compact) {
+      return <TransactionItem key={id} row={row} pick={<CategoryPartPick row={row} onOverride={onOverride} />} actions={actions} />
+    }
+    const pick = <CategoryPick row={row} onOverride={onOverride} />
+    const part = row.parts.length > 0 ? <SubcategoryPick row={row} onOverride={onOverride} /> : null
+    return <TransactionRow key={id} row={row} pick={pick} part={part} actions={actions} />
   })
 
   return (
