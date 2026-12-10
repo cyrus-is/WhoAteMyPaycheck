@@ -139,6 +139,24 @@ describe('classifyOffline', () => {
     expect(withOfflineAnswer(returned)).toMatchObject({ category: 'Other', subcategory: 'Peer Payment' })
   })
 
+  it.each([
+    ['UBER EATS*PIZZA DELIVERY', 'Dining', 'Food Delivery'],
+    ['UBER *EATS', 'Dining', 'Food Delivery'],
+    ['UBEREATS', 'Dining', 'Food Delivery'],
+    ['UBER *TRIP', 'Transport', 'Rideshare'],
+    ['UBER* PENDING', 'Transport', 'Rideshare'],
+    ['UBER PENDING SEATTLE WA', 'Transport', 'Rideshare'],
+    ['PETSMART GROOMING #0712', 'Shopping', 'Shopping'],
+    ['PETCO.COM 877-738-6742', 'Shopping', 'Online Retail'],
+  ])('files %j under %s / %s, with the dictionary loaded', async (description, category, subcategory) => {
+    await loadMerchantDict()
+    const spent: Transaction = {
+      id: 'u', date: new Date(2024, 0, 10), description, amount: 30,
+      type: 'debit', category: 'Other', subcategory: '', sourceFile: 'checking.csv',
+    }
+    expect(withOfflineAnswer(spent)).toMatchObject({ category, subcategory })
+  })
+
   it("files a store card's payment as a card payment, not the store", async () => {
     await loadMerchantDict()
     const paid: Transaction = {

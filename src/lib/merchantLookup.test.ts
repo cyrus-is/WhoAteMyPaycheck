@@ -111,6 +111,12 @@ describe('classifyByMerchant — real-world bank statement strings', () => {
     ['DOORDASH*DASHPASS', 'Dining', 'Food Delivery'],
     ['GRUBHUB ORDER #1234', 'Dining', 'Food Delivery'],
     ['UBER EATS PENDING', 'Dining', 'Food Delivery'],
+    ['UBER *EATS', 'Dining', 'Food Delivery'],
+    ['UBER* EATS PENDING', 'Dining', 'Food Delivery'],
+    ['UBEREATS', 'Dining', 'Food Delivery'],
+    ['UBER EATS*PIZZA DELIVERY', 'Dining', 'Food Delivery'],
+    ['UBER*EATS PENDING', 'Dining', 'Food Delivery'],
+    ['UBER CANADA/UBEREATS TORONTO', 'Dining', 'Food Delivery'],
     ['DELIVEROO.COM', 'Dining', 'Food Delivery'],
     ['JUST EAT', 'Dining', 'Food Delivery'],
     ['DOMINO\'S PIZZA #1234', 'Dining', 'Fast Food'],
@@ -134,6 +140,10 @@ describe('classifyByMerchant — real-world bank statement strings', () => {
     ['WAWA 0123', 'Transport', 'Gas Station'],
     ['UBER *TRIP HELP.UBER.C', 'Transport', 'Rideshare'],
     ['UBER BV AMSTERDAM', 'Transport', 'Rideshare'],
+    ['UBER *TRIP', 'Transport', 'Rideshare'],
+    ['UBER* PENDING', 'Transport', 'Rideshare'],
+    // "EAT" inside a city's name isn't Uber Eats
+    ['UBER PENDING SEATTLE WA', 'Transport', 'Rideshare'],
     ['LYFT *RIDE 123456', 'Transport', 'Rideshare'],
     ['TFL.GOV.UK/CP', 'Transport', 'Public Transit'],
     ['CONTACTLESS TFL', 'Transport', 'Public Transit'],
@@ -169,6 +179,14 @@ describe('classifyByMerchant — real-world bank statement strings', () => {
     ['TEMU.COM', 'Shopping', 'Online Retail'],
     ['JOHN LEWIS LONDON', 'Shopping', 'Department Store'],
     ['CURRYS PC WORLD', 'Shopping', 'Electronics'],
+    // Pet stores are no Shopping subcategory, so they take the category's own name
+    ['PETSMART GROOMING #0712', 'Shopping', 'Shopping'],
+    ['PETSMART #0456', 'Shopping', 'Shopping'],
+    ['PETCO 1234', 'Shopping', 'Shopping'],
+    ['PETCO ANIMAL SUPPLIES #789', 'Shopping', 'Shopping'],
+    ['CHEWY.COM', 'Shopping', 'Online Retail'],
+    ['PETCO.COM 877-738-6742', 'Shopping', 'Online Retail'],
+    ['PETSMART.COM', 'Shopping', 'Online Retail'],
   ]
 
   it.each(shoppingTests)('"%s" → %s / %s', (desc, category, subcategory) => {
