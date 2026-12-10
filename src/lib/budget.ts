@@ -9,7 +9,7 @@ import type {
 import { detectRecurring, monthlyEquivalent } from './recurring'
 import { normalizeVendorName, normalizeSource, isMerchantCredit } from './normalize'
 import { displayCategory } from './classification'
-import { monthKey, spendingAmount } from './spending'
+import { localIso, monthKey, spendingAmount } from './spending'
 import { formatMoney } from './money'
 
 // ── Helpers ────────────────────────────────────────────────────────────────
@@ -281,7 +281,7 @@ export function generateBudget(
   return {
     id: `budget-${Date.now()}`,
     name,
-    generatedAt: new Date().toISOString().substring(0, 10),
+    generatedAt: localIso(new Date()),
     sourceRange,
     income: incomeLines,
     expenses: expenseLines,

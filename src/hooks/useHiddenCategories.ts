@@ -7,7 +7,8 @@ export function useHiddenCategories(): [Set<string>, (next: Set<string>) => void
   const [hidden, setHidden] = useState<Set<string>>(() => {
     try {
       const stored = localStorage.getItem(STORAGE_KEY)
-      return stored ? new Set(JSON.parse(stored)) : new Set()
+      const kept: unknown = stored ? JSON.parse(stored) : []
+      return Array.isArray(kept) && kept.every((c) => typeof c === 'string') ? new Set(kept) : new Set()
     } catch { return new Set() }
   })
 

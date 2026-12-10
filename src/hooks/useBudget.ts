@@ -3,13 +3,9 @@ import type { Transaction } from '../lib/types'
 import type { Budget } from '../lib/budget-types'
 import type { DateRange } from '../lib/dateRange'
 import { generateBudget, compareBudgetToActual, countMonths, budgetSource, budgetOverlay } from '../lib/budget'
-import { dataRange } from '../lib/spending'
+import { dataRange, localIso } from '../lib/spending'
 import type { BudgetComparisonResult } from '../lib/budget-types'
 import { saveBudget, loadBudget, clearBudget } from '../lib/budgetStorage'
-
-function toDateStr(d: Date): string {
-  return d.toISOString().substring(0, 10)
-}
 
 export interface BudgetState {
   budget: Budget | null
@@ -62,7 +58,7 @@ export function useBudget(
     if (!hasCategorized || allTransactions.length === 0) return
     const sourceRange = minDate && maxDate
       ? { start: minDate, end: maxDate }
-      : { start: toDateStr(new Date()), end: toDateStr(new Date()) }
+      : { start: localIso(new Date()), end: localIso(new Date()) }
     const generated = generateBudget(budgetSource(allTransactions, overrides), sourceRange)
     setBudget(generated)
     saveBudget(generated)

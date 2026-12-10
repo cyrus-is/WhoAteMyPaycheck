@@ -51,6 +51,11 @@ describe('useHiddenCategories', () => {
     expect(renderHook(() => useHiddenCategories()).result.current[0].size).toBe(0)
     localStorage.setItem(KEY, '{not json')
     expect(renderHook(() => useHiddenCategories()).result.current[0].size).toBe(0)
+    // Kept, but not a list of names: not read as one (a string would split into its letters)
+    localStorage.setItem(KEY, JSON.stringify('Dining'))
+    expect(renderHook(() => useHiddenCategories()).result.current[0].size).toBe(0)
+    localStorage.setItem(KEY, JSON.stringify(['Dining', 3]))
+    expect(renderHook(() => useHiddenCategories()).result.current[0].size).toBe(0)
   })
 
   it('still hides a category when this browser keeps no site data', () => {

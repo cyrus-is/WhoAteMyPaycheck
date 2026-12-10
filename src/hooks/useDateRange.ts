@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { Transaction } from '../lib/types'
 import type { DateBounds, DateRange } from '../lib/dateRange'
 import { NO_RANGE, dataBounds, followAllTime } from '../lib/dateRange'
@@ -20,5 +20,7 @@ export function useDateRange(all: Transaction[]) {
     if (next !== range) setRange(next)
   }, [minDate, maxDate, range])
 
-  return { range, setRange, minDate, maxDate, clear: () => setRange(NO_RANGE) }
+  // Stable, as setRange is: App's demo-reset and forget handlers list it as a dependency
+  const clear = useCallback(() => setRange(NO_RANGE), [])
+  return { range, setRange, minDate, maxDate, clear }
 }
