@@ -1,10 +1,9 @@
 import type { Transaction } from './types'
-import { displayCategory, UNSORTED } from './classification'
 import { decodeEntities } from './htmlEntities'
 import { formatMoney } from './money'
 import { rangeLabel } from './dateRange'
 import { localIso } from './spending'
-import { storeName } from './unsorted'
+import { isUnsortedPurchase, storeName, tableCategory } from './unsorted'
 
 /** A transaction as the transaction table lists it */
 export interface TableRow {
@@ -17,9 +16,9 @@ export interface TableRow {
   date: string
   /** Money out with a minus sign and money in with a plus: −$26.75, +$3,225.00 */
   amount: string
-  /** The category it shows under (displayCategory): the user's correction, or the app's */
+  /** The category it shows under (tableCategory): the user's correction, or the app's */
   category: string
-  /** Whether no one has sorted it yet, so its category is still to choose */
+  /** A purchase no one has sorted yet, so its category is still to choose. Money in that isn't sorted is Income */
   unsorted: boolean
   /** The app's subcategory; '' once the row is corrected, as it belonged to the app's category */
   subcategory: string
@@ -35,7 +34,7 @@ export function tableRows(rows: Transaction[], overrides: Record<string, string>
   const knownYear = years.size === 1 ? [...years][0] : undefined
   return sorted.map((tx) => {
     const day = localIso(tx.date)
-    const category = displayCategory(tx, overrides)
+    const category = tableCategory(tx, overrides)
     const override = overrides[tx.id]
     const store = storeName(tx)
     const bank = decodeEntities(tx.description).trim()
@@ -46,7 +45,7 @@ export function tableRows(rows: Transaction[], overrides: Record<string, string>
       date: rangeLabel(day, day, knownYear),
       amount: formatMoney(tx.type === 'credit' ? tx.amount : -tx.amount, { cents: true, signed: true }),
       category,
-      unsorted: category === UNSORTED,
+      unsorted: isUnsortedPurchase(tx, overrides),
       subcategory: override === undefined || override === tx.category ? tx.subcategory : '',
     }
   })

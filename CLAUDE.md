@@ -122,7 +122,7 @@ Those that act on it, or on the page:
 - **`useChartClicks`** — what a click on the chart, or a tap on the phone's list, does: list the rows in the Transactions tab, or open a category
 - **`usePageDrop`** — files dragged anywhere on the page
 - **`usePopover`** — a panel a button opens over the page, kept inside the window
-- **`useElementWidth`** — an element's width as it resizes: the chart, the results and the table each lay themselves out compact below `COMPACT_BELOW` (600px)
+- **`useElementWidth`** — an element's width as it resizes; `useCompact` says whether it's below `COMPACT_BELOW` (600px), going by the window until it's measured: the chart, the results and the table each lay themselves out compact there
 - **`useFocusOnArrival`** — focuses the files once they replace the welcome
 
 What lives where:
@@ -191,7 +191,7 @@ Lenses live in `src/lib/lenses/`. Each lens remaps category strings for the Sank
 - Claude model and request settings: `lib/claudeRequest.ts`, shared by categorization and the tax lens
 - Budget: `lib/budget.ts` (generation) + `lib/budget-csv.ts` (export/import) + `lib/budgetStorage.ts` (persistence)
 - Sankey: `lib/sankey.ts`; a view's chart: `lib/lenses/lensChart.ts`; the phone's ranked list of it: `lib/categoryRows.ts`
-- The transaction table: `lib/transactionFilter.ts` (what's shown) + `lib/tableRows.ts` (each row as shown: store name, signed amount, date)
+- The transaction table: `lib/transactionFilter.ts` (what's shown) + `lib/tableRows.ts` (each row as shown: store name, signed amount, date). A row's category there is `tableCategory` (`lib/unsorted.ts`): money in that isn't sorted is Income, as the chart counts it, so Not sorted yet is only purchases
 - Normalization: `lib/normalize.ts` (shared between sankey, budget, recurring detection)
 - The files menu: `lib/fileSummary.ts` (each file's rows, days and notes) + `lib/fileCoverage.ts` (months an account misses, cards paid whose files aren't loaded) + `lib/people.ts` (whose)
 

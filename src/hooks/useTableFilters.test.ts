@@ -83,13 +83,42 @@ describe('useTableFilters', () => {
     act(() => result.current.setUnsorted(true))
     expect(ids(result.current.shown)).toEqual(['u', 'v'])
 
-    // A row sorted from the list leaves it, and the count
+    // A row sorted from the list leaves the count, but stays listed, with its Undo, until a filter changes
     rerender({ overrides: { u: 'Health' } })
-    expect(ids(result.current.shown)).toEqual(['v'])
+    expect(ids(result.current.shown)).toEqual(['u', 'v'])
     expect(result.current.unsortedCount).toBe(1)
+    act(() => result.current.setSearch('qwzx'))
+    expect(ids(result.current.shown)).toEqual(['v'])
 
     act(() => result.current.clear())
     expect(result.current.unsorted).toBe(false)
     expect(result.current.shown).toBe(unsorted)
+  })
+
+  it("holds a row sorted while the category Not sorted yet is listed, but not one turned out of another category", () => {
+    const unsorted = [...rows, { ...tx('u', 'QWZX PET SPA', 'Other'), subcategory: '' }]
+    const { result, rerender } = renderHook(({ overrides }) => useTableFilters(unsorted, overrides, null), {
+      initialProps: { overrides: {} as Record<string, string> },
+    })
+    act(() => result.current.setCategory('Uncategorized'))
+    rerender({ overrides: { u: 'Health' } })
+    expect(ids(result.current.shown)).toEqual(['u'])
+    // Turned off and on again, the filter lists afresh
+    act(() => result.current.setCategory(''))
+    act(() => result.current.setCategory('Uncategorized'))
+    expect(result.current.shown).toEqual([])
+
+    act(() => result.current.setCategory('Dining'))
+    rerender({ overrides: { u: 'Health', a: 'Shopping' } })
+    expect(result.current.shown).toEqual([])
+  })
+
+  it('counts a purchase of $0.00 not sorted yet, as it lists it and as the line counts it', () => {
+    const free = [...rows, { ...tx('z', 'QWZX KIOSK', 'Other'), subcategory: '', amount: 0 }]
+    const { result } = renderFilters(free)
+    expect(result.current.unsortedCount).toBe(1)
+    expect(result.current.unsortedCount).toBe(unsortedSummary(free, {}).count)
+    act(() => result.current.setUnsorted(true))
+    expect(ids(result.current.shown)).toEqual(['z'])
   })
 })

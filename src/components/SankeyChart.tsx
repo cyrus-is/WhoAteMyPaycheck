@@ -7,7 +7,7 @@ import { sankeyLayoutHeight } from '../lib/sankey'
 import { spreadColumns } from '../lib/sankeyColumns'
 import { decodeEntities } from '../lib/htmlEntities'
 import { labelText, placeCompactLabel } from './sankeyLabels'
-import { useElementWidth } from '../hooks/useElementWidth'
+import { COMPACT_BELOW, useElementWidth } from '../hooks/useElementWidth'
 import type { ChartPick, NodeKind, SankeyData, VendorTotal } from '../lib/sankey'
 import { isOverBudget } from '../lib/budget'
 import { taxAreaName } from '../lib/lenses/taxAreas'
@@ -76,12 +76,10 @@ const labelWeight = (d: { kind?: NodeKind }) => (d.kind === 'hub' || d.kind === 
 const labelStyle = (d: { kind?: NodeKind }) => (d.kind === 'unsorted' ? 'italic' : null)
 
 /**
- * Narrower than this, as on a phone, the chart is laid out at its real width rather than shrunk
- * to fit, so its labels stay a size you can read. Its labels then sit inside it, so it has almost
- * no margin, and its nodes are further apart so the labels beside them don't overlap. The
- * transaction table lists its rows one under another, as a phone's list, below the same width
+ * Narrower than COMPACT_BELOW, as on a phone, the chart is laid out at its real width rather than
+ * shrunk to fit, so its labels stay a size you can read. Its labels then sit inside it, so it has
+ * almost no margin, and its nodes are further apart so the labels beside them don't overlap
  */
-export const COMPACT_BELOW = 600
 const COMPACT_MARGIN = { top: 10, right: 2, bottom: 10, left: 2 }
 const COMPACT_NODE_PADDING = 20
 

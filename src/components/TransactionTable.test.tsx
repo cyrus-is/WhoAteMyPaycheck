@@ -108,6 +108,16 @@ describe('TransactionTable corrections', () => {
     expect(screen.queryByRole('option', { name: 'Choose a category' })).toBeNull()
   })
 
+  it("shows money in that no one has sorted as Income, as the chart counts it, with nothing to choose", () => {
+    const deposit = { ...tx('tx-9', 'ZQXW VLORP', 250, 14), type: 'credit' as const, category: 'Income', subcategory: '' }
+    renderTable({ transactions: [deposit] })
+    const pick = screen.getByRole('combobox', { name: 'Category for Zqxw Vlorp on Jan 14' })
+    expect(pick).toHaveDisplayValue('Income')
+    expect(pick).not.toHaveClass('tx-category-select--unsorted')
+    expect(screen.getByRole('row', { name: /Zqxw Vlorp/ })).not.toHaveClass('tx-row--unsorted')
+    expect(screen.queryByRole('option', { name: 'Choose a category' })).toBeNull()
+  })
+
   it('shows no correction count when there is none, and says when corrections are not kept', () => {
     renderTable({ transactions: rows })
     expect(screen.queryByText(/corrections?/)).toBeNull()
@@ -193,6 +203,13 @@ describe('TransactionTable on a phone', () => {
     expect(pick).toHaveDisplayValue('Choose a category')
     fireEvent.change(pick, { target: { value: 'Shopping' } })
     expect(onOverride).toHaveBeenCalledWith('tx-1', 'Shopping')
+  })
+
+  it('lists the rows from the first frame in a phone-wide window, before the table is measured', () => {
+    vi.stubGlobal('matchMedia', (query: string) => ({ matches: query === '(max-width: 599px)', media: query }))
+    renderTable({ transactions: rows })
+    expect(screen.queryByRole('table')).toBeNull()
+    expect(screen.getAllByRole('listitem')).toHaveLength(3)
   })
 
   it('stays a table as wide as a computer shows it', () => {

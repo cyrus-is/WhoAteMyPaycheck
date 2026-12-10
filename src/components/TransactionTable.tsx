@@ -3,8 +3,7 @@ import type { ReactNode } from 'react'
 import type { Transaction } from '../lib/types'
 import type { CorrectionInfo } from '../lib/corrections'
 import { tableRows } from '../lib/tableRows'
-import { useElementWidth } from '../hooks/useElementWidth'
-import { COMPACT_BELOW } from './SankeyChart'
+import { useCompact } from '../hooks/useElementWidth'
 import { CategoryPick } from './CategoryPick'
 import { CorrectionActions } from './CorrectionActions'
 import { TransactionRow } from './TransactionRow'
@@ -38,8 +37,7 @@ export function TransactionTable({
   transactions, total, filters, overrides, correctionInfo, correctionCount, correctionsKept, onOverride, onRemember, onUndo, onForget, onForgetAll,
 }: TransactionTableProps) {
   const [body, setBody] = useState<HTMLDivElement | null>(null)
-  const width = useElementWidth(body)
-  const compact = width !== null && width > 0 && width < COMPACT_BELOW
+  const compact = useCompact(body)
   const corrections = `${correctionCount} ${correctionCount === 1 ? 'correction' : 'corrections'}`
   const forgetAll = () => {
     if (window.confirm(`Forget all ${corrections}? Every corrected transaction goes back to the app's category.`)) onForgetAll()

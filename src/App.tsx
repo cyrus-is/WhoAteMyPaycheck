@@ -9,7 +9,6 @@ import { MoneyTotals } from './components/MoneyTotals'
 import { ResultTabs } from './components/ResultTabs'
 import { BudgetTab } from './components/BudgetTab'
 import type { LensId } from './lib/lenses/types'
-import { VIEW_LABELS } from './lib/lenses/types'
 import { getStoredApiKey } from './lib/apiKey'
 import { inRange } from './lib/dateRange'
 import { useCategorization } from './hooks/useCategorization'
@@ -229,7 +228,7 @@ export function App({ saved = NOTHING_KEPT }: AppProps) {
           // On a phone, a list first, with the chart a tap away; a tap on the list does what a click on the chart does
           sankeyData && (
             <ErrorBoundary>
-              <ResultsView data={sankeyData} title={VIEW_LABELS[activeLens]} {...chartClicks}
+              <ResultsView data={sankeyData} view={activeLens} {...chartClicks}
                 chart={<SankeyChart data={sankeyData} {...chartClicks} budgetOverlay={people.person === null ? budget.budgetOverlayMap : undefined} />} />
             </ErrorBoundary>
           )

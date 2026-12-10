@@ -66,8 +66,18 @@ describe('filterTransactions', () => {
     // Money in that isn't sorted counts as what came in, not here, as the line has it
     expect(ids(found)).toEqual(['c', 'e'])
     expect(found).toHaveLength(unsortedSummary(more, {}).count)
+    // The category of that name lists the same rows, and the deposit is Income
+    expect(filterTransactions(more, { ...none, category: 'Uncategorized' }, {})).toEqual(found)
+    expect(ids(filterTransactions(more, { ...none, category: 'Income' }, {}))).toEqual(['d'])
+    expect(categoriesIn(more, {})).toEqual(['Dining', 'Income', 'Uncategorized', 'Transport'])
     expect(ids(filterTransactions(more, { ...none, unsorted: true }, { c: 'Shopping' }))).toEqual(['e'])
     expect(ids(filterTransactions(more, { ...none, unsorted: true, search: 'pet' }, {}))).toEqual(['e'])
+  })
+
+  it('keeps the rows held whatever else is set, though not outside a clicked flow', () => {
+    const held = new Set(['a', 'c'])
+    expect(ids(filterTransactions(rows, { ...none, unsorted: true, held }, { c: 'Health' }))).toEqual(['a', 'c'])
+    expect(ids(filterTransactions(rows, { ...none, unsorted: true, held, ids: new Set(['c']) }, {}))).toEqual(['c'])
   })
 
   it("keeps a clicked flow's rows, and the other filters still apply", () => {

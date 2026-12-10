@@ -36,8 +36,13 @@ function atWidth(width: number) {
 
 function renderView() {
   const handlers = { onSelect: vi.fn(), onToggle: vi.fn(), onSort: vi.fn() }
-  render(<ResultsView data={buildSankeyData(rows, {})} title="Where it went" chart={<div>The flow chart</div>} {...handlers} />)
+  render(<ResultsView data={buildSankeyData(rows, {})} view="spending" chart={<div>The flow chart</div>} {...handlers} />)
   return handlers
+}
+
+/** A window as narrow as a phone's, or not, as matchMedia answers for it before anything is measured */
+function windowNarrow(narrow: boolean) {
+  vi.stubGlobal('matchMedia', (query: string) => ({ matches: narrow && query === '(max-width: 599px)', media: query }))
 }
 
 afterEach(() => {
@@ -72,7 +77,30 @@ describe('ResultsView', () => {
     expect(onSort).toHaveBeenCalled()
   })
 
-  it('shows the chart alone when wider, and before the width is known', () => {
+  it('shows the list from the first frame in a phone-wide window, before the view is measured', () => {
+    windowNarrow(true)
+    renderView()
+    expect(screen.getByRole('button', { name: /^Housing/ })).toBeInTheDocument()
+    expect(screen.queryByText('The flow chart')).toBeNull()
+  })
+
+  it("starts each view's list from its first rows", () => {
+    windowNarrow(true)
+    const many = [rows[0], ...['Housing', 'Childcare', 'Health', 'Groceries', 'Dining', 'Transport', 'Travel', 'Shopping', 'Entertainment', 'Subscriptions']
+      .map((category, i) => tx(category, '', 100 - i))]
+    const chart = <div>The flow chart</div>
+    const handlers = { onSelect: vi.fn(), onToggle: vi.fn(), onSort: vi.fn() }
+    const { rerender } = render(<ResultsView data={buildSankeyData(many, {})} view="spending" chart={chart} {...handlers} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Show 2 more' }))
+    expect(screen.queryByRole('button', { name: /^Show \d+ more/ })).toBeNull()
+    rerender(<ResultsView data={buildSankeyData(many, {})} view="essentials" chart={chart} {...handlers} />)
+    expect(screen.getByRole('heading', { name: 'Needs and wants' })).toBeInTheDocument()
+    rerender(<ResultsView data={buildSankeyData(many, {})} view="spending" chart={chart} {...handlers} />)
+    expect(screen.getByRole('button', { name: 'Show 2 more' })).toBeInTheDocument()
+  })
+
+  it('shows the chart alone when wider, and before the width is known in a wide window', () => {
+    windowNarrow(false)
     renderView()
     expect(screen.getByText('The flow chart')).toBeInTheDocument()
     cleanup()

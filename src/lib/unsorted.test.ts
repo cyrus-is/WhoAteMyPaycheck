@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'fs'
 import { resolve } from 'path'
-import { isUnsortedPurchase, purchasesAndDeposits, storeName, unsortedStores, unsortedSummary } from './unsorted'
+import { isUnsortedPurchase, purchasesAndDeposits, storeName, tableCategory, unsortedStores, unsortedSummary } from './unsorted'
 import { buildSankeyData } from './sankey'
 import { merchantName } from './corrections'
 import { decodeCsv, parseCsvText } from './readCsv'
@@ -75,6 +75,13 @@ describe('unsortedSummary', () => {
     expect(unsortedSummary([], {})).toEqual({ amount: 0, count: 0, sortedPercent: 100 })
   })
 
+  it('counts a purchase of $0.00 too, as the table lists it', () => {
+    const rows = [tx('ZQXV KIOSK', 0), tx('CORNER GROCER', 100, { category: 'Groceries', subcategory: 'Supermarket' })]
+    expect(unsortedSummary(rows, {})).toEqual({ amount: 0, count: 1, sortedPercent: 99 })
+    expect(unsortedSummary([...rows, tx('ZQXV PET SPA', 25)], {})).toMatchObject({ amount: 25, count: 2 })
+    expect(unsortedSummary([rows[0]], {})).toEqual({ amount: 0, count: 1, sortedPercent: 0 })
+  })
+
   it("matches the chart's node for a sample file", () => {
     const { headers, rows } = parseCsvText(decodeCsv(new Uint8Array(readFileSync(resolve(__dirname, '../../sample-data/bofa-credit-card.csv')))))
     const { transactions } = parseTransactions('bofa-credit-card.csv', rows, detectFormat(headers, rows))
@@ -95,6 +102,16 @@ describe('isUnsortedPurchase', () => {
     expect(isUnsortedPurchase(purchase, { [purchase.id]: 'Shopping' })).toBe(false)
     expect(isUnsortedPurchase(tx('QWZX REFUND', 40, { type: 'credit', category: 'Income' }), {})).toBe(false)
     expect(isUnsortedPurchase(tx('CORNER GROCER', 80, { category: 'Groceries', subcategory: 'Supermarket' }), {})).toBe(false)
+  })
+})
+
+describe('tableCategory', () => {
+  it('is the category shown, with money in that no one has sorted as Income, as the chart counts it', () => {
+    const deposit = tx('ZQXW VLORP', 250, { type: 'credit', category: 'Income' })
+    const other = tx('ZQXW TRANSFER', 25, { type: 'credit' })
+    expect([tableCategory(deposit, {}), tableCategory(other, {})]).toEqual(['Income', 'Income'])
+    expect(tableCategory(deposit, { [deposit.id]: 'Transfer' })).toBe('Transfer')
+    expect(tableCategory(tx('QWZX PET SPA', 40), {})).toBe('Uncategorized')
   })
 })
 

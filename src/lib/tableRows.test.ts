@@ -33,21 +33,22 @@ describe('tableRows', () => {
     expect(twoYears.map((r) => r.date)).toEqual(['Jan 2, 2026', 'Dec 30, 2025'])
   })
 
-  it('says which rows are not sorted yet, until they are corrected, and drops the subcategory of a corrected row', () => {
+  it('says which purchases are not sorted yet, until they are corrected, and drops the subcategory of a corrected row', () => {
     const rows = [
       tx('sorted', new Date(2026, 0, 1)),
       tx('unsorted', new Date(2026, 0, 2), { category: 'Other', subcategory: '' }),
       tx('deposit', new Date(2026, 0, 3), { type: 'credit', category: 'Income', subcategory: '' }),
     ]
     const before = tableRows(rows, {})
+    // Money in that no one has sorted is Income, as the chart counts it, with nothing to choose
     expect(before.map((r) => [r.tx.id, r.category, r.unsorted])).toEqual([
-      ['deposit', 'Uncategorized', true], ['unsorted', 'Uncategorized', true], ['sorted', 'Shopping', false],
+      ['deposit', 'Income', false], ['unsorted', 'Uncategorized', true], ['sorted', 'Shopping', false],
     ])
     expect(before[2].subcategory).toBe('Pet Supplies')
 
     const after = tableRows(rows, { unsorted: 'Health', sorted: 'Groceries' })
     expect(after.map((r) => [r.tx.id, r.category, r.unsorted, r.subcategory])).toEqual([
-      ['deposit', 'Uncategorized', true, ''], ['unsorted', 'Health', false, ''], ['sorted', 'Groceries', false, ''],
+      ['deposit', 'Income', false, ''], ['unsorted', 'Health', false, ''], ['sorted', 'Groceries', false, ''],
     ])
     // A correction to the app's own category keeps its subcategory
     expect(tableRows([rows[0]], { sorted: 'Shopping' })[0].subcategory).toBe('Pet Supplies')
