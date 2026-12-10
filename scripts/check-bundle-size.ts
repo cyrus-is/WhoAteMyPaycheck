@@ -33,8 +33,11 @@ const MAX_DICT_CHUNK_GZIP_BYTES = 90 * 1024
 // changed). Lowered from 144765 for Vite 8: Rolldown's output gzips about 5 KB smaller. Raised
 // from 139580 for the chart's phone layout: hooks/useElementWidth.ts, lib/sankeyColumns.ts and
 // components/sankeyLabels.ts draw the chart, which loads with the page, adding about 0.8 KB; the
-// other 1.4 KB came from changes since that each stayed within the epsilon.
-const BASELINE_ENTRY_GZIP_BYTES = 141827
+// other 1.4 KB came from changes since that each stayed within the epsilon. Raised from 141827
+// for the welcome screen: components/Welcome.tsx and WelcomeSteps.tsx are the first thing the
+// page shows, so they load with it, adding about 1.2 KB; the other 1.4 KB came from changes since
+// that each stayed within the epsilon. Measured as 144431 on macOS, plus the 340 B above.
+const BASELINE_ENTRY_GZIP_BYTES = 144771
 const MAX_ENTRY_GZIP_GROWTH_BYTES = 2048
 
 function kb(bytes: number): string {

@@ -79,7 +79,7 @@ export function ApiKeyGuide() {
             </li>
             <li>Copy the key, which starts with <code>sk-ant-</code>. The console shows it only once.</li>
             <li>
-              Paste it into <strong>Claude API key</strong> at the top of{' '}
+              Once your files are added, paste it into <strong>Claude API key</strong> at the top of{' '}
               <a className="hiw-link" href="/">WhoAteMyPaycheck</a> and choose <strong>Save</strong>.
               It&apos;s kept in that tab until you close it, or in your browser until you clear it if
               you tick <strong>Remember my key</strong>.
