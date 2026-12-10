@@ -30,8 +30,8 @@ const INCOME_TX = makeTx({
   subcategory: 'Payroll',
 })
 
-describe('buildSankeyData — simple mode (default)', () => {
-  it('produces cat: nodes for expenses in simple mode', () => {
+describe('buildSankeyData — the categories', () => {
+  it('draws a node for each category, and no parts', () => {
     const txns = [
       INCOME_TX,
       makeTx({ id: 'tx-1', category: 'Dining', subcategory: 'Restaurant', amount: 200 }),
@@ -42,7 +42,7 @@ describe('buildSankeyData — simple mode (default)', () => {
     expect(nodeIds.some((id) => id.startsWith('sub:'))).toBe(false)
   })
 
-  it('links spending → cat: in simple mode', () => {
+  it('links the middle node to each category', () => {
     const txns = [
       INCOME_TX,
       makeTx({ id: 'tx-1', category: 'Groceries', subcategory: 'Supermarket', amount: 300 }),
@@ -54,149 +54,147 @@ describe('buildSankeyData — simple mode (default)', () => {
   })
 })
 
-describe('buildSankeyData — detailed mode', () => {
+describe('buildSankeyData — a category opened into its parts', () => {
+  const parts = (data: SankeyData, id: string) =>
+    data.links.filter((l) => l.source === id).map((l) => data.nodes.find((n) => n.id === l.target)!)
+  const partsOf = (data: SankeyData, id: string) => Object.fromEntries(parts(data, id).map((n) => [n.label, n.value]))
+  const sum = (nodes: SankeyNode[]) => toCents(nodes.reduce((total, n) => total + n.value, 0))
+
+  it('opens only the node given into its subcategories, biggest first, after it', () => {
+    const txns = [
+      INCOME_TX,
+      makeTx({ id: 'tx-1', category: 'Dining', subcategory: 'Restaurant', amount: 80 }),
+      makeTx({ id: 'tx-2', category: 'Dining', subcategory: 'Food Delivery', amount: 150 }),
+      makeTx({ id: 'tx-3', category: 'Transport', subcategory: 'Gas Station', amount: 60 }),
+    ]
+    const data = buildSankeyData(txns, {}, { expand: 'cat:Dining' })
+    const ids = data.nodes.map((n) => n.id)
+    expect(ids).toEqual(['hub:income', 'income:Salary', 'cat:Dining', 'sub:Dining/Food Delivery', 'sub:Dining/Restaurant', 'cat:Transport', 'leftover'])
+    expect(data.nodes.find((n) => n.id === 'sub:Dining/Food Delivery')).toMatchObject({ label: 'Food Delivery', value: 150, kind: 'part', color: '#f9a74b' })
+    expect(data.links.find((l) => l.target === 'sub:Dining/Restaurant')).toMatchObject({ source: 'cat:Dining', value: 80, transactionIds: ['tx-1'] })
+    // Nothing else changes: the parts come after their category, not from the middle node
+    expect(data.links.filter((l) => l.source === 'hub:income').map((l) => l.target)).toEqual(['cat:Dining', 'cat:Transport', 'leftover'])
+    expect([data.totalIncome, data.totalExpenses]).toEqual([5000, 290])
+    expect(buildSankeyData(txns, {}).nodes.some((n) => n.kind === 'part')).toBe(false)
+  })
+
+  it('adds up its parts to the category, and puts rows of the same subcategory together', () => {
+    const txns = [
+      INCOME_TX,
+      makeTx({ id: 'tx-1', category: 'Dining', subcategory: 'Coffee Shop', amount: 5.1 }),
+      makeTx({ id: 'tx-2', category: 'Dining', subcategory: 'Coffee Shop', amount: 6.2 }),
+      makeTx({ id: 'tx-3', category: 'Dining', subcategory: 'Restaurant', amount: 100.3 }),
+    ]
+    const data = buildSankeyData(txns, {}, { expand: 'cat:Dining' })
+    expect(partsOf(data, 'cat:Dining')).toEqual({ Restaurant: 100.3, 'Coffee Shop': 11.3 })
+    expect(sum(parts(data, 'cat:Dining'))).toBe(data.nodes.find((n) => n.id === 'cat:Dining')?.value)
+  })
+
+  it('nets refunds inside a part', () => {
+    const txns = [
+      INCOME_TX,
+      makeTx({ id: 'tx-1', category: 'Shopping', subcategory: 'Electronics', amount: 300 }),
+      makeTx({ id: 'tx-2', category: 'Shopping', subcategory: 'Electronics', amount: 120, type: 'credit' }),
+      makeTx({ id: 'tx-3', category: 'Shopping', subcategory: 'Clothing', amount: 90 }),
+    ]
+    const data = buildSankeyData(txns, {}, { expand: 'cat:Shopping' })
+    expect(partsOf(data, 'cat:Shopping')).toEqual({ Electronics: 180, Clothing: 90 })
+    expect(data.nodes.find((n) => n.id === 'sub:Shopping/Electronics')?.transactionIds).toEqual(['tx-1', 'tx-2'])
+  })
+
+  it("takes a part's refunds past its purchases from the other parts, so they still add up to the category", () => {
+    const txns = [
+      INCOME_TX,
+      makeTx({ id: 'e', category: 'Shopping', subcategory: 'Electronics', amount: 100 }),
+      makeTx({ id: 'c', category: 'Shopping', subcategory: 'Clothing', amount: 10 }),
+      makeTx({ id: 'c-back', category: 'Shopping', subcategory: 'Clothing', amount: 60, type: 'credit' }),
+    ]
+    const data = buildSankeyData(txns, {}, { expand: 'cat:Shopping' })
+    expect(data.nodes.find((n) => n.id === 'cat:Shopping')?.value).toBe(50)
+    expect(partsOf(data, 'cat:Shopping')).toEqual({ Electronics: 50 })
+    // The flows out of the category carry what flows in, so d3 draws it no taller than its flow
+    const into = data.links.find((l) => l.target === 'cat:Shopping')!.value
+    expect(sum(parts(data, 'cat:Shopping'))).toBe(into)
+
+    // Biggest first, until they're used up
+    const more = [...txns, makeTx({ id: 'o', category: 'Shopping', subcategory: 'Online Retail', amount: 30 }),
+      makeTx({ id: 'c-back-2', category: 'Shopping', subcategory: 'Clothing', amount: 70, type: 'credit' })]
+    const opened = buildSankeyData(more, {}, { expand: 'cat:Shopping' })
+    expect(partsOf(opened, 'cat:Shopping')).toEqual({ 'Online Retail': 10 })
+    expect(opened.nodes.find((n) => n.id === 'cat:Shopping')?.value).toBe(10)
+  })
+
+  it("folds a subcategory the fixed list doesn't have, as Simple mode and older visits gave, into the category's own name", () => {
+    const txns = [
+      INCOME_TX,
+      makeTx({ id: 'tx-1', category: 'Dining', subcategory: 'Sushi Bar', amount: 40 }),
+      makeTx({ id: 'tx-2', category: 'Dining', subcategory: 'coffee shop', amount: 5 }),
+      makeTx({ id: 'tx-3', category: 'Dining', subcategory: '', amount: 20 }),
+      makeTx({ id: 'tx-4', category: 'Dining', subcategory: 'Fast Food', amount: 12 }),
+    ]
+    const data = buildSankeyData(txns, {}, { expand: 'cat:Dining' })
+    expect(partsOf(data, 'cat:Dining')).toEqual({ Dining: 60, 'Fast Food': 12, 'Coffee Shop': 5 })
+    expect(data.nodes.find((n) => n.id === 'sub:Dining/Dining')).toMatchObject({ transactionIds: ['tx-1', 'tx-3'], color: '#f9a74b' })
+  })
+
   it("drops a corrected row's subcategory, which belonged to the app's category", () => {
-    const txns = [INCOME_TX, makeTx({ id: 'tx-1', category: 'Dining', subcategory: 'Coffee', amount: 40 })]
-    const ids = buildSankeyData(txns, { 'tx-1': 'Groceries' }, { mode: 'detailed' }).nodes.map((n) => n.id)
-    expect(ids).toContain('cat:Groceries')
-    expect(ids).not.toContain('sub:Groceries/Coffee')
-    expect(buildSankeyData(txns, { 'tx-1': 'Dining' }, { mode: 'detailed' }).nodes.map((n) => n.id)).toContain('sub:Dining/Coffee')
+    const txns = [INCOME_TX, makeTx({ id: 'tx-1', category: 'Dining', subcategory: 'Coffee Shop', amount: 40 })]
+    expect(partsOf(buildSankeyData(txns, { 'tx-1': 'Groceries' }, { expand: 'cat:Groceries' }), 'cat:Groceries')).toEqual({ Groceries: 40 })
+    expect(partsOf(buildSankeyData(txns, { 'tx-1': 'Dining' }, { expand: 'cat:Dining' }), 'cat:Dining')).toEqual({ 'Coffee Shop': 40 })
   })
 
-  it('emits sub: nodes in detailed mode', () => {
-    const txns = [
-      INCOME_TX,
-      makeTx({ id: 'tx-1', category: 'Dining', subcategory: 'Restaurant', amount: 150 }),
-      makeTx({ id: 'tx-2', category: 'Dining', subcategory: 'Food Delivery', amount: 80 }),
-    ]
-    const data = buildSankeyData(txns, {}, { mode: 'detailed' })
-    const nodeIds = data.nodes.map((n) => n.id)
-    expect(nodeIds).toContain('cat:Dining')
-    expect(nodeIds).toContain('sub:Dining/Restaurant')
-    expect(nodeIds).toContain('sub:Dining/Food Delivery')
-  })
-
-  it('cat: node value equals sum of its sub: nodes', () => {
-    const txns = [
-      INCOME_TX,
-      makeTx({ id: 'tx-1', category: 'Dining', subcategory: 'Restaurant', amount: 150 }),
-      makeTx({ id: 'tx-2', category: 'Dining', subcategory: 'Food Delivery', amount: 80 }),
-    ]
-    const data = buildSankeyData(txns, {}, { mode: 'detailed' })
-    const catNode = data.nodes.find((n) => n.id === 'cat:Dining')
-    expect(catNode?.value).toBe(230)
-
-    const subRestaurant = data.nodes.find((n) => n.id === 'sub:Dining/Restaurant')
-    const subDelivery = data.nodes.find((n) => n.id === 'sub:Dining/Food Delivery')
-    expect(subRestaurant?.value).toBe(150)
-    expect(subDelivery?.value).toBe(80)
-  })
-
-  it('links spending → cat: → sub: in detailed mode', () => {
-    const txns = [
-      INCOME_TX,
-      makeTx({ id: 'tx-1', category: 'Dining', subcategory: 'Restaurant', amount: 150 }),
-    ]
-    const data = buildSankeyData(txns, {}, { mode: 'detailed' })
-
-    const spendingToCat = data.links.find(
-      (l) => l.source === 'hub:income' && l.target === 'cat:Dining',
-    )
-    const catToSub = data.links.find(
-      (l) => l.source === 'cat:Dining' && l.target === 'sub:Dining/Restaurant',
-    )
-    expect(spendingToCat).toBeDefined()
-    expect(catToSub).toBeDefined()
-    expect(catToSub?.value).toBe(150)
-  })
-
-  it('has no spending → sub: direct links (always goes through cat:)', () => {
-    const txns = [
-      INCOME_TX,
-      makeTx({ id: 'tx-1', category: 'Dining', subcategory: 'Restaurant', amount: 150 }),
-    ]
-    const data = buildSankeyData(txns, {}, { mode: 'detailed' })
-    const directLinks = data.links.filter((l) => l.source === 'hub:income' && l.target.startsWith('sub:'))
-    expect(directLinks).toHaveLength(0)
-  })
-
-  it('groups transactions with the same subcategory together', () => {
-    const txns = [
-      INCOME_TX,
-      makeTx({ id: 'tx-1', category: 'Dining', subcategory: 'Coffee Shop', amount: 5 }),
-      makeTx({ id: 'tx-2', category: 'Dining', subcategory: 'Coffee Shop', amount: 6 }),
-    ]
-    const data = buildSankeyData(txns, {}, { mode: 'detailed' })
-    const subNode = data.nodes.find((n) => n.id === 'sub:Dining/Coffee Shop')
-    expect(subNode?.value).toBe(11)
-    // Only one sub: node for Coffee Shop (not two)
-    const coffeeNodes = data.nodes.filter((n) => n.id === 'sub:Dining/Coffee Shop')
-    expect(coffeeNodes).toHaveLength(1)
-  })
-
-  it('falls back to category name as subcategory when subcategory is empty', () => {
-    const txns = [
-      INCOME_TX,
-      makeTx({ id: 'tx-1', category: 'Shopping', subcategory: '', amount: 200 }),
-    ]
-    const data = buildSankeyData(txns, {}, { mode: 'detailed' })
-    // Should produce sub:Shopping/Shopping (category name used as fallback)
-    const subNode = data.nodes.find((n) => n.id === 'sub:Shopping/Shopping')
-    expect(subNode).toBeDefined()
-    expect(subNode?.value).toBe(200)
-  })
-
-  it('handles multiple categories in detailed mode', () => {
-    const txns = [
-      INCOME_TX,
-      makeTx({ id: 'tx-1', category: 'Dining', subcategory: 'Restaurant', amount: 100 }),
-      makeTx({ id: 'tx-2', category: 'Transport', subcategory: 'Gas Station', amount: 60 }),
-    ]
-    const data = buildSankeyData(txns, {}, { mode: 'detailed' })
-    const nodeIds = data.nodes.map((n) => n.id)
-    expect(nodeIds).toContain('cat:Dining')
-    expect(nodeIds).toContain('cat:Transport')
-    expect(nodeIds).toContain('sub:Dining/Restaurant')
-    expect(nodeIds).toContain('sub:Transport/Gas Station')
-  })
-
-  it('topVendors on sub: nodes reflects vendors within that subcategory', () => {
+  it("gives each part its own top vendors", () => {
     const txns = [
       INCOME_TX,
       makeTx({ id: 'tx-1', description: 'STARBUCKS', category: 'Dining', subcategory: 'Coffee Shop', amount: 5 }),
       makeTx({ id: 'tx-2', description: 'BLUE BOTTLE', category: 'Dining', subcategory: 'Coffee Shop', amount: 7 }),
       makeTx({ id: 'tx-3', description: 'NOBU', category: 'Dining', subcategory: 'Restaurant', amount: 100 }),
     ]
-    const data = buildSankeyData(txns, {}, { mode: 'detailed' })
+    const data = buildSankeyData(txns, {}, { expand: 'cat:Dining' })
     const coffeeNode = data.nodes.find((n) => n.id === 'sub:Dining/Coffee Shop')
     expect(coffeeNode?.topVendors?.map((v) => v.name)).not.toContain('Nobu')
   })
 
-  it('simple mode produces no sub: nodes even when subcategory is set', () => {
-    const txns = [
+  it("doesn't open the rows not sorted yet, Left over, or a node the chart doesn't draw", () => {
+    const txns = [INCOME_TX, makeTx({ id: 'tx-1', category: 'Other', subcategory: '', amount: 40 })]
+    const closed = buildSankeyData(txns, {})
+    for (const expand of ['cat:Uncategorized', 'leftover', 'hub:income', 'cat:Travel']) {
+      expect(buildSankeyData(txns, {}, { expand })).toEqual(closed)
+    }
+  })
+
+  it('opens a group into its categories, each in its own color, adding up to the group', () => {
+    const rows = [
       INCOME_TX,
-      makeTx({ id: 'tx-1', category: 'Dining', subcategory: 'Restaurant', amount: 100 }),
+      makeTx({ id: 's', category: 'Shopping', subcategory: 'Electronics', amount: 120 }),
+      makeTx({ id: 's-back', category: 'Shopping', subcategory: 'Electronics', amount: 45, type: 'credit' }),
+      makeTx({ id: 't', category: 'Travel', subcategory: 'Hotel', amount: 300 }),
+      makeTx({ id: 't2', category: 'Travel', subcategory: 'Flight', amount: 200 }),
+      makeTx({ id: 'h', category: 'Health', subcategory: 'Gym', amount: 30 }),
+      makeTx({ id: 'h-back', category: 'Health', subcategory: 'Gym', amount: 40, type: 'credit' }),
     ]
-    const data = buildSankeyData(txns, {}, { mode: 'simple' })
-    const subNodes = data.nodes.filter((n) => n.id.startsWith('sub:'))
-    expect(subNodes).toHaveLength(0)
+    const data = buildSankeyData(rows, {}, { groups: essentialsGroups(rows, {}), expand: 'cat:Discretionary' })
+    expect(partsOf(data, 'cat:Discretionary')).toEqual({ Travel: 500, Shopping: 75 })
+    expect(sum(parts(data, 'cat:Discretionary'))).toBe(data.nodes.find((n) => n.id === 'cat:Discretionary')?.value)
+    expect(data.nodes.find((n) => n.id === 'sub:Discretionary/Shopping')).toMatchObject({ color: '#b794f4', transactionIds: ['s', 's-back'] })
+    expect(data.nodes.find((n) => n.id === 'sub:Discretionary/Travel')?.color).toBe('#4fd1c7')
+    // Fixed Essential is closed; Health's refunds past its purchases leave it out of the chart
+    expect(data.nodes.find((n) => n.id === 'cat:Fixed Essential')).toBeUndefined()
+    expect(data.nodes.filter((n) => n.kind === 'part')).toHaveLength(2)
   })
 
-  it('Left over still links from the middle node in detailed mode', () => {
-    const txns = [
-      INCOME_TX, // $5000 income
-      makeTx({ id: 'tx-1', category: 'Dining', subcategory: 'Restaurant', amount: 100 }),
+  it('opens a tax area into its categories, and a category the tax view has no answer for into its subcategories', () => {
+    const rows = [
+      INCOME_TX,
+      makeTx({ id: 'd', category: 'Dining', subcategory: 'Restaurant', amount: 80 }),
+      makeTx({ id: 'u', category: 'Other', subcategory: '', amount: 70 }),
+      makeTx({ id: 'g', category: 'Groceries', subcategory: 'Supermarket', amount: 50 }),
     ]
-    const data = buildSankeyData(txns, {}, { mode: 'detailed' })
-    const leftOverLink = data.links.find(
-      (l) => l.source === 'hub:income' && l.target === 'leftover',
-    )
-    expect(leftOverLink?.value).toBe(4900)
-  })
-
-  it('names a subcategory of the rows not sorted yet as they show', () => {
-    const data = buildSankeyData([INCOME_TX, makeTx({ id: 'tx-1', category: 'Other', subcategory: '', amount: 40 })], {}, { mode: 'detailed' })
-    expect(data.nodes.find((n) => n.id === 'sub:Uncategorized/Uncategorized')).toMatchObject({ label: 'Not sorted yet', kind: 'unsorted', value: 40 })
+    const groups = taxGroups(rows, {}, [{ id: 'd', taxArea: 'schedule-c', ambiguous: false }, { id: 'u', taxArea: 'schedule-c', ambiguous: false }], {})
+    const area = buildSankeyData(rows, {}, { groups, expand: 'cat:Business Expenses' })
+    expect(partsOf(area, 'cat:Business Expenses')).toEqual({ Dining: 80, 'Not sorted yet': 70 })
+    const category = buildSankeyData(rows, {}, { groups, expand: 'cat:Groceries' })
+    expect(partsOf(category, 'cat:Groceries')).toEqual({ Supermarket: 50 })
   })
 })
 
@@ -399,8 +397,8 @@ describe('buildSankeyData — the rows behind each node and flow', () => {
     expect(nodeIds(data, 'cat:Dining')).toEqual(['d1', 'r1'])
   })
 
-  it('gives each subcategory, and the flow into it, its own rows', () => {
-    const data = buildSankeyData(rows, {}, { mode: 'detailed' })
+  it('gives each part of an opened category, and the flow into it, its own rows', () => {
+    const data = buildSankeyData(rows, {}, { expand: 'cat:Dining' })
     expect(nodeIds(data, 'cat:Dining')).toEqual(['d1', 'd2', 'r1'])
     expect(nodeIds(data, 'sub:Dining/Restaurant')).toEqual(['d1', 'r1'])
     expect(linkIds(data, 'cat:Dining', 'sub:Dining/Coffee Shop')).toEqual(['d2'])

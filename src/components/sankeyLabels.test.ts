@@ -20,11 +20,11 @@ afterEach(() => {
 })
 
 /** A label placed for a node, in a group so it can be removed */
-function place(d: LabelNode, columns: number[]): SVGTextElement {
+function place(d: LabelNode, columns: number[], alone?: number): SVGTextElement {
   const group = document.createElementNS(SVG, 'g')
   const text = document.createElementNS(SVG, 'text')
   group.appendChild(text)
-  placeCompactLabel(text, d, columns)
+  placeCompactLabel(text, d, columns, alone)
   return text
 }
 
@@ -53,12 +53,25 @@ describe('placeCompactLabel', () => {
     expect(label.firstChild?.textContent).toBe('Consulting')
   })
 
-  it("runs a middle column's label up its node, and leaves it out when the node is too short", () => {
+  it("runs a middle column's label up its node, lets a tap through to it, and leaves it out when the node is too short", () => {
     const tall = place({ label: 'Spending', value: 5, x0: 100, x1: 116, y0: 0, y1: 200 }, columns)
     expect(tall.getAttribute('transform')).toBe('rotate(-90 108 100)')
     expect(tall.textContent).toBe('Spending $5')
+    // It's over its node: a tap on it goes to the node
+    expect(tall.getAttribute('pointer-events')).toBe('none')
     const short = place({ label: 'Spending', value: 5, x0: 100, x1: 116, y0: 0, y1: 20 }, columns)
     expect(short.isConnected || short.parentNode !== null).toBe(false)
+  })
+
+  it("runs a label past the ends of a node alone in its column, inside the chart", () => {
+    // 'Shopping $5' is 66px long: past the 20px node, and kept 33px from the chart's top
+    const opened = place({ label: 'Shopping', value: 5, x0: 100, x1: 116, y0: 0, y1: 20 }, columns, 300)
+    expect(opened.textContent).toBe('Shopping $5')
+    expect(opened.getAttribute('transform')).toBe('rotate(-90 108 33)')
+    const middle = place({ label: 'Shopping', value: 5, x0: 100, x1: 116, y0: 140, y1: 160 }, columns, 300)
+    expect(middle.getAttribute('transform')).toBe('rotate(-90 108 150)')
+    const bottom = place({ label: 'Shopping', value: 5, x0: 100, x1: 116, y0: 290, y1: 300 }, columns, 300)
+    expect(bottom.getAttribute('transform')).toBe('rotate(-90 108 267)')
   })
 
   it("runs the first column's label up its node in a chart of two columns, leaving the gap to the last's", () => {

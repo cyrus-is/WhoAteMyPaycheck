@@ -1,9 +1,8 @@
-import { useMemo } from 'react'
+import { useCallback, useMemo, useState } from 'react'
 import type { Transaction } from '../lib/types'
 import type { LensId } from '../lib/lenses/types'
 import { lensChart } from '../lib/lenses/lensChart'
 import { categoryChips } from '../lib/spending'
-import type { CategorizationMode } from '../components/CategorizationModeSelector'
 import type { TaxLensState } from './useTaxLens'
 
 interface ChartInput {
@@ -16,20 +15,30 @@ interface ChartInput {
   /** The categories hidden from the spending chart */
   hidden: Set<string>
   tax: Pick<TaxLensState, 'taxResults' | 'taxOverrides'>
-  mode: CategorizationMode
 }
 
 /** Listed off the spending view: the same list each time, so nothing redraws for a new empty one */
 const NO_CATEGORIES: { name: string; amount: number }[] = []
 
+/** The node opened into its parts, and the view it was opened in */
+interface Opened {
+  lens: LensId
+  id: string
+}
+
 /**
  * The Sankey for the rows in view under the chosen lens, and the spending categories the category
  * filter lists. `data` is null while no rows are loaded; `empty` says it has nothing to draw.
  * Each is rebuilt only when what it's built from changes, not on every render, so the chart isn't
- * redrawn (and a focused node doesn't lose focus) when something else on the page changes.
+ * redrawn when something else on the page changes.
+ *
+ * One category or group at a time is opened into its parts (`toggle`). It isn't kept: it's
+ * closed when the view changes, or once the chart no longer has it.
  */
-export function useChart({ loaded, rows, overrides, lens, hidden, tax, mode }: ChartInput) {
+export function useChart({ loaded, rows, overrides, lens, hidden, tax }: ChartInput) {
   const { taxResults, taxOverrides } = tax
+  const [opened, setOpened] = useState<Opened | null>(null)
+  const expanded = opened?.lens === lens ? opened.id : null
 
   const spendingCategories = useMemo(
     () => (loaded && lens === 'spending' ? categoryChips(rows, overrides, hidden) : NO_CATEGORIES),
@@ -39,9 +48,18 @@ export function useChart({ loaded, rows, overrides, lens, hidden, tax, mode }: C
   // Gated on data existing, not on any offline hit: the Not sorted yet node takes whatever the
   // offline layers didn't sort, so even a CSV none of whose rows they know still renders
   const data = useMemo(
-    () => (loaded ? lensChart(lens, rows, overrides, hidden, { results: taxResults, picks: taxOverrides }, mode) : null),
-    [loaded, lens, rows, overrides, hidden, taxResults, taxOverrides, mode],
+    () => (loaded ? lensChart(lens, rows, overrides, hidden, { results: taxResults, picks: taxOverrides }, expanded) : null),
+    [loaded, lens, rows, overrides, hidden, taxResults, taxOverrides, expanded],
   )
 
-  return { data, empty: data !== null && data.nodes.length <= 1, spendingCategories }
+  // Closed, not hidden, so it doesn't open again with a view or a chart that has it again
+  if (opened !== null && (expanded === null || !data?.nodes.some((n) => n.id === expanded))) setOpened(null)
+
+  // Kept the same between renders in a view: the chart redraws whenever its onToggle changes
+  const toggle = useCallback(
+    (id: string) => setOpened((now) => (now?.lens === lens && now.id === id ? null : { lens, id })),
+    [lens],
+  )
+
+  return { data, empty: data !== null && data.nodes.length <= 1, spendingCategories, expanded, toggle }
 }

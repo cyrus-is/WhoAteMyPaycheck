@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { renderHook } from '@testing-library/react'
+import { act, renderHook } from '@testing-library/react'
 import { useChart } from './useChart'
 import { useTaxLens } from './useTaxLens'
 import type { Transaction } from '../lib/types'
@@ -30,7 +30,7 @@ interface Options {
 function renderChart({ lens = 'spending', hidden = new Set(), rows: shown = rows, loaded = true, taxResults = null }: Options = {}) {
   return renderHook(() => {
     const tax = useTaxLens({ taxResults, taxOverrides: {} })
-    return useChart({ loaded, rows: shown, overrides: {}, lens, hidden, tax, mode: 'simple' })
+    return useChart({ loaded, rows: shown, overrides: {}, lens, hidden, tax })
   }).result.current
 }
 
@@ -87,7 +87,7 @@ describe('useChart', () => {
     for (const lens of ['spending', 'essentials', 'tax-us'] as const) {
       // A new tax object each render, as useTaxLens returns, holding the same answers and picks
       const { result, rerender } = renderHook(() =>
-        useChart({ loaded: true, rows, overrides, lens, hidden, tax: { taxResults, taxOverrides }, mode: 'simple' }),
+        useChart({ loaded: true, rows, overrides, lens, hidden, tax: { taxResults, taxOverrides } }),
       )
       const first = result.current
       rerender()
@@ -96,10 +96,62 @@ describe('useChart', () => {
     }
   })
 
+  describe('opening a category', () => {
+    const NO_TAX = { taxResults: null, taxOverrides: {} }
+    const overrides = {}
+    const hidden = new Set<string>()
+    const parts = (chart: { data: { nodes: { id: string; kind?: string }[] } | null }) =>
+      chart.data!.nodes.filter((n) => n.kind === 'part').map((n) => n.id)
+
+    function renderOpenable(initial: { lens: LensId; rows: Transaction[] }) {
+      return renderHook(({ lens, rows: shown }) => useChart({ loaded: true, rows: shown, overrides, lens, hidden, tax: NO_TAX }), {
+        initialProps: initial,
+      })
+    }
+
+    it('opens one node at a time into its parts, and closes it again', () => {
+      const { result } = renderOpenable({ lens: 'spending', rows })
+      expect(result.current.expanded).toBeNull()
+      const toggle = result.current.toggle
+      act(() => toggle('cat:Shopping'))
+      expect(result.current.expanded).toBe('cat:Shopping')
+      expect(parts(result.current)).toEqual(['sub:Shopping/Shopping'])
+      act(() => result.current.toggle('cat:Groceries'))
+      expect(result.current.expanded).toBe('cat:Groceries')
+      expect(parts(result.current)).toEqual(['sub:Groceries/Groceries'])
+      act(() => result.current.toggle('cat:Groceries'))
+      expect(result.current.expanded).toBeNull()
+      expect(parts(result.current)).toEqual([])
+      // The same toggle throughout, so the chart isn't redrawn for a new one
+      expect(result.current.toggle).toBe(toggle)
+    })
+
+    it('closes it when the view changes, and keeps it closed on coming back', () => {
+      const { result, rerender } = renderOpenable({ lens: 'spending', rows })
+      act(() => result.current.toggle('cat:Groceries'))
+      rerender({ lens: 'essentials', rows })
+      expect(result.current.expanded).toBeNull()
+      expect(parts(result.current)).toEqual([])
+      rerender({ lens: 'spending', rows })
+      expect(result.current.expanded).toBeNull()
+    })
+
+    it("closes it once the chart doesn't have it, and keeps it closed when it's back", () => {
+      const { result, rerender } = renderOpenable({ lens: 'spending', rows })
+      act(() => result.current.toggle('cat:Shopping'))
+      rerender({ lens: 'spending', rows: rows.filter((tx) => tx.id !== 'shop') })
+      expect(result.current.expanded).toBeNull()
+      rerender({ lens: 'spending', rows })
+      expect(result.current.expanded).toBeNull()
+      expect(parts(result.current)).toEqual([])
+    })
+  })
+
   it('has no chart with no rows loaded, and an empty one with none in view', () => {
-    expect(renderChart({ loaded: false, rows: [] })).toEqual({ data: null, empty: false, spendingCategories: [] })
-    const none = renderChart({ rows: [] })
-    expect(none.empty).toBe(true)
-    expect(none.spendingCategories).toEqual([])
+    const none = renderChart({ loaded: false, rows: [] })
+    expect(none).toMatchObject({ data: null, empty: false, spendingCategories: [], expanded: null })
+    const empty = renderChart({ rows: [] })
+    expect(empty.empty).toBe(true)
+    expect(empty.spendingCategories).toEqual([])
   })
 })

@@ -107,9 +107,9 @@ export function App({ saved = NOTHING_KEPT }: AppProps) {
     () => { setShowHowItWorks(false); actions.handleDropWhileBusy() },
   )
 
-  const { data: sankeyData, empty: sankeyIsEmpty, spendingCategories } = useChart({
+  const { data: sankeyData, empty: sankeyIsEmpty, spendingCategories, expanded, toggle } = useChart({
     loaded: cat.allTransactions.length > 0, rows: filteredTransactions, overrides: cat.overrides, lens: activeLens,
-    hidden: hiddenCategories, tax, mode: cat.categorizationMode,
+    hidden: hiddenCategories, tax,
   })
 
   // The table's own filters, and the chart node or flow clicked to list its rows
@@ -385,8 +385,8 @@ export function App({ saved = NOTHING_KEPT }: AppProps) {
               <SankeyChart
                 data={sankeyData}
                 onSelect={handleSelectFlow}
-                width={cat.categorizationMode === 'detailed' && activeLens === 'spending' ? 1200 : undefined}
-                height={cat.categorizationMode === 'detailed' && activeLens === 'spending' ? 560 : undefined}
+                expanded={expanded}
+                onToggle={toggle}
                 budgetOverlay={people.person === null ? budget.budgetOverlayMap : undefined}
               />
             </ErrorBoundary>

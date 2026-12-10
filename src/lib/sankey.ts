@@ -2,6 +2,7 @@ import type { Transaction } from './types'
 import { normalizeVendorName, normalizeSource } from './normalize'
 import { categoryLabel, displayCategory, UNSORTED } from './classification'
 import { inChartOrder, isIncome, spendingAmount, spendingByCategory, toCents } from './spending'
+import { normalizeSubcategory } from './taxonomy'
 
 export interface VendorTotal {
   name: string
@@ -10,10 +11,10 @@ export interface VendorTotal {
 
 /**
  * What a node stands for: a source of income; the middle node every flow passes through; a
- * spending category or group, or the rows not sorted yet; what's left over; or, when more went
- * out than came in, the difference
+ * spending category or group, or the rows not sorted yet; one of the parts an opened category or
+ * group is made of; what's left over; or, when more went out than came in, the difference
  */
-export type NodeKind = 'source' | 'hub' | 'category' | 'unsorted' | 'leftover' | 'shortfall'
+export type NodeKind = 'source' | 'hub' | 'category' | 'unsorted' | 'part' | 'leftover' | 'shortfall'
 
 export interface SankeyNode {
   id: string
@@ -57,8 +58,11 @@ export interface SankeyOptions {
   groups?: Record<string, string>
   /** Node colors by node name, over the categories' own: a view's colors for its groups */
   colors?: Record<string, string>
-  /** 'detailed' adds a column of subcategories after the categories */
-  mode?: 'simple' | 'detailed'
+  /**
+   * The id of the category or group drawn opened into its parts, in a column after it: a
+   * category's subcategories, or the categories in a view's group
+   */
+  expand?: string | null
 }
 
 /** Income sources under this share of what came in fold into "Other Income", when there are more than 3 */
@@ -100,6 +104,8 @@ const CATEGORY_COLORS: Record<string, string> = {
 const INCOME_COLOR = '#68d391'
 const HUB_COLOR = '#4a5568'
 const SHORTFALL_COLOR = '#fc8181'
+/** A node whose name has no color of its own */
+const OTHER_COLOR = '#a0aec0'
 
 /**
  * The chart of the rows: what came in, by source, on the left; the middle node; and what went out
@@ -117,7 +123,7 @@ const SHORTFALL_COLOR = '#fc8181'
 export function buildSankeyData(
   transactions: Transaction[],
   overrides: Record<string, string>,
-  { groups = {}, colors = {}, mode = 'simple' }: SankeyOptions = {},
+  { groups = {}, colors = {}, expand = null }: SankeyOptions = {},
 ): SankeyData {
   const nodeColors = { ...CATEGORY_COLORS, ...colors }
 
@@ -167,22 +173,22 @@ export function buildSankeyData(
   for (const node of spending) {
     const id = `cat:${node.name}`
     const kind = node.name === UNSORTED ? 'unsorted' : 'category'
-    const color = nodeColors[node.name] ?? '#a0aec0'
+    const color = nodeColors[node.name] ?? OTHER_COLOR
     nodes.push({
       id, label: categoryLabel(node.name), value: node.amount, color, kind,
       topVendors: topVendors(node.rows, overrides), transactionIds: node.ids,
     })
     links.push({ source: hub, target: id, value: node.amount, transactionIds: node.ids })
-    if (mode !== 'detailed') continue
-    // A column of the category's subcategories; a row with none is under the category's own name
-    for (const sub of subcategories(node.rows, overrides)) {
-      const subId = `sub:${node.name}/${sub.name}`
-      const transactionIds = sub.rows.map((tx) => tx.id)
+    if (id !== expand || kind !== 'category') continue
+    // A group opens into its categories, in their own colors; a category into its subcategories, in its color
+    const grouped = node.rows.some((tx) => groups[tx.id] !== undefined)
+    for (const part of partsOf(node, grouped, overrides)) {
+      const partId = `sub:${node.name}/${part.name}`
       nodes.push({
-        id: subId, label: sub.name === node.name ? categoryLabel(node.name) : sub.name, value: sub.amount, color, kind,
-        topVendors: topVendors(sub.rows, overrides), transactionIds,
+        id: partId, label: categoryLabel(part.name), value: part.amount, color: grouped ? nodeColors[part.name] ?? OTHER_COLOR : color,
+        kind: 'part', topVendors: topVendors(part.rows, overrides), transactionIds: part.ids,
       })
-      links.push({ source: id, target: subId, value: sub.amount, transactionIds })
+      links.push({ source: id, target: partId, value: part.amount, transactionIds: part.ids })
     }
   }
 
@@ -250,26 +256,40 @@ function incomeSources(income: Transaction[], cameIn: number): IncomeSource[] {
 }
 
 /**
- * A category's rows by subcategory, those above $0 net of refunds, biggest first. A row with no
- * subcategory, or one corrected to this category from another, is under the category's own name.
+ * What an opened node is drawn as, biggest first, adding up to its total. A view's group opens into
+ * its categories, each as the node draws it. A category opens into its subcategories, as the fixed
+ * list names them: a row with no subcategory, or one the list doesn't have (Simple mode's and older
+ * visits' own words), is under the category's own name, and so is a row corrected to this category
+ * from another. Each part nets its refunds. Refunds past a part's purchases come off the other
+ * parts, biggest first, as they come off the category's total, and leave that part undrawn.
  */
-function subcategories(rows: Transaction[], overrides: Record<string, string>): { name: string; amount: number; rows: Transaction[] }[] {
-  const bySub = new Map<string, Transaction[]>()
-  for (const tx of rows) {
+function partsOf(node: DrawnSpending, grouped: boolean, overrides: Record<string, string>): DrawnSpending[] {
+  const byPart = new Map<string, Transaction[]>()
+  for (const tx of node.rows) {
     const category = displayCategory(tx, overrides)
+    if (grouped) {
+      push(byPart, category, tx)
+      continue
+    }
     // A subcategory belongs to the app's category (as in CategoryCell): a corrected row no longer has it
     const override = overrides[tx.id]
     const sub = override === undefined || override === tx.category ? tx.subcategory : ''
-    push(bySub, sub || category, tx)
+    push(byPart, normalizeSubcategory(category, sub || category), tx)
   }
-  return [...bySub]
-    .map(([name, subRows]) => ({
-      name,
-      amount: toCents(subRows.reduce((sum, tx) => sum + spendingAmount(tx, displayCategory(tx, overrides)), 0)),
-      rows: subRows,
-    }))
-    .filter((sub) => sub.amount > 0)
-    .sort((a, b) => b.amount - a.amount)
+  const parts = [...byPart].map(([name, rows]) => ({
+    name,
+    amount: toCents(rows.reduce((sum, tx) => sum + spendingAmount(tx, displayCategory(tx, overrides)), 0)),
+    rows,
+    ids: rows.map((tx) => tx.id),
+  }))
+  let excess = toCents(parts.reduce((sum, part) => sum - Math.min(0, part.amount), 0))
+  const drawn = parts.filter((part) => part.amount > 0).sort((a, b) => b.amount - a.amount)
+  for (const part of drawn) {
+    const taken = Math.min(part.amount, excess)
+    part.amount = toCents(part.amount - taken)
+    excess = toCents(excess - taken)
+  }
+  return inChartOrder(drawn.filter((part) => part.amount > 0), (part) => part.name, (part) => part.amount)
 }
 
 /** The five vendors the rows spent most at, net of refunds */

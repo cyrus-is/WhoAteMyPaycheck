@@ -677,7 +677,7 @@ describe('App — saving between visits', () => {
     next.unmount()
   })
 
-  it('names the tax areas in the chart, in their colors, and lists a clicked one under that name', async () => {
+  it('names the tax areas in the chart, in their colors, opens a clicked one into its categories, and lists one under its name', async () => {
     const saved = await keptVisitOf(['amex-gold.csv'])
     const rows = saved.visit!.files[0].transactions
     const business = rows.find((tx) => tx.type === 'debit' && tx.category !== 'Transfer')!
@@ -689,10 +689,10 @@ describe('App — saving between visits', () => {
     const { container } = render(<App saved={{ ...saved, visit: { ...saved.visit!, taxResults } }} />)
     fireEvent.click(screen.getByRole('button', { name: 'Tax (US)' }))
 
-    const node = await screen.findByRole('button', { name: 'List the 1 transaction in Business Expenses' })
+    const node = await screen.findByRole('button', { name: "Show what's in Business Expenses" })
     expect(node.getAttribute('fill')).toBe(TAX_AREAS.find((a) => a.id === 'schedule-c')!.color)
     // Spending with no tax benefit is still drawn muted
-    expect(screen.getByRole('button', { name: /^List the \d+ transactions in Personal$/ }).getAttribute('opacity')).toBe('0.5')
+    expect(screen.getByRole('button', { name: "Show what's in Personal" }).getAttribute('opacity')).toBe('0.5')
     expect(container.querySelector('svg')?.textContent).not.toMatch(/schedule-c|non-deductible/)
     const money = (n: number) => `$${n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
     expect(screen.getByText('Total Deductible').nextElementSibling?.textContent).toBe(money(business.amount))
@@ -701,6 +701,9 @@ describe('App — saving between visits', () => {
     expect(container.querySelector('.sankey-summary__item--expense')?.textContent).toMatch(/^Personal\$[1-9][\d,]*\.\d\d$/)
 
     fireEvent.click(node)
+    expect(screen.getByRole('button', { name: "Hide what's in Business Expenses" })).toHaveAttribute('aria-expanded', 'true')
+    expect(screen.getByRole('button', { name: `List the 1 transaction in ${business.category}` })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'List the 1 transaction in Business Expenses' }))
     expect(screen.getByRole('button', { name: 'Stop showing only Business Expenses' })).toBeInTheDocument()
   })
 

@@ -28,9 +28,9 @@ const spending = (chart: SankeyData) =>
 
 describe('lensChart', () => {
   it('draws the spending categories, less those hidden', () => {
-    expect(spending(lensChart('spending', rows, {}, NOTHING_HIDDEN, NO_TAX, 'simple')))
+    expect(spending(lensChart('spending', rows, {}, NOTHING_HIDDEN, NO_TAX)))
       .toEqual({ Groceries: 200, Shopping: 75, Dining: 30, Uncategorized: 15 })
-    const hidden = lensChart('spending', rows, {}, new Set(['Shopping', 'Uncategorized']), NO_TAX, 'simple')
+    const hidden = lensChart('spending', rows, {}, new Set(['Shopping', 'Uncategorized']), NO_TAX)
     expect(spending(hidden)).toEqual({ Groceries: 200, Dining: 30 })
     expect(hidden.totalExpenses).toBe(230)
   })
@@ -39,26 +39,33 @@ describe('lensChart', () => {
     const withCredit = [...rows, tx('odd-in', 'QXJ DEPOSIT 7', 50, 'credit', 'Income', '')]
     const hidden = new Set(['Uncategorized'])
     for (const lens of ['spending', 'essentials', 'tax-us'] as const) {
-      const shown = lensChart(lens, withCredit, {}, NOTHING_HIDDEN, NO_TAX, 'simple')
-      const hiding = lensChart(lens, withCredit, {}, hidden, NO_TAX, 'simple')
+      const shown = lensChart(lens, withCredit, {}, NOTHING_HIDDEN, NO_TAX)
+      const hiding = lensChart(lens, withCredit, {}, hidden, NO_TAX)
       expect(hiding.totalIncome).toBe(3050)
       expect(hiding.nodes.filter((n) => n.kind === 'source')).toEqual(shown.nodes.filter((n) => n.kind === 'source'))
     }
-    const hiding = lensChart('spending', withCredit, {}, hidden, NO_TAX, 'simple')
+    const hiding = lensChart('spending', withCredit, {}, hidden, NO_TAX)
     expect(spending(hiding)).toEqual({ Groceries: 200, Shopping: 75, Dining: 30 })
     expect(hiding.nodes.find((n) => n.id === 'leftover')?.value).toBe(3050 - 305)
     // A hidden category's refunds go with it
-    expect(spending(lensChart('spending', rows, {}, new Set(['Shopping']), NO_TAX, 'simple'))).not.toHaveProperty('Shopping')
-    expect(lensChart('spending', rows, {}, new Set(['Shopping']), NO_TAX, 'simple').totalIncome).toBe(3000)
+    expect(spending(lensChart('spending', rows, {}, new Set(['Shopping']), NO_TAX))).not.toHaveProperty('Shopping')
+    expect(lensChart('spending', rows, {}, new Set(['Shopping']), NO_TAX).totalIncome).toBe(3000)
   })
 
-  it('adds the subcategories in detailed mode', () => {
-    const chart = lensChart('spending', rows, {}, NOTHING_HIDDEN, NO_TAX, 'detailed')
-    expect(chart.nodes.map((n) => n.id)).toContain('sub:Groceries/Misc')
+  it('opens the node given into its parts, in each view', () => {
+    const parts = (chart: SankeyData) => chart.nodes.filter((n) => n.kind === 'part').map((n) => [n.id, n.value])
+    expect(parts(lensChart('spending', rows, {}, NOTHING_HIDDEN, NO_TAX, 'cat:Groceries'))).toEqual([['sub:Groceries/Groceries', 200]])
+    expect(parts(lensChart('essentials', rows, {}, NOTHING_HIDDEN, NO_TAX, 'cat:Easy Cut'))).toEqual([['sub:Easy Cut/Dining', 30]])
+    const results: TaxResult[] = [{ id: 'shop', taxArea: 'schedule-c', ambiguous: false }, { id: 'dine', taxArea: 'schedule-c', ambiguous: false }]
+    const tax = lensChart('tax-us', rows, {}, NOTHING_HIDDEN, { results, picks: {} }, 'cat:Business Expenses')
+    // The Shopping refund goes with its purchase
+    expect(parts(tax)).toEqual([['sub:Business Expenses/Shopping', 75], ['sub:Business Expenses/Dining', 30]])
+    // The parts aren't counted again in what's deductible
+    expect(tax.totalDeductible).toBe(105)
   })
 
   it('draws the Essentials groups from every row, hidden or not, with the same totals', () => {
-    const chart = lensChart('essentials', rows, {}, new Set(['Groceries']), NO_TAX, 'detailed')
+    const chart = lensChart('essentials', rows, {}, new Set(['Groceries']), NO_TAX)
     expect(spending(chart)).toEqual({ 'Variable Essential': 200, Discretionary: 75, 'Easy Cut': 30, Uncategorized: 15 })
     expect(chart.nodes.find((n) => n.id === 'cat:Discretionary')?.color).toBe('#b794f4')
     expect(chart.nodes.some((n) => n.id.startsWith('sub:'))).toBe(false)
@@ -73,14 +80,14 @@ describe('lensChart', () => {
       { id: 'dine', taxArea: 'schedule-c', ambiguous: false },
       { id: 'odd', taxArea: 'schedule-a', ambiguous: false },
     ]
-    const chart = lensChart('tax-us', rows, {}, NOTHING_HIDDEN, { results, picks: { groc: 'hsa-medical' } }, 'simple')
+    const chart = lensChart('tax-us', rows, {}, NOTHING_HIDDEN, { results, picks: { groc: 'hsa-medical' } })
     expect(spending(chart)).toEqual({ 'Business Expenses': 105, 'Medical / HSA': 200, 'Itemized Deductions': 15 })
     expect(chart.nodes.find((n) => n.id === 'cat:Business Expenses')?.color).toBe('#b794f4')
     expect(chart).toMatchObject({ totalDeductible: 320, totalNonDeductible: 0, totalIncome: 3000, totalExpenses: 320 })
   })
 
   it('draws the categories in the tax view until it has answers', () => {
-    const chart = lensChart('tax-us', rows, {}, new Set(['Groceries']), NO_TAX, 'simple')
+    const chart = lensChart('tax-us', rows, {}, new Set(['Groceries']), NO_TAX)
     expect(spending(chart)).toEqual({ Groceries: 200, Shopping: 75, Dining: 30, Uncategorized: 15 })
     expect(chart.totalDeductible).toBeUndefined()
   })

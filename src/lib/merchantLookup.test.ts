@@ -6,7 +6,7 @@ import {
   ALL_RULES,
   PROCESSOR_PREFIXES,
 } from './merchantLookup'
-import { SUBCATEGORY_TAXONOMY } from './categorize'
+import { SUBCATEGORY_TAXONOMY } from './taxonomy'
 
 // ---------------------------------------------------------------------------
 // Processor prefix stripping
