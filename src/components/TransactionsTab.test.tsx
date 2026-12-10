@@ -16,17 +16,20 @@ const FILE = [
   '01/05/2024,ACME PAYROLL,,2500.00',
 ].join('\n')
 
+type Filters = ReturnType<typeof useTableFilters>
+
 /** The tab as App has it: the rows read from a file, the table's filters, and the user's corrections */
-function Tab({ onState }: { onState: (cat: CategorizationState) => void }) {
+function Tab({ onState, onFilters }: { onState: (cat: CategorizationState) => void; onFilters?: (filters: Filters) => void }) {
   const cat = useCategorization('', false)
   onState(cat)
   const filters = useTableFilters(cat.allTransactions, cat.overrides, buildSankeyData(cat.allTransactions, cat.overrides))
+  onFilters?.(filters)
   return <TransactionsTab cat={cat} filters={filters} total={cat.allTransactions.length} />
 }
 
-async function renderTab() {
+async function renderTab(onFilters?: (filters: Filters) => void) {
   let cat: CategorizationState | null = null
-  render(<Tab onState={(state) => { cat = state }} />)
+  render(<Tab onState={(state) => { cat = state }} onFilters={onFilters} />)
   await act(async () => {
     await cat!.handleFiles([new File([FILE], 'checking.csv', { type: 'text/csv' })])
   })
@@ -206,6 +209,31 @@ describe('TransactionsTab', () => {
       vi.spyOn(window, 'confirm').mockReturnValue(true)
       fireEvent.click(screen.getByRole('button', { name: 'Forget all' }))
       expect(listed()).toEqual(['Zqxw Vlorp', 'PayrollACME PAYROLL', 'Zqxw Plonk'])
+    })
+
+    it("shows a new order or filter from the list's top when it's chosen mid-list, and not one from a click on the chart", async () => {
+      let filters: Filters | null = null
+      const cat = await renderTab((now) => { filters = now })
+      // Scrolled down the list, the count line over the filters far above the window, and the next frame drawn at once
+      document.querySelector('.tx-table-header')!.getBoundingClientRect = () => ({ bottom: -900 }) as DOMRect
+      const scrollTo = vi.spyOn(window, 'scrollTo').mockImplementation(() => {})
+      vi.stubGlobal('requestAnimationFrame', (draw: FrameRequestCallback) => { draw(0); return 0 })
+
+      // A click on one of the chart's nodes lists only its row, and leaves the page where it is
+      const chart = buildSankeyData(cat().allTransactions, cat().overrides)
+      const node = chart.nodes.find((n) => n.transactionIds?.length === 1)!
+      act(() => filters!.pick({ source: node.id }))
+      expect(screen.getByRole('button', { name: /^Stop showing only/ })).toBeInTheDocument()
+      expect(listed()).toHaveLength(1)
+      expect(scrollTo).not.toHaveBeenCalled()
+
+      // The Order menu, chosen from the pinned filters, shows the new order from its top
+      fireEvent.change(orderMenu(), { target: { value: 'oldest' } })
+      expect(scrollTo).toHaveBeenCalledTimes(1)
+      // As does letting go of the chart's pick there
+      fireEvent.click(screen.getByRole('button', { name: /^Stop showing only/ }))
+      expect(listed()).toHaveLength(3)
+      expect(scrollTo).toHaveBeenCalledTimes(2)
     })
 
     it('lists the rows on a phone in the order the Order menu chooses', async () => {

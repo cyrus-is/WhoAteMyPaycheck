@@ -2,18 +2,22 @@ import { useEffect, useState } from 'react'
 
 /**
  * An element's content width in whole pixels, kept current as it resizes. Null until it has been
- * measured, and in a browser without ResizeObserver. Pass the element itself, kept in state by a
- * callback ref, so an element that mounts again is watched again.
+ * measured, once it has gone, and in a browser without ResizeObserver. Pass the element itself, kept
+ * in state by a callback ref, so an element that mounts again is watched again.
  */
 export function useElementWidth(el: HTMLElement | null): number | null {
-  const [width, setWidth] = useState<number | null>(null)
+  // Each width with the element it was measured on, so one gone or replaced leaves no width behind
+  const [measured, setMeasured] = useState<{ el: HTMLElement; width: number } | null>(null)
   useEffect(() => {
     if (!el || typeof ResizeObserver === 'undefined') return
-    const observer = new ResizeObserver(([entry]) => setWidth(Math.round(entry.contentRect.width)))
+    const observer = new ResizeObserver(([entry]) => {
+      const width = Math.round(entry.contentRect.width)
+      setMeasured((now) => (now?.el === el && now.width === width ? now : { el, width }))
+    })
     observer.observe(el)
     return () => observer.disconnect()
   }, [el])
-  return width
+  return measured?.el === el ? measured.width : null
 }
 
 /**

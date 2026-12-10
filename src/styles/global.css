@@ -2004,12 +2004,27 @@ body {
 }
 
 /* Transaction table (TransactionTable.tsx): a table of date, store, category and amount, or on a
-   phone a list of rows (TransactionItem.tsx) */
+   phone a list of rows (TransactionItem.tsx). The rows are part of the page, which scrolls through
+   them: no box of their own. Clipped to the rounded corners without becoming a scroll box itself,
+   which would keep what's pinned in it from pinning to the window. Its rows are never what the
+   browser holds in place as they change: re-sorted or filtered, the page would jump to follow
+   whichever row it held, wherever that went */
 .tx-table-wrap {
   background: var(--gray-900);
   border: 1px solid var(--gray-800);
   border-radius: 8px;
-  overflow: hidden;
+  overflow: clip;
+  overflow-anchor: none;
+}
+
+/* The filters, pinned to the top of the window as the rows go by under them, with the column
+   headers pinned under them (.tx-table th). Under the files menu and the panels that open over
+   the page. Not on a phone, where they stack too tall to pin (TransactionTable.tsx) */
+.tx-table-pin {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: var(--gray-900);
 }
 
 .tx-table-header {
@@ -2126,29 +2141,68 @@ body {
   text-align: center;
 }
 
-.tx-table-scroll {
-  overflow-x: auto;
-  max-height: 500px;
-  overflow-y: auto;
-}
-
+/* As wide as its card and never wider, whatever is in it: the date, category and amount columns
+   take the widths set here (SortHeaders.tsx), and the store what they leave, cut short to fit.
+   --tx-pinned is how far down the column headers pin: under the filters, as tall as TransactionTable
+   measures them (--tx-pin-height). --tx-head-room is the headers' height, with room to spare */
 .tx-table {
+  --tx-pinned: var(--tx-pin-height, 0px);
+  --tx-head-room: 3rem;
   width: 100%;
+  table-layout: fixed;
   border-collapse: collapse;
   font-size: 0.9375rem;
 }
 
+.tx-table .tx-col-date {
+  width: 8rem;
+}
+
+.tx-table .tx-col-category {
+  width: 32%;
+}
+
+.tx-table .tx-col-amount {
+  width: 9rem;
+}
+
+/* Taller on a touch screen, with buttons big enough to tap */
+@media (pointer: coarse) {
+  .tx-table {
+    --tx-head-room: 4.5rem;
+  }
+}
+
+/* Pinned under the filters. The line under them is a shadow: a collapsed border stays with the
+   table, so it would scroll away */
 .tx-table th {
   background: var(--gray-900);
-  border-bottom: 1px solid var(--gray-800);
+  box-shadow: inset 0 -1px 0 var(--gray-800);
   color: var(--gray-500);
   padding: 8px 12px;
   font-size: 0.8125rem;
   text-align: left;
   font-weight: 500;
   position: sticky;
-  top: 0;
+  top: var(--tx-pinned);
   z-index: 1;
+}
+
+/* A window too short to spare the room, as a phone on its side: only the column headers stay */
+@media (max-height: 500px) {
+  .tx-table-pin {
+    position: static;
+  }
+
+  .tx-table {
+    --tx-pinned: 0px;
+  }
+}
+
+/* A row's control focused from the keyboard scrolls into view below the pinned filters and column
+   headers, not under them */
+.tx-table tbody :is(select, button) {
+  scroll-margin-top: calc(var(--tx-pinned) + var(--tx-head-room));
 }
 
 /* A column's header lists the rows by it: the one they're listed by is brighter, with an arrow */
@@ -2215,11 +2269,13 @@ body {
   color: var(--gray-500);
 }
 
-/* The store's name over the bank's own line */
+/* The store's name over the bank's own line, each cut short to the column's width */
 .tx-merchant__store,
 .tx-merchant__bank {
   display: block;
-  overflow-wrap: anywhere;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .tx-merchant__bank {
@@ -2281,6 +2337,13 @@ body {
   margin-top: 4px;
   font-size: 0.75rem;
   color: var(--gray-500);
+}
+
+/* A long store's name breaks rather than reach past the column, its lines flush left */
+.tx-actions > * {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  text-align: left;
 }
 
 /* A text button beside a row's category or the table's correction count */

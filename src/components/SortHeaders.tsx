@@ -7,11 +7,12 @@ interface SortHeadersProps {
   onSort: (sort: TableSort) => void
 }
 
+// Each column's width is its header's (global.css), the store's what the others leave
 const COLUMNS: { column: SortColumn; label: string; className?: string }[] = [
-  { column: 'date', label: 'Date' },
+  { column: 'date', label: 'Date', className: 'tx-col-date' },
   { column: 'store', label: 'Store' },
-  { column: 'category', label: 'Category' },
-  { column: 'amount', label: 'Amount', className: 'tx-amount' },
+  { column: 'category', label: 'Category', className: 'tx-col-category' },
+  { column: 'amount', label: 'Amount', className: 'tx-amount tx-col-amount' },
 ]
 
 /**
