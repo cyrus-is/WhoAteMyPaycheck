@@ -20,7 +20,7 @@ describe('TransactionTable corrections', () => {
     return handlers
   }
 
-  it("offers a corrected row's category for its merchant's other rows, and reports only the row's own correction", () => {
+  it("offers a corrected row's category for its merchant's other rows, and no link that would publish the row", () => {
     const handlers = renderTable({ 'tx-1': 'Dining' }, {
       'tx-1': { merchant: 'CORNER GROCER', others: 1, source: 'row' },
       'tx-2': { merchant: 'CORNER GROCER', others: 1 },
@@ -30,7 +30,8 @@ describe('TransactionTable corrections', () => {
     expect(handlers.onRemember).toHaveBeenCalledWith('tx-1')
     fireEvent.click(screen.getByRole('button', { name: 'Undo the correction to Dining' }))
     expect(handlers.onUndo).toHaveBeenCalledWith('tx-1')
-    expect(screen.getAllByText('Report misclassification')).toHaveLength(1)
+    // Nothing offers to send the bank's description anywhere, such as a public issue
+    expect(screen.queryByRole('link')).toBeNull()
     expect(screen.getByText(/1 correction kept in this browser/)).toBeTruthy()
     // The corrected row's subcategory was the app's: it goes; the others keep theirs
     expect(screen.getAllByText(/· Misc/)).toHaveLength(2)
@@ -44,8 +45,6 @@ describe('TransactionTable corrections', () => {
     }, 2)
     expect(screen.queryByRole('button', { name: /Apply to/ })).toBeNull()
     expect(screen.getByText('Remembered for CORNER GROCER')).toBeTruthy()
-    // Only the row the user corrected offers a report, not the rows that follow its merchant
-    expect(screen.getAllByText('Report misclassification')).toHaveLength(1)
     fireEvent.click(screen.getByRole('button', { name: 'Forget the correction for CORNER GROCER' }))
     expect(handlers.onForget).toHaveBeenCalledWith('tx-2')
     const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true)
