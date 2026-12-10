@@ -1,9 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
 import { select } from 'd3-selection'
 import type { BaseType } from 'd3-selection'
-import { sankey, sankeyLinkHorizontal, sankeyLeft } from 'd3-sankey'
+import { sankey, sankeyLinkHorizontal, sankeyLeft, sankeyJustify } from 'd3-sankey'
 import type { SankeyNodeMinimal, SankeyLinkMinimal } from 'd3-sankey'
 import { sankeyLayoutHeight } from '../lib/sankey'
+import { spreadColumns } from '../lib/sankeyColumns'
+import { labelText, placeCompactLabel } from './sankeyLabels'
+import { useElementWidth } from '../hooks/useElementWidth'
 import type { ChartPick, SankeyData, VendorTotal } from '../lib/sankey'
 import { isOverBudget } from '../lib/budget'
 
@@ -57,12 +60,27 @@ const DEFAULT_HEIGHT = 500
 const MARGIN = { top: 10, right: 160, bottom: 10, left: 160 }
 const NODE_PADDING = 12
 
+// Narrower than this, as on a phone, the chart is laid out at its real width rather than shrunk
+// to fit, so its labels stay a size you can read. Its labels then sit inside it, so it has almost
+// no margin, and its nodes are further apart so the labels beside them don't overlap
+const COMPACT_BELOW = 600
+const COMPACT_MARGIN = { top: 10, right: 2, bottom: 10, left: 2 }
+const COMPACT_NODE_PADDING = 20
+
 export function SankeyChart({ data, mergeThreshold, onMergeThresholdChange, onSelect, width = DEFAULT_WIDTH, height = DEFAULT_HEIGHT, budgetOverlay }: SankeyChartProps) {
   const svgRef = useRef<SVGSVGElement>(null)
+  const [wrap, setWrap] = useState<HTMLDivElement | null>(null)
   const tooltipRef = useRef<HTMLDivElement>(null)
   const [tooltip, setTooltip] = useState<TooltipState | null>(null)
-  const innerHeight = sankeyLayoutHeight(data, height - MARGIN.top - MARGIN.bottom, NODE_PADDING)
-  const svgHeight = innerHeight + MARGIN.top + MARGIN.bottom
+  const available = useElementWidth(wrap)
+  const compact = available !== null && available > 0 && available < COMPACT_BELOW
+  const drawWidth = compact ? available : width
+  const margin = compact ? COMPACT_MARGIN : MARGIN
+  const nodePadding = compact ? COMPACT_NODE_PADDING : NODE_PADDING
+  // On a phone every node no flow leaves, such as Savings, goes in the last column, where there's
+  // room for its label beside it; a middle column has only enough to run a label up its node
+  const innerHeight = sankeyLayoutHeight(data, height - margin.top - margin.bottom, nodePadding, compact)
+  const svgHeight = innerHeight + margin.top + margin.bottom
 
   // After tooltip renders, clamp to viewport edges so it never clips off-screen
   useEffect(() => {
@@ -87,7 +105,7 @@ export function SankeyChart({ data, mergeThreshold, onMergeThresholdChange, onSe
     const svg = select(svgRef.current)
     svg.selectAll('*').remove()
 
-    const innerWidth = width - MARGIN.left - MARGIN.right
+    const innerWidth = drawWidth - margin.left - margin.right
 
     const sankeyNodes: D3Node[] = data.nodes.map((n) => ({
       id: n.id,
@@ -108,9 +126,9 @@ export function SankeyChart({ data, mergeThreshold, onMergeThresholdChange, onSe
 
     const sankeyLayout = sankey<D3Node, D3Link>()
       .nodeId((d) => d.id)
-      .nodeAlign(sankeyLeft)
+      .nodeAlign(compact ? sankeyJustify : sankeyLeft)
       .nodeWidth(16)
-      .nodePadding(NODE_PADDING)
+      .nodePadding(nodePadding)
       .extent([
         [0, 0],
         [innerWidth, innerHeight],
@@ -120,10 +138,19 @@ export function SankeyChart({ data, mergeThreshold, onMergeThresholdChange, onSe
       nodes: sankeyNodes,
       links: sankeyLinks,
     })
+    if (compact) {
+      // Measured as they'll be drawn, then gone before anything else is
+      const probe = svg.append('text').attr('font-size', '12px')
+      spreadColumns(nodes, innerWidth, (d) => {
+        probe.text(labelText(d))
+        return probe.node()?.getComputedTextLength() ?? 0
+      })
+      probe.remove()
+    }
 
     const g = svg
       .append('g')
-      .attr('transform', `translate(${MARGIN.left},${MARGIN.top})`)
+      .attr('transform', `translate(${margin.left},${margin.top})`)
 
     // Links
     g.append('g')
@@ -169,9 +196,9 @@ export function SankeyChart({ data, mergeThreshold, onMergeThresholdChange, onSe
         const totalVal = scaleNodes.reduce((s, d) => s + (d.value ?? 0), 0)
         const globalScale = totalVal > 0 ? totalPx / totalVal : 0
 
-        if (globalScale === 0) return
+        // With no scale there's no overlay, but the nodes and labels below are still drawn
         const overlayGroup = g.append('g').attr('class', 'budget-overlay')
-        expenseNodes.forEach((d) => {
+        if (globalScale > 0) expenseNodes.forEach((d) => {
           const category = d.id.slice(4)
           const budgeted = budgetOverlay[category]
           if (budgeted === undefined || budgeted <= 0) return
@@ -240,23 +267,21 @@ export function SankeyChart({ data, mergeThreshold, onMergeThresholdChange, onSe
       })
 
     // Node labels
-    nodeGroup
-      .append('text')
+    const labels = nodeGroup.append('text').attr('dy', '0.35em').attr('fill', '#e2e8f0')
+    if (compact) {
+      const columns = [...new Set(nodes.map((d) => d.x0 ?? 0))].sort((a, b) => a - b)
+      labels.attr('font-size', '12px').each(function (d) {
+        placeCompactLabel(this, d, columns)
+      })
+      return
+    }
+    labels
       .attr('x', (d) => ((d.x0 ?? 0) < innerWidth / 2 ? (d.x1 ?? 0) + 6 : (d.x0 ?? 0) - 6))
       .attr('y', (d) => ((d.y1 ?? 0) + (d.y0 ?? 0)) / 2)
-      .attr('dy', '0.35em')
       .attr('text-anchor', (d) => ((d.x0 ?? 0) < innerWidth / 2 ? 'start' : 'end'))
       .attr('font-size', '11px')
-      .attr('fill', '#e2e8f0')
-      .text((d) => {
-        const val = (d.value ?? 0).toLocaleString('en-US', {
-          style: 'currency',
-          currency: 'USD',
-          maximumFractionDigits: 0,
-        })
-        return `${d.label} ${val}`
-      })
-  }, [data, width, innerHeight, budgetOverlay, onSelect])
+      .text(labelText)
+  }, [data, drawWidth, compact, innerHeight, budgetOverlay, onSelect, margin, nodePadding])
 
   if (data.nodes.length === 0) return null
 
@@ -322,14 +347,15 @@ export function SankeyChart({ data, mergeThreshold, onMergeThresholdChange, onSe
           />
         </div>
       </div>
-      <div className="sankey-svg-wrap">
+      <div className="sankey-svg-wrap" ref={setWrap}>
         <svg
           ref={svgRef}
-          viewBox={`0 0 ${width} ${svgHeight}`}
+          viewBox={`0 0 ${drawWidth} ${svgHeight}`}
           width="100%"
-          // Height follows the width, so a narrow screen shrinks the whole chart
-          // and leaves no blank band; it is never drawn larger than its size.
-          style={{ display: 'block', height: 'auto', maxWidth: width, margin: '0 auto' }}
+          // Height follows the width, so a screen a little narrower than the chart shrinks it and
+          // leaves no blank band; it is never drawn larger than its size. On a phone it is drawn
+          // at the screen's width, so it isn't shrunk at all.
+          style={{ display: 'block', height: 'auto', maxWidth: drawWidth, margin: '0 auto' }}
         />
         {tooltip && (
           <div

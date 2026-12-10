@@ -302,6 +302,26 @@ describe('largestColumn', () => {
   })
 })
 
+describe('largestColumn with sinks last', () => {
+  it('counts every node no flow leaves in the last column, as the justified layout draws it', () => {
+    // Pay → Spending → A → A1, A2; Spending → B and Savings, which no flow leaves
+    const data: SankeyData = { nodes: [], links: [], totalIncome: 100, totalExpenses: 100 }
+    for (const id of ['src:Pay', 'spending', 'cat:A', 'cat:B', 'cat:Savings', 'sub:A1', 'sub:A2']) {
+      data.nodes.push({ id, label: id, value: 0, color: '#000' })
+    }
+    const link = (source: string, target: string) => data.links.push({ source, target, value: 10 })
+    link('src:Pay', 'spending')
+    link('spending', 'cat:A')
+    link('spending', 'cat:B')
+    link('spending', 'cat:Savings')
+    link('cat:A', 'sub:A1')
+    link('cat:A', 'sub:A2')
+    expect(largestColumn(data)).toBe(3)
+    expect(largestColumn(data, true)).toBe(4)
+    expect(sankeyLayoutHeight(data, 0, 10, true)).toBe(2 * 3 * 10)
+  })
+})
+
 describe('sankeyLayoutHeight', () => {
   it('keeps the given height when the gaps take at most half of it', () => {
     // 10 subcategories: 9 gaps of 12px = 108px, well under half of 540.

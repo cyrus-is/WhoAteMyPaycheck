@@ -22,6 +22,38 @@ function crowdedChart(): SankeyData {
 }
 
 describe('SankeyChart', () => {
+  it('is laid out at its real width on a narrow screen, with labels it can read', () => {
+    // The chart's box reports 360px wide, as on a phone
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        constructor(private report: (entries: { contentRect: { width: number } }[]) => void) {}
+        observe() {
+          this.report([{ contentRect: { width: 360 } }])
+        }
+        disconnect() {}
+      },
+    )
+    const original = Object.getOwnPropertyDescriptor(SVGElement.prototype, 'getComputedTextLength')
+    Object.defineProperty(SVGElement.prototype, 'getComputedTextLength', {
+      configurable: true,
+      value: () => 50,
+    })
+    try {
+      const { container } = render(
+        <SankeyChart data={crowdedChart()} mergeThreshold={0} onMergeThresholdChange={() => {}} />,
+      )
+      const svg = container.querySelector('svg')
+      expect(svg?.getAttribute('viewBox')?.split(' ')[2]).toBe('360')
+      const sizes = new Set([...container.querySelectorAll('svg text')].map((t) => t.getAttribute('font-size')))
+      expect([...sizes]).toEqual(['12px'])
+    } finally {
+      vi.unstubAllGlobals()
+      if (original) Object.defineProperty(SVGElement.prototype, 'getComputedTextLength', original)
+      else delete (SVGElement.prototype as { getComputedTextLength?: unknown }).getComputedTextLength
+    }
+  })
+
   it('keeps the flows wide when a column holds more nodes than the height fits', () => {
     const { container } = render(
       <SankeyChart
