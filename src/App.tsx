@@ -343,6 +343,7 @@ export function App({ saved = NOTHING_KEPT }: AppProps) {
 
         <DropZone
           onFiles={handleDroppedFiles}
+          onRejected={cat.setError}
           disabled={cat.appState === 'categorizing' || cat.appState === 'loading' || demoLoading}
         />
 

@@ -214,6 +214,26 @@ describe('App — offline-first categorization', () => {
     expect(await screen.findByText(/notes\.csv \(no amount column/)).toBeInTheDocument()
   })
 
+  it('names a dropped file that is not a CSV file, loads the CSV beside it, and clears the message on the next load', async () => {
+    render(<App />)
+    const zone = screen.getByRole('button', { name: 'Drop CSV files here or click to browse' })
+    const pdf = new File(['%PDF-1.7'], 'statement.pdf', { type: 'application/pdf' })
+    const notCsv = /statement\.pdf isn't a CSV file\. On your bank's website, look for Download or Export and choose CSV\./
+
+    // Every file rejected: the message is all that shows
+    fireEvent.drop(zone, { dataTransfer: { files: [pdf] } })
+    expect(screen.getByText(notCsv)).toBeInTheDocument()
+    expect(screen.queryByText(/file loaded/)).not.toBeInTheDocument()
+
+    fireEvent.drop(zone, { dataTransfer: { files: [loadSampleFile('bofa-credit-card.csv'), pdf] } })
+    expect(await screen.findByText('1 file loaded')).toBeInTheDocument()
+    expect(screen.getByText(notCsv)).toBeInTheDocument()
+
+    fireEvent.drop(zone, { dataTransfer: { files: [loadSampleFile('chase-checking.csv')] } })
+    expect(await screen.findByText('2 files loaded')).toBeInTheDocument()
+    expect(screen.queryByText(notCsv)).not.toBeInTheDocument()
+  })
+
   it('shows "Categorize remaining N with Claude" only when a key is present and a remainder exists', async () => {
     storeApiKey('sk-ant-test-key', false)
     const { container } = render(<App />)
