@@ -28,7 +28,8 @@ export function BankFilesGuide() {
           </p>
           <p>
             Choose the last 3 months to start, or a year for the full picture. Choose the same dates
-            for every account and card.
+            for every account and card. If one of them keeps less history (some cards only go back 90
+            days), use its dates for all of them.
           </p>
         </section>
 
@@ -84,8 +85,8 @@ export function BankFilesGuide() {
 
         <section className="hiw-section">
           <p>
-            Once you have your files, <a className="hiw-link" href="/">go back to the app</a> and
-            drop them in.
+            Once you have your files, go back to the WhoAteMyPaycheck tab you came from and drop them
+            in. If it&apos;s closed, <a className="hiw-link" href="/">open the app</a>.
           </p>
         </section>
       </main>

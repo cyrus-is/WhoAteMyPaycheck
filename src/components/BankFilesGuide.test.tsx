@@ -16,6 +16,7 @@ describe('BankFilesGuide', () => {
     ])
     expect(screen.getByText('Not the PDF statement.')).toBeTruthy()
     expect(screen.getByText(/the same dates for every account and card/)).toBeTruthy()
+    expect(screen.getByText(/keeps less history/)).toBeTruthy()
     expect(screen.getByText(/Not QFX, QBO, OFX or PDF/)).toBeTruthy()
     expect(screen.getByText(/only offer PDF or QFX files/)).toBeTruthy()
     expect(screen.getByText(/stay on your computer/)).toBeTruthy()
@@ -31,10 +32,14 @@ describe('BankFilesGuide', () => {
     expect(within(section).getByText(/look for Download or Export/)).toBeTruthy()
   })
 
-  it('links back to the app', () => {
+  it('links back to the app, and points a reader who came from it back to its tab', () => {
     render(<BankFilesGuide />)
-    const back = screen.getAllByRole('link', { name: /back to the app/i })
-    expect(back).toHaveLength(2)
-    for (const link of back) expect(link.getAttribute('href')).toBe('/')
+    const links = [
+      screen.getByRole('link', { name: 'Back to the app' }),
+      screen.getByRole('link', { name: 'open the app' }),
+    ]
+    for (const link of links) expect(link.getAttribute('href')).toBe('/')
+    // The guide opens in a new tab: that tab has no copy of the app tab's session key
+    expect(screen.getByText(/go back to the WhoAteMyPaycheck tab you came from/)).toBeTruthy()
   })
 })
