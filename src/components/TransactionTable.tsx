@@ -1,17 +1,19 @@
 import { useState } from 'react'
-import type { ReactNode } from 'react'
+import type { CSSProperties, MouseEvent, ReactNode } from 'react'
 import type { Transaction } from '../lib/types'
 import type { CorrectionInfo } from '../lib/corrections'
 import { tableRows } from '../lib/tableRows'
 import type { TableSort } from '../lib/tableSort'
 import { useSortedRows } from '../hooks/useSortedRows'
 import { useCompact } from '../hooks/useElementWidth'
+import { useElementHeight } from '../hooks/useElementHeight'
 import { CategoryPick } from './CategoryPick'
 import { CategoryPartPick } from './CategoryPartPick'
 import { SubcategoryPick } from './SubcategoryPick'
 import { CorrectionActions } from './CorrectionActions'
 import { TransactionRow } from './TransactionRow'
 import { TransactionItem } from './TransactionItem'
+import { onButton, showListTop } from './listTop'
 
 interface TransactionTableProps {
   /** The rows to list: those the filters leave */
@@ -44,7 +46,9 @@ interface TransactionTableProps {
 
 /**
  * The rows in view, in the order chosen: a table of date, store, category and amount, or on a phone, as
- * narrow as the chart draws itself compact, a list with the store over its category and date
+ * narrow as the chart draws itself compact, a list with the store over its category and date. The rows
+ * are part of the page, which scrolls through them; the table's filters and column headers stay pinned
+ * to the top of the window as it does, and on a phone nothing is pinned
  */
 export function TransactionTable({
   transactions, total, sort, listing, head, filters, overrides, subcategories, correctionInfo, correctionCount, correctionsKept,
@@ -52,6 +56,13 @@ export function TransactionTable({
 }: TransactionTableProps) {
   const [body, setBody] = useState<HTMLDivElement | null>(null)
   const compact = useCompact(body)
+  // The column headers are pinned under the filters, as tall as they are as they wrap
+  const [pin, setPin] = useState<HTMLDivElement | null>(null)
+  const pinHeight = useElementHeight(pin)
+  // A change in the filters or the column headers, never one from the chart: made mid-list, the new listing shows from its top
+  const [header, setHeader] = useState<HTMLDivElement | null>(null)
+  const fromBar = () => { if (header) showListTop(header) }
+  const clickInBar = (event: MouseEvent) => { if (onButton(event)) fromBar() }
   const { rows: listed, hold } = useSortedRows(tableRows(transactions, overrides, subcategories), sort, listing)
   // A row's category or part picked or undone here: it stays where it's listed until the order or a filter changes
   const onOverride = (id: string, ...pick: [category: string, subcategory?: string]) => { hold(id); override(id, ...pick) }
@@ -77,9 +88,9 @@ export function TransactionTable({
   })
 
   return (
-    <div className="tx-table-wrap">
+    <div className="tx-table-wrap" style={pinHeight === null ? undefined : { '--tx-pin-height': `${pinHeight}px` } as CSSProperties}>
       {/* Named by the tab it's in */}
-      <div className="tx-table-header">
+      <div className="tx-table-header" ref={setHeader}>
         <span className="tx-table-count" aria-live="polite">
           {transactions.length === total ? total : `${transactions.length} of ${total}`} transactions
         </span>
@@ -90,20 +101,20 @@ export function TransactionTable({
           </span>
         )}
       </div>
-      {filters}
+      {filters && (
+        <div ref={setPin} className={compact ? undefined : 'tx-table-pin'} onChange={fromBar} onClick={clickInBar}>{filters}</div>
+      )}
       <div ref={setBody}>
         {transactions.length === 0 ? (
           <p className="tx-table-count tx-filters__empty">No transactions match.</p>
         ) : compact ? (
           // A list's role, which Safari drops from a list drawn with no bullets
-          <ul className="tx-table-scroll tx-list" role="list">{rows}</ul>
+          <ul className="tx-list" role="list">{rows}</ul>
         ) : (
-          <div className="tx-table-scroll">
-            <table className="tx-table">
-              <thead>{head}</thead>
-              <tbody>{rows}</tbody>
-            </table>
-          </div>
+          <table className="tx-table">
+            <thead onClick={clickInBar}>{head}</thead>
+            <tbody>{rows}</tbody>
+          </table>
         )}
       </div>
     </div>

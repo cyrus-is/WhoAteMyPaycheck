@@ -36,6 +36,31 @@ describe('useElementWidth', () => {
     expect(disconnect).toHaveBeenCalled()
   })
 
+  it('forgets the width once the element goes, and until one in its place is measured', () => {
+    const reports: Callback[] = []
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        constructor(callback: Callback) {
+          reports.push(callback)
+        }
+        observe() {}
+        disconnect() {}
+      },
+    )
+    const { result, rerender } = renderHook(({ el }) => useElementWidth(el), {
+      initialProps: { el: document.createElement('div') as HTMLElement | null },
+    })
+    act(() => reports[0]([{ contentRect: { width: 640 } }]))
+    expect(result.current).toBe(640)
+    rerender({ el: null })
+    expect(result.current).toBeNull()
+    rerender({ el: document.createElement('div') })
+    expect(result.current).toBeNull()
+    act(() => reports[1]([{ contentRect: { width: 380 } }]))
+    expect(result.current).toBe(380)
+  })
+
   it('watches a new element in place of the old one', () => {
     const watched: Element[] = []
     vi.stubGlobal(
