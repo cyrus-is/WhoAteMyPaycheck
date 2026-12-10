@@ -1,4 +1,4 @@
-import { afterEach, describe, it, expect, vi } from 'vitest'
+import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import '@testing-library/jest-dom/vitest'
 import { readFileSync } from 'fs'
@@ -308,6 +308,76 @@ describe('TransactionTable on a phone', () => {
   })
 })
 
+describe('TransactionTable mid-list', () => {
+  const rows = [tx('tx-1', 'CORNER GROCER', 80, 5), tx('tx-2', 'FUEL STOP', 41.2, 12)]
+  const bar = (
+    <>
+      <input aria-label="Search" />
+      <select aria-label="Order">
+        <option value="newest">Newest first</option>
+        <option value="largest">Largest amount</option>
+      </select>
+      <button type="button">Not sorted yet (1)</button>
+    </>
+  )
+
+  /** The page scrolled so the count line, over the filters, ends `bottom` px from the window's top */
+  function scrolledTo(bottom: number) {
+    document.querySelector('.tx-table-header')!.getBoundingClientRect = () => ({ bottom }) as DOMRect
+    return vi.spyOn(window, 'scrollTo').mockImplementation(() => {})
+  }
+
+  // The next frame, at once
+  beforeEach(() => vi.stubGlobal('requestAnimationFrame', (draw: FrameRequestCallback) => { draw(0); return 0 }))
+
+  it("brings the list's top back, under the filters, after a change made in them or in the column headers", () => {
+    const report = atWidth(900, 68)
+    renderTable({ transactions: rows, filters: bar })
+    report()
+    const scrollTo = scrolledTo(-1200)
+    fireEvent.change(screen.getByLabelText('Order'), { target: { value: 'largest' } })
+    // To where the filters rest, smoothly
+    expect(scrollTo).toHaveBeenLastCalledWith({ top: window.scrollY - 1200, behavior: 'smooth' })
+    fireEvent.change(screen.getByLabelText('Search'), { target: { value: 'fuel' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Not sorted yet (1)' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Store' }))
+    expect(scrollTo).toHaveBeenCalledTimes(4)
+    // A click that changes nothing, as into the search, leaves the page where it is
+    fireEvent.click(screen.getByLabelText('Search'))
+    expect(scrollTo).toHaveBeenCalledTimes(4)
+  })
+
+  it('moves the page at once where motion is reduced', () => {
+    vi.stubGlobal('matchMedia', (query: string) => ({ matches: query === '(prefers-reduced-motion: reduce)', media: query }))
+    const report = atWidth(900, 68)
+    renderTable({ transactions: rows, filters: bar })
+    report()
+    const scrollTo = scrolledTo(-1200)
+    fireEvent.change(screen.getByLabelText('Order'), { target: { value: 'largest' } })
+    expect(scrollTo).toHaveBeenCalledWith({ top: window.scrollY - 1200, behavior: 'auto' })
+  })
+
+  it("leaves the page where it is while the list's top is in view", () => {
+    const report = atWidth(900, 68)
+    renderTable({ transactions: rows, filters: bar })
+    report()
+    const scrollTo = scrolledTo(40)
+    fireEvent.change(screen.getByLabelText('Order'), { target: { value: 'largest' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Store' }))
+    expect(scrollTo).not.toHaveBeenCalled()
+  })
+
+  it('leaves the page where it is after a change made anywhere else, as a click on the chart', () => {
+    const report = atWidth(900, 68)
+    const { rerender } = renderTable({ transactions: rows, filters: bar })
+    report()
+    const scrollTo = scrolledTo(-1200)
+    rerender({ transactions: [rows[1]], listing: 'from the chart' })
+    expect(screen.getByText('1 of 2 transactions')).toBeInTheDocument()
+    expect(scrollTo).not.toHaveBeenCalled()
+  })
+})
+
 describe('TransactionTable in the page', () => {
   const rows = [tx('tx-1', 'CORNER GROCER', 80, 5), tx('tx-2', 'FUEL STOP', 41.2, 12)]
 
@@ -348,6 +418,24 @@ describe('TransactionTable in the page', () => {
       expect(getComputedStyle(screen.getAllByRole('columnheader')[0]).position).toBe('sticky')
       // The column headers pinned under the filters, as tall as they are
       expect(card.style.getPropertyValue('--tx-pin-height')).toBe('68px')
+    })
+  })
+
+  it('is never wider than its card: the columns share its width, and a long store is cut short', () => {
+    styled(() => {
+      const report = atWidth(600)
+      const long = tx('tx-9', 'QWZX EXTRAORDINARILY LONG STORE NAME FOR A VERY SMALL BAKERY ON MAIN STREET', 18.4, 3)
+      renderTable({ transactions: [...rows, long] })
+      report()
+      expect(getComputedStyle(screen.getByRole('table')).tableLayout).toBe('fixed')
+      const [date, store, category, amount] = screen.getAllByRole('columnheader')
+      // The store's width is what the others leave
+      expect([date, category, amount].map((th) => getComputedStyle(th).width)).toEqual(['128px', '32%', '144px'])
+      expect(getComputedStyle(store).width).toBe('auto')
+      const name = screen.getByText(/^Qwzx Extraordinarily/)
+      expect(getComputedStyle(name)).toMatchObject({ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' })
+      // The picks narrow to their column
+      for (const pick of screen.getAllByRole('combobox')) expect(getComputedStyle(pick).maxWidth).toBe('100%')
     })
   })
 

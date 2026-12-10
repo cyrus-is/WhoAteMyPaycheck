@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import type { CSSProperties, ReactNode } from 'react'
+import type { CSSProperties, MouseEvent, ReactNode } from 'react'
 import type { Transaction } from '../lib/types'
 import type { CorrectionInfo } from '../lib/corrections'
 import { tableRows } from '../lib/tableRows'
@@ -13,6 +13,7 @@ import { SubcategoryPick } from './SubcategoryPick'
 import { CorrectionActions } from './CorrectionActions'
 import { TransactionRow } from './TransactionRow'
 import { TransactionItem } from './TransactionItem'
+import { onButton, showListTop } from './listTop'
 
 interface TransactionTableProps {
   /** The rows to list: those the filters leave */
@@ -58,6 +59,10 @@ export function TransactionTable({
   // The column headers are pinned under the filters, as tall as they are as they wrap
   const [pin, setPin] = useState<HTMLDivElement | null>(null)
   const pinHeight = useElementHeight(pin)
+  // A change in the filters or the column headers, never one from the chart: made mid-list, the new listing shows from its top
+  const [header, setHeader] = useState<HTMLDivElement | null>(null)
+  const fromBar = () => { if (header) showListTop(header) }
+  const clickInBar = (event: MouseEvent) => { if (onButton(event)) fromBar() }
   const { rows: listed, hold } = useSortedRows(tableRows(transactions, overrides, subcategories), sort, listing)
   // A row's category or part picked or undone here: it stays where it's listed until the order or a filter changes
   const onOverride = (id: string, ...pick: [category: string, subcategory?: string]) => { hold(id); override(id, ...pick) }
@@ -85,7 +90,7 @@ export function TransactionTable({
   return (
     <div className="tx-table-wrap" style={pinHeight === null ? undefined : { '--tx-pin-height': `${pinHeight}px` } as CSSProperties}>
       {/* Named by the tab it's in */}
-      <div className="tx-table-header">
+      <div className="tx-table-header" ref={setHeader}>
         <span className="tx-table-count" aria-live="polite">
           {transactions.length === total ? total : `${transactions.length} of ${total}`} transactions
         </span>
@@ -96,7 +101,9 @@ export function TransactionTable({
           </span>
         )}
       </div>
-      {filters && <div ref={setPin} className={compact ? undefined : 'tx-table-pin'}>{filters}</div>}
+      {filters && (
+        <div ref={setPin} className={compact ? undefined : 'tx-table-pin'} onChange={fromBar} onClick={clickInBar}>{filters}</div>
+      )}
       <div ref={setBody}>
         {transactions.length === 0 ? (
           <p className="tx-table-count tx-filters__empty">No transactions match.</p>
@@ -105,7 +112,7 @@ export function TransactionTable({
           <ul className="tx-list" role="list">{rows}</ul>
         ) : (
           <table className="tx-table">
-            <thead>{head}</thead>
+            <thead onClick={clickInBar}>{head}</thead>
             <tbody>{rows}</tbody>
           </table>
         )}

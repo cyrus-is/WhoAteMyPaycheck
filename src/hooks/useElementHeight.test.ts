@@ -29,17 +29,41 @@ describe('useElementHeight', () => {
       },
     )
     const first = document.createElement('div')
-    const { result, rerender, unmount } = renderHook(({ el }) => useElementHeight(el), { initialProps: { el: first } })
+    const { result, rerender, unmount } = renderHook(({ el }: { el: HTMLElement }) => useElementHeight(el), { initialProps: { el: first } })
     expect(result.current).toBeNull()
     act(() => report([{ contentRect: { height: 68.5 } }]))
     expect(result.current).toBe(68.5)
     act(() => report([{ contentRect: { height: 120 } }]))
     expect(result.current).toBe(120)
-    // A new element is watched in place of the old one
+    // A new element is watched in place of the old one, its height unknown until it is measured
     const second = document.createElement('div')
     rerender({ el: second })
     expect(watched).toEqual([first, second])
+    expect(result.current).toBeNull()
+    act(() => report([{ contentRect: { height: 44 } }]))
+    expect(result.current).toBe(44)
     unmount()
     expect(disconnect).toHaveBeenCalledTimes(2)
+  })
+
+  it('forgets the height once the element goes', () => {
+    let report: Callback = () => {}
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        constructor(callback: Callback) {
+          report = callback
+        }
+        observe() {}
+        disconnect() {}
+      },
+    )
+    const { result, rerender } = renderHook(({ el }: { el: HTMLElement | null }) => useElementHeight(el), {
+      initialProps: { el: document.createElement('div') as HTMLElement | null },
+    })
+    act(() => report([{ contentRect: { height: 68 } }]))
+    expect(result.current).toBe(68)
+    rerender({ el: null })
+    expect(result.current).toBeNull()
   })
 })
