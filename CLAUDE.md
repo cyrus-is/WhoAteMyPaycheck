@@ -64,7 +64,7 @@ WhoAteMyPaycheck/
 | Visualization | D3.js (d3-sankey) — named imports only, no wildcard |
 | AI | Claude API via @anthropic-ai/sdk — lazy-loaded, BYOK |
 | Styling | Plain CSS — single global stylesheet, dark theme |
-| Testing | Vitest — 104 test files, 1,700+ tests |
+| Testing | Vitest — 109 test files, 1,800+ tests |
 | Hosting | Static (no backend required): S3 + CloudFront. Each push to `main` deploys to staging.whoatemypaycheck.com once CI passes; production is deployed by hand. The link previews in `index.html` name the site from `SITE_URL` (production's by default; CI builds staging's) |
 
 ## Commands
