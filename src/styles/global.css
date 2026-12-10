@@ -500,37 +500,365 @@ body {
   }
 }
 
-/* DropZone */
-.drop-zone {
-  border: 2px dashed var(--gray-700);
-  border-radius: 12px;
-  padding: 48px 24px;
-  text-align: center;
-  cursor: pointer;
-  transition: border-color 0.2s, background 0.2s;
-  background: var(--gray-900);
-  user-select: none;
+/* The top bar once files are loaded (TopBar.tsx), and the files menu it opens (FilesMenu.tsx).
+   On a narrow screen, some words go and the menu spans the bar; on a wide one, it opens under
+   the files button */
+.top-bar {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 16px;
+  margin-bottom: 24px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--gray-800);
 }
 
-.drop-zone:hover,
-.drop-zone--dragging,
+.top-bar__brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-right: 8px;
+}
+
+.top-bar__logo {
+  flex: none;
+}
+
+.top-bar__name {
+  font-size: 1rem;
+  font-weight: 700;
+  color: var(--gray-100);
+}
+
+.top-bar__files-btn,
+.top-bar__add,
+.files-menu__add {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 8px 12px;
+  font: inherit;
+  font-size: 0.9375rem;
+  border-radius: 8px;
+  cursor: pointer;
+  transition: background 0.15s, border-color 0.15s;
+}
+
+.top-bar__files-btn {
+  color: var(--gray-300);
+  background: var(--gray-900);
+  border: 1px solid var(--gray-800);
+}
+
+.top-bar__files-btn:hover,
+.top-bar__files-btn[aria-expanded='true'] {
+  border-color: var(--gray-700);
+  background: var(--gray-800);
+}
+
+.top-bar__icon {
+  flex: none;
+  color: var(--gray-500);
+}
+
+/* "1 to check": files in the menu with something to look at */
+.top-bar__check {
+  padding: 1px 8px;
+  font-size: 0.8125rem;
+  color: var(--orange-400);
+  border: 1px solid var(--yellow-900);
+  border-radius: 999px;
+  white-space: nowrap;
+}
+
+.top-bar__add,
+.files-menu__add {
+  color: var(--blue-300);
+  background: transparent;
+  border: 1.5px dashed var(--gray-700);
+}
+
+.top-bar__add {
+  gap: 6px;
+  padding: 8px 14px;
+}
+
+.top-bar__add:hover:not(:disabled),
+.files-menu__add:hover:not(:disabled) {
+  border-color: var(--blue-400);
+  background: var(--gray-900);
+}
+
+.top-bar__add:disabled,
+.files-menu__add:disabled,
+.file-row__remove:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* Takes the room left, so How it works sits at the end of the bar */
+.top-bar__status {
+  flex: 1 1 14rem;
+  font-size: 0.875rem;
+  text-align: right;
+  color: var(--gray-500);
+}
+
+.top-bar__status--warn {
+  color: var(--orange-400);
+}
+
+.top-bar__hiw {
+  padding: 0;
+  font: inherit;
+  font-size: 0.875rem;
+  color: var(--blue-300);
+  background: none;
+  border: none;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.top-bar__hiw:hover {
+  color: var(--blue-400);
+}
+
+/* Under the bar, over the page; under How it works and the drop overlay */
+.files-menu {
+  position: absolute;
+  top: calc(100% + 8px);
+  left: 0;
+  right: 0;
+  z-index: 200;
+  max-width: 34rem;
+  max-height: min(70vh, 40rem);
+  overflow-y: auto;
+  background: var(--gray-900);
+  border: 1px solid var(--gray-700);
+  border-radius: 12px;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+}
+
+@media (min-width: 900px) {
+  .top-bar__files {
+    position: relative;
+  }
+
+  .files-menu {
+    right: auto;
+    width: 34rem;
+  }
+}
+
+.files-menu__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 12px;
+  padding: 16px 20px 8px;
+}
+
+.files-menu__title {
+  font-size: 1.0625rem;
+  font-weight: 650;
+  color: var(--gray-100);
+}
+
+.files-menu__span {
+  font-size: 0.8125rem;
+  color: var(--gray-500);
+}
+
+.files-menu__list {
+  list-style: none;
+}
+
+.file-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 20px;
+  border-top: 1px solid var(--gray-800);
+}
+
+.file-row__text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.file-row__name {
+  color: var(--gray-100);
+  overflow-wrap: anywhere;
+}
+
+.file-row__meta,
+.files-menu__hint,
+.files-menu__guide {
+  font-size: 0.8125rem;
+}
+
+.file-row__meta,
+.files-menu__hint {
+  color: var(--gray-500);
+}
+
+.file-row__note {
+  font-size: 0.8125rem;
+  line-height: 1.45;
+  color: var(--gray-500);
+}
+
+/* Something to check: rows skipped, or the file not read */
+.file-row__note--problem {
+  color: var(--orange-400);
+}
+
+.file-row__remove {
+  flex: none;
+  min-height: 44px;
+  padding: 10px 6px;
+  font: inherit;
+  font-size: 0.875rem;
+  color: var(--gray-500);
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+}
+
+.file-row__remove:hover:not(:disabled) {
+  color: var(--gray-100);
+  text-decoration: underline;
+}
+
+.files-menu__section {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 14px 20px;
+  border-top: 1px solid var(--gray-800);
+}
+
+.files-menu__keep {
+  font-size: 0.875rem;
+  line-height: 1.5;
+  color: var(--gray-400);
+}
+
+.files-menu__keep--warn {
+  color: var(--orange-400);
+}
+
+.files-menu__forget,
+.files-menu__away {
+  min-height: 40px;
+  padding: 8px 12px;
+  font: inherit;
+  font-size: 0.875rem;
+  background: transparent;
+  border-radius: 8px;
+  cursor: pointer;
+  transition: background 0.15s, border-color 0.15s;
+}
+
+.files-menu__forget {
+  color: var(--red-400);
+  border: 1px solid var(--red-900);
+}
+
+.files-menu__forget:hover {
+  color: var(--red-200);
+  background: var(--red-900);
+}
+
+.files-menu__away {
+  color: var(--blue-300);
+  border: 1px solid var(--gray-700);
+}
+
+.files-menu__away:hover {
+  border-color: var(--blue-400);
+  background: var(--gray-800);
+}
+
+/* Tight enough for a 390px phone to fit the bar on one line with "2 to check" in it */
+@media (max-width: 600px) {
+  .top-bar {
+    gap: 8px 6px;
+    margin-bottom: 16px;
+    padding-bottom: 10px;
+  }
+
+  .top-bar__brand {
+    margin-right: 0;
+  }
+
+  /* Out of sight, still the page's heading for a screen reader */
+  .top-bar__name {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .top-bar .top-bar__wide {
+    display: none;
+  }
+
+  .top-bar__files-btn {
+    gap: 4px;
+    padding: 8px;
+  }
+
+  .top-bar__check {
+    padding: 1px 6px;
+    font-size: 0.75rem;
+  }
+
+  .top-bar__add {
+    gap: 4px;
+    padding: 8px 10px;
+  }
+
+  /* Only a warning, or the example, on a line of its own under the rest */
+  .top-bar__status {
+    order: 1;
+    flex-basis: 100%;
+    text-align: left;
+  }
+
+  .top-bar__status--saved {
+    display: none;
+  }
+
+  .top-bar__hiw {
+    margin-left: auto;
+    padding: 12px 2px;
+  }
+
+  .files-menu__head,
+  .file-row,
+  .files-menu__section {
+    padding-left: 16px;
+    padding-right: 16px;
+  }
+}
+
+/* The drop box lit while files are dragged over the page: the welcome's, and the one over the page */
 .welcome__box--dragging,
 .page-drop__box {
   border-color: var(--blue-400);
   background: var(--navy-800);
 }
 
-.drop-zone--disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-}
-
-.drop-zone__icon {
-  font-size: 3rem;
-  margin-bottom: 12px;
-}
-
-.drop-zone__title,
 .page-drop__text {
   font-size: 1.25rem;
   font-weight: 600;
@@ -538,30 +866,9 @@ body {
   margin-bottom: 8px;
 }
 
-.drop-zone__subtitle {
-  color: var(--gray-500);
-  font-size: 0.875rem;
-  margin-bottom: 20px;
-}
-
-.drop-zone__btn {
-  background: var(--blue-600);
-  color: white;
-  border: none;
-  border-radius: 6px;
-  padding: 8px 20px;
-  font-size: 0.875rem;
-  cursor: pointer;
-  transition: background 0.2s;
-}
-
-.drop-zone__btn:hover {
-  background: var(--blue-700);
-}
-
 /* PageDropOverlay: the page dimmed under a lit drop box while files are dragged over it. The drag
-   passes through it to the page beneath, which takes the drop. Its colors are the drop box's own,
-   in the rules above */
+   passes through it to the page beneath, which takes the drop. Its colors are the welcome's drop
+   box's own, in the rules above */
 .page-drop {
   position: fixed;
   inset: 0;
@@ -622,8 +929,7 @@ body {
   margin-left: 8px;
 }
 
-.raw-table-card__count--warn,
-.file-summary__warn {
+.raw-table-card__count--warn {
   color: var(--orange-400);
 }
 
@@ -758,36 +1064,6 @@ body {
   max-width: 480px;
 }
 
-/* Demo banner */
-.demo-banner {
-  background: var(--navy-800);
-  border: 1px solid var(--blue-450);
-  color: var(--blue-300);
-  padding: 12px 16px;
-  border-radius: 6px;
-  font-size: 0.875rem;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-}
-
-.demo-banner__dismiss {
-  background: none;
-  border: 1px solid var(--blue-450);
-  border-radius: 4px;
-  color: var(--blue-300);
-  cursor: pointer;
-  font-size: 0.8rem;
-  padding: 4px 10px;
-  flex-shrink: 0;
-  transition: background 0.15s;
-}
-
-.demo-banner__dismiss:hover {
-  background: rgba(74, 144, 217, 0.2);
-}
-
 /* Empty state */
 .empty-state {
   background: var(--gray-900);
@@ -918,37 +1194,6 @@ body {
   color: var(--gray-500);
   font-size: 0.75rem;
   padding: 1px 8px;
-}
-
-/* File summary */
-.file-summary {
-  font-size: 0.875rem;
-  color: var(--gray-500);
-  display: flex;
-  gap: 8px;
-  flex-wrap: wrap;
-  align-items: center;
-}
-
-.file-summary__sep {
-  color: var(--gray-700);
-}
-
-/* Forget this visit: a link-like button, in the summary's own color */
-.file-summary__forget {
-  background: none;
-  border: none;
-  padding: 0;
-  color: inherit;
-  font: inherit;
-  text-decoration: underline;
-  text-underline-offset: 2px;
-  cursor: pointer;
-  opacity: 0.8;
-}
-
-.file-summary__forget:hover {
-  opacity: 1;
 }
 
 /* Categorize button */
@@ -1608,9 +1853,8 @@ a.app-header__hiw-btn {
   }
 }
 
-/* The small links under the key form and the drop zone, to the guides */
-.api-key-form__guide,
-.drop-zone__guide {
+/* The small link under the key form, to its guide */
+.api-key-form__guide {
   display: inline-block;
   margin-top: 8px;
   font-size: 0.82rem;
@@ -2803,20 +3047,26 @@ a.app-header__hiw-btn {
   .api-key-form__submit,
   .api-key-form__toggle,
   .api-key-status__clear,
-  .demo-banner__dismiss,
-  .file-summary__forget,
   .lens-switcher__btn,
   .date-filter__btn,
   .cat-visibility__toggle,
   .cat-visibility__show-all,
   .tx-filters__clear,
   .budget-action-btn,
-  .welcome__guide {
+  .welcome__guide,
+  .top-bar__files-btn,
+  .top-bar__add,
+  .top-bar__hiw,
+  .files-menu__add,
+  .files-menu__forget,
+  .files-menu__away,
+  .files-menu__guide {
     min-height: 44px;
   }
 
   a.app-header__hiw-btn,
-  .welcome__guide {
+  .welcome__guide,
+  .files-menu__guide {
     display: inline-flex;
     align-items: center;
   }

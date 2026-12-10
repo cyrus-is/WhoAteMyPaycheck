@@ -1,4 +1,5 @@
 import { describe, it, expect, vi } from 'vitest'
+import { createRef } from 'react'
 import { fireEvent, render, screen } from '@testing-library/react'
 import '@testing-library/jest-dom/vitest'
 import { Welcome } from './Welcome'
@@ -16,6 +17,7 @@ interface Options {
 
 function renderWelcome(props: Options = {}) {
   const handlers = { onFiles: vi.fn(), onExample: vi.fn(), onHowItWorks: vi.fn() }
+  const chooseRef = createRef<HTMLButtonElement>()
   const { container } = render(
     <Welcome
       {...handlers}
@@ -23,13 +25,14 @@ function renderWelcome(props: Options = {}) {
       dragging={props.dragging ?? false}
       busy={props.busy ?? false}
       exampleLoading={props.exampleLoading ?? false}
+      chooseRef={chooseRef}
     >
       {props.notice && <p>{props.notice}</p>}
     </Welcome>,
   )
   const input = container.querySelector('input[type="file"]') as HTMLInputElement
   const box = container.querySelector('.welcome__box') as HTMLElement
-  return { ...handlers, container, input, box }
+  return { ...handlers, container, input, box, chooseRef }
 }
 
 describe('Welcome', () => {
@@ -84,6 +87,17 @@ describe('Welcome', () => {
     expect(onFiles).toHaveBeenCalledWith([csv, pdf])
     // Emptied, so the same file can be chosen again
     expect(input.value).toBe('')
+  })
+
+  it('gives the Choose button the stylesheet shows for the focus to go to', () => {
+    // A narrow screen's rule, as global.css has it
+    const style = document.head.appendChild(document.createElement('style'))
+    style.textContent = '.welcome .welcome__wide { display: none; }'
+    try {
+      expect(renderWelcome().chooseRef.current).toBe(screen.getByRole('button', { name: 'Choose your bank files' }))
+    } finally {
+      style.remove()
+    }
   })
 
   it("can't add files or load the example while files are read", () => {

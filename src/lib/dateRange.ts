@@ -54,3 +54,25 @@ export function followAllTime(range: DateRange, before: DateBounds, after: DateB
   if (!wasAllTime || (range.start === after.minDate && range.end === after.maxDate)) return range
   return { start: after.minDate, end: after.maxDate }
 }
+
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+
+/** "Mar 31" for a YYYY-MM-DD day */
+function dayLabel(day: string): string {
+  const [, month, date] = day.split('-')
+  return `${MONTHS[Number(month) - 1]} ${Number(date)}`
+}
+
+/**
+ * Two YYYY-MM-DD days, first and last, as a reader says them: "Jan 1 to Mar 31, 2026",
+ * "Dec 1, 2025 to Mar 31, 2026", or "Mar 31, 2026" for one day. Given the year the reader already
+ * has, as a heading above it names (`knownYear`, "2026"), days within it leave the year out:
+ * "Jan 1 to Mar 31".
+ */
+export function rangeLabel(first: string, last: string, knownYear?: string): string {
+  const firstYear = first.slice(0, 4)
+  const lastYear = last.slice(0, 4)
+  const days = first === last ? dayLabel(first) : `${dayLabel(first)} to ${dayLabel(last)}`
+  if (firstYear === lastYear) return firstYear === knownYear ? days : `${days}, ${lastYear}`
+  return `${dayLabel(first)}, ${firstYear} to ${dayLabel(last)}, ${lastYear}`
+}

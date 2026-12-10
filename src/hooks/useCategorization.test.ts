@@ -10,6 +10,7 @@ import { useCategorization } from './useCategorization'
 import { newFileId, newTransactionId } from '../lib/ids'
 import type { SavedVisit } from '../lib/savedVisit'
 import type { Transaction } from '../lib/types'
+import { summarizeFiles } from '../lib/fileSummary'
 
 function loadSampleFile(filename: string): File {
   const content = readFileSync(resolve(__dirname, '../../sample-data', filename), 'utf8')
@@ -72,12 +73,14 @@ describe('useCategorization — overlapping exports and same-named files', () =>
       ])
     })
     expect(result.current.allTransactions).toHaveLength(4)
-    expect(result.current.duplicateCount).toBe(2)
+    // The files menu's count: the two rows both have are counted once, in the later file
+    const duplicates = () => summarizeFiles(result.current.files).map((f) => f.duplicates)
+    expect(duplicates()).toEqual([0, 2])
 
     const first = result.current.files[0].id
     act(() => result.current.handleRemove(first))
     expect(result.current.allTransactions).toHaveLength(3)
-    expect(result.current.duplicateCount).toBe(0)
+    expect(duplicates()).toEqual([0])
   })
 
   it("reports a file none of whose rows could be read, with the reason", async () => {
@@ -109,7 +112,7 @@ describe('useCategorization — overlapping exports and same-named files', () =>
       await result.current.handleFiles([debitCreditFile('activity.csv', rows)])
     })
     expect(result.current.files.map((f) => f.name)).toEqual(['activity.csv'])
-    expect(result.current.duplicateCount).toBe(0)
+    expect(summarizeFiles(result.current.files)[0].duplicates).toBe(0)
   })
 
   it('skips an export dropped again that loaded under a new name, and loads a different one', async () => {

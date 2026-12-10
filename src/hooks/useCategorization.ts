@@ -21,8 +21,6 @@ type AppState = 'idle' | 'loading' | 'categorizing' | 'done'
 export interface CategorizationState {
   files: LoadedFile[]
   allTransactions: LoadedFile['transactions']
-  /** Rows left out because an earlier export of the same account already holds them */
-  duplicateCount: number
   hasCategorized: boolean
   parseFailedFiles: LoadedFile[]
   error: string | null
@@ -90,10 +88,6 @@ export function useCategorization(apiKey: string, keepCorrections = true, saved:
   // Rows an earlier export of the same account already holds (lib/dedupe.ts) are left out
   const allTransactions = useMemo(
     () => files.flatMap((f) => f.transactions).filter((tx) => !tx.duplicateOf),
-    [files],
-  )
-  const duplicateCount = useMemo(
-    () => files.reduce((n, f) => n + f.transactions.filter((tx) => tx.duplicateOf).length, 0),
     [files],
   )
 
@@ -337,7 +331,6 @@ export function useCategorization(apiKey: string, keepCorrections = true, saved:
   return {
     files,
     allTransactions,
-    duplicateCount,
     hasCategorized,
     parseFailedFiles,
     error,

@@ -1,5 +1,4 @@
 import { useCallback, useMemo, useState } from 'react'
-import { DropZone } from './components/DropZone'
 import { RawTable } from './components/RawTable'
 import { ApiKeyEntry } from './components/ApiKeyEntry'
 import { SankeyChart } from './components/SankeyChart'
@@ -28,7 +27,6 @@ import { useInsights } from './hooks/useInsights'
 import { useVisitActions } from './hooks/useVisitActions'
 import { usePageDrop } from './hooks/usePageDrop'
 import { useFocusOnArrival } from './hooks/useFocusOnArrival'
-import { SavedVisitNote } from './components/SavedVisitNote'
 import type { SavedVisit, VisitOnLoad } from './lib/savedVisit'
 import { PeoplePanel } from './components/PeoplePanel'
 import { AnomalyInsights } from './components/AnomalyInsights'
@@ -37,6 +35,9 @@ import { CategoryVisibilityToggle } from './components/CategoryVisibilityToggle'
 import { ErrorBoundary } from './components/ErrorBoundary'
 import { Welcome } from './components/Welcome'
 import { AppFrame } from './components/AppFrame'
+import { TopBar } from './components/TopBar'
+import { FilesMenu } from './components/FilesMenu'
+import { summarizeFiles } from './lib/fileSummary'
 
 interface AppProps {
   /** The visit kept from last time (main.tsx loads it). Without one, nothing is kept */
@@ -122,11 +123,14 @@ export function App({ saved = NOTHING_KEPT }: AppProps) {
     categorized: cat.hasCategorized, lens: activeLens,
   })
 
-  // Where the focus goes once the files load and the welcome, with the control used, is gone
-  const summaryRef = useFocusOnArrival<HTMLDivElement>(cat.allTransactions.length > 0, showHowItWorks)
+  // Where the focus goes once the files load and the welcome, with the control used, is gone: the
+  // files button, which lists them. And back on the welcome, once the files are gone with the menu
+  // used (the last one removed, the example put away, the visit forgotten): its Choose button
+  const filesButton = useFocusOnArrival<HTMLButtonElement>(cat.allTransactions.length > 0, showHowItWorks)
+  const chooseButton = useFocusOnArrival<HTMLButtonElement>(cat.allTransactions.length === 0, showHowItWorks)
 
-  const totalSkipped = cat.files.reduce((sum, f) => sum + (f.skippedRows ?? 0), 0)
-  // What came of the files added, on the welcome screen and once files are loaded
+  // What came of the files added, on the welcome screen and once files are loaded. Once they are,
+  // the files menu says what there is to check in each
   const notices = (
     <>
       {cat.appState === 'loading' && (
@@ -142,28 +146,6 @@ export function App({ saved = NOTHING_KEPT }: AppProps) {
           <button className="error-banner__dismiss" onClick={() => cat.setError(null)} aria-label="Dismiss">✕</button>
         </div>
       )}
-
-      {cat.parseFailedFiles.length > 0 && (
-        <div className="warn-banner">
-          <strong>Format detection failed</strong> for:{' '}
-          {cat.parseFailedFiles.map((f) => (f.parseError ? `${f.name} (${f.parseError})` : f.name)).join('; ')}.
-          {' '}Check that it is a transaction export from your bank.
-        </div>
-      )}
-
-      {totalSkipped > 0 && (
-        <div className="warn-banner">
-          <strong>{totalSkipped} row{totalSkipped !== 1 ? 's' : ''} skipped</strong>: their date or amount couldn't be read.
-          {' '}These transactions were excluded from the analysis.
-        </div>
-      )}
-
-      {cat.duplicateCount > 0 && (
-        <div className="warn-banner">
-          <strong>{cat.duplicateCount} row{cat.duplicateCount !== 1 ? 's' : ''} counted once</strong>: another
-          {' '}loaded export of the same account already has {cat.duplicateCount !== 1 ? 'them' : 'it'}.
-        </div>
-      )}
     </>
   )
 
@@ -172,65 +154,37 @@ export function App({ saved = NOTHING_KEPT }: AppProps) {
     return (
       <AppFrame howItWorks={showHowItWorks} onCloseHowItWorks={handleCloseHowItWorks} dragging={dragging}>
         <Welcome onFiles={actions.handleDroppedFiles} onExample={actions.handleTryDemo} offerExample={cat.files.length === 0}
-          exampleLoading={demoLoading} dragging={dragging} busy={busy} onHowItWorks={() => setShowHowItWorks(true)}>
+          exampleLoading={demoLoading} dragging={dragging} busy={busy} onHowItWorks={() => setShowHowItWorks(true)}
+          chooseRef={chooseButton}>
           {notices}
+          {cat.parseFailedFiles.length > 0 && (
+            <div className="warn-banner">
+              <strong>Format detection failed</strong> for:{' '}
+              {cat.parseFailedFiles.map((f) => (f.parseError ? `${f.name} (${f.parseError})` : f.name)).join('; ')}.
+              {' '}Check that it is a transaction export from your bank.
+            </div>
+          )}
           <RawTable files={cat.files} onRemove={cat.handleRemove} />
         </Welcome>
       </AppFrame>
     )
   }
 
+  const files = summarizeFiles(cat.files)
+  const status = isDemoMode ? 'example' : keeping.status
   return (
     <AppFrame howItWorks={showHowItWorks} onCloseHowItWorks={handleCloseHowItWorks} dragging={dragging}>
-      <header className="app-header">
-        <img className="app-header__logo" src="/favicon.svg" alt="" width={56} height={56} />
-        <div className="app-header__text">
-          <h1>WhoAteMyPaycheck</h1>
-          <p className="tagline">Drag-drop your bank CSVs, see where your money goes.</p>
-        </div>
-        <button
-          className="app-header__hiw-btn"
-          onClick={() => setShowHowItWorks(true)}
-          title="How WhoAteMyPaycheck works"
-        >
-          How it works
-        </button>
-      </header>
+      <TopBar files={files} status={status} busy={busy} onAdd={actions.handleDroppedFiles} filesButton={filesButton}
+        onHowItWorks={() => setShowHowItWorks(true)}
+        menu={
+          <FilesMenu files={files} status={status} busy={busy} onRemove={cat.handleRemove} onAdd={actions.handleDroppedFiles}
+            onForget={actions.handleForgetVisit} onPutAway={actions.handleDismissDemo} />
+        } />
 
       <main className="app-main">
         <ApiKeyEntry onKey={handleApiKey} hasKey={!!apiKey} />
 
-        <DropZone onFiles={actions.handleDroppedFiles} dragging={dragging} disabled={busy} />
-
-        {isDemoMode && (
-          <div className="demo-banner" role="status" aria-live="polite">
-            <span>
-              Viewing sample data — a fictional household, not your real spending.
-            </span>
-            <button className="demo-banner__dismiss" onClick={actions.handleDismissDemo}>
-              Dismiss
-            </button>
-          </div>
-        )}
-
         {notices}
-
-        <div className="file-summary" ref={summaryRef} tabIndex={-1}>
-          <span>{cat.files.length} file{cat.files.length !== 1 ? 's' : ''} loaded</span>
-          <span className="file-summary__sep">·</span>
-          <span>{cat.allTransactions.length} transactions</span>
-          {cat.hasCategorized && filteredTransactions.length !== cat.allTransactions.length && (
-            <>
-              <span className="file-summary__sep">·</span>
-              <span>
-                {filteredTransactions.length}{' '}
-                {people.person === null ? 'in range' : people.person ? `for ${people.person}` : 'with no one named'}
-                {people.person !== null && (dateRange.start !== minDate || dateRange.end !== maxDate) && ' in range'}
-              </span>
-            </>
-          )}
-          {!isDemoMode && <SavedVisitNote status={keeping.status} onForget={actions.handleForgetVisit} />}
-        </div>
 
         {apiKey && cat.appState !== 'categorizing' && (
           <CategorizationModeSelector

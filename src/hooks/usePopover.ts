@@ -1,0 +1,58 @@
+import { useEffect, useId, useRef, useState } from 'react'
+import type { RefObject } from 'react'
+
+export interface Popover {
+  open: boolean
+  /** For the button that opens and closes it */
+  button: {
+    ref: RefObject<HTMLButtonElement | null>
+    onClick: () => void
+    'aria-expanded': boolean
+    'aria-controls': string | undefined
+  }
+  /** For the panel, drawn while it's open. Put it right after the button, so Tab goes from one to the other */
+  panel: { ref: RefObject<HTMLDivElement | null>; id: string }
+}
+
+/**
+ * A panel that a button opens over the page, and closes. Escape closes it and gives the focus back
+ * to the button. A click outside the button and the panel, or the focus moving outside them, closes
+ * it and leaves the focus where it went. `buttonRef` is the button's ref when another hook holds it
+ * too; without it, the popover makes its own.
+ */
+export function usePopover(buttonRef?: RefObject<HTMLButtonElement | null>): Popover {
+  const [open, setOpen] = useState(false)
+  const ownButton = useRef<HTMLButtonElement>(null)
+  const button = buttonRef ?? ownButton
+  const panel = useRef<HTMLDivElement>(null)
+  const id = useId()
+
+  useEffect(() => {
+    if (!open) return
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || e.defaultPrevented) return
+      e.preventDefault()
+      setOpen(false)
+      button.current?.focus()
+    }
+    // A click, or the focus, somewhere else on the page
+    const onElsewhere = (e: Event) => {
+      const target = e.target instanceof Node ? e.target : null
+      if (!button.current?.contains(target) && !panel.current?.contains(target)) setOpen(false)
+    }
+    document.addEventListener('keydown', onKey)
+    document.addEventListener('pointerdown', onElsewhere)
+    document.addEventListener('focusin', onElsewhere)
+    return () => {
+      document.removeEventListener('keydown', onKey)
+      document.removeEventListener('pointerdown', onElsewhere)
+      document.removeEventListener('focusin', onElsewhere)
+    }
+  }, [open, button])
+
+  return {
+    open,
+    button: { ref: button, onClick: () => setOpen((was) => !was), 'aria-expanded': open, 'aria-controls': open ? id : undefined },
+    panel: { ref: panel, id },
+  }
+}
