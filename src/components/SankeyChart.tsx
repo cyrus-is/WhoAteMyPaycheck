@@ -21,9 +21,7 @@ interface SankeyChartProps {
   data: SankeyData
   /** Called with the flow or node clicked, to list its transactions */
   onSelect?: (pick: ChartPick) => void
-  /** The id of the category or group drawn opened into its parts */
-  expanded?: string | null
-  /** Called with the category or group clicked, to open it into its parts or close it */
+  /** Called with the category or group clicked that opens, to open it into its parts or close it */
   onToggle?: (nodeId: string) => void
   /**
    * Optional budget overlay: maps category name (e.g. "Groceries") to monthly budgeted amount.
@@ -42,6 +40,7 @@ interface D3Node extends SankeyNodeMinimal<D3Node, D3Link> {
   kind?: NodeKind
   topVendors?: VendorTotal[]
   transactionIds?: string[]
+  opens?: boolean
 }
 
 interface TooltipState {
@@ -58,6 +57,8 @@ interface D3Link extends SankeyLinkMinimal<D3Node, D3Link> {
 }
 
 const WIDTH = 900
+/** With a category open there are four columns, so it is drawn wider, and shrunk to fit if it must */
+const OPEN_WIDTH = 1200
 /** The least height: the chart grows taller when a column holds more nodes than fit */
 const HEIGHT = 500
 const MARGIN = { top: 10, right: 160, bottom: 10, left: 160 }
@@ -76,14 +77,14 @@ const COMPACT_BELOW = 600
 const COMPACT_MARGIN = { top: 10, right: 2, bottom: 10, left: 2 }
 const COMPACT_NODE_PADDING = 20
 
-export function SankeyChart({ data, onSelect, expanded = null, onToggle, budgetOverlay }: SankeyChartProps) {
+export function SankeyChart({ data, onSelect, onToggle, budgetOverlay }: SankeyChartProps) {
   const svgRef = useRef<SVGSVGElement>(null)
   const [wrap, setWrap] = useState<HTMLDivElement | null>(null)
   const tooltipRef = useRef<HTMLDivElement>(null)
   const [tooltip, setTooltip] = useState<TooltipState | null>(null)
   const available = useElementWidth(wrap)
   const compact = available !== null && available > 0 && available < COMPACT_BELOW
-  const drawWidth = compact ? available : WIDTH
+  const drawWidth = compact ? available : data.opened !== undefined ? OPEN_WIDTH : WIDTH
   const margin = compact ? COMPACT_MARGIN : MARGIN
   const nodePadding = compact ? COMPACT_NODE_PADDING : NODE_PADDING
   // On a phone every node no flow leaves, such as Left over, goes in the last column, where there's
@@ -129,6 +130,7 @@ export function SankeyChart({ data, onSelect, expanded = null, onToggle, budgetO
       kind: n.kind,
       topVendors: n.topVendors,
       transactionIds: n.transactionIds,
+      opens: n.opens,
     }))
 
     // Links reference nodes by string ID (nodeId accessor below must match)
@@ -155,6 +157,7 @@ export function SankeyChart({ data, onSelect, expanded = null, onToggle, budgetO
       nodes: sankeyNodes,
       links: sankeyLinks,
     })
+    const opened = nodes.find((d) => d.id === data.opened)
     if (compact) {
       // Measured as they'll be drawn, then gone before anything else is
       const probe = svg.append('text').attr('font-size', '12px')
@@ -166,14 +169,13 @@ export function SankeyChart({ data, onSelect, expanded = null, onToggle, budgetO
       // An opened category is alone in its column here, a narrow gap after the middle node: laid
       // level with the flow into it, that flow runs straight, and its parts' flows bend across the
       // wide gap after it instead. A wide flow bent across a narrow gap spills past its ends
-      for (const d of nodes) {
-        const into = d.targetLinks ?? []
-        if (d.kind !== 'category' || !d.sourceLinks?.length || into.length !== 1) continue
+      const into = opened?.targetLinks ?? []
+      if (opened && into.length === 1) {
         const shift = (into[0].y0 ?? 0) - (into[0].y1 ?? 0)
-        d.y0 = (d.y0 ?? 0) + shift
-        d.y1 = (d.y1 ?? 0) + shift
+        opened.y0 = (opened.y0 ?? 0) + shift
+        opened.y1 = (opened.y1 ?? 0) + shift
+        sankeyLayout.update({ nodes, links })
       }
-      sankeyLayout.update({ nodes, links })
     }
 
     const g = svg
@@ -202,12 +204,9 @@ export function SankeyChart({ data, onSelect, expanded = null, onToggle, budgetO
       })
       .each(function (d) {
         if (!onSelect || !d.transactionIds?.length) return
-        const target = d.target as D3Node
-        const pick = { source: (d.source as D3Node).id, target: target.id }
-        // Mouse only, but for the flow into a category that opens: any other lists the same rows as
-        // the node it ends or starts at, which the keyboard reaches
-        const keyboard = onToggle !== undefined && target.kind === 'category'
-        makeButton(this, () => onSelect(pick), keyboard ? { name: listName(d.transactionIds.length, target.label), key: `flow:${pick.source}>${pick.target}` } : undefined)
+        // Mouse only: each flow lists the same rows as the node it ends or starts at, which the keyboard reaches
+        const pick = { source: (d.source as D3Node).id, target: (d.target as D3Node).id }
+        makeButton(this, () => onSelect(pick))
       })
       .append('title')
       .text((d) => {
@@ -304,10 +303,10 @@ export function SankeyChart({ data, onSelect, expanded = null, onToggle, budgetO
       })
       .on('mouseleave', () => setTooltip(null))
       .each(function (d) {
-        if (onToggle && d.kind === 'category') {
+        if (onToggle && d.opens) {
           // Opens into its parts, and closes again. The chart is drawn anew under the pointer, so
           // the node it was over never hears it leave: its tooltip goes with the click
-          const open = d.id === expanded
+          const open = d === opened
           const toggle = () => {
             setTooltip(null)
             onToggle(d.id)
@@ -317,7 +316,9 @@ export function SankeyChart({ data, onSelect, expanded = null, onToggle, budgetO
           return
         }
         if (!onSelect || !d.transactionIds?.length) return
-        makeButton(this, () => onSelect({ source: d.id }), { name: listName(d.transactionIds.length, d.label), key: `node:${d.id}` })
+        // A part is named with what it's part of, as a part may share its category's name
+        const within = d.targetLinks?.some((l) => l.source === opened) ? `${opened?.label}: ` : ''
+        makeButton(this, () => onSelect({ source: d.id }), { name: listName(d.transactionIds.length, within + d.label), key: `node:${d.id}` })
       })
 
     // Node labels
@@ -330,15 +331,13 @@ export function SankeyChart({ data, onSelect, expanded = null, onToggle, budgetO
       .attr('font-style', labelStyle)
     if (compact) {
       const columns = [...new Set(nodes.map((d) => d.x0 ?? 0))].sort((a, b) => a - b)
-      const inColumn = (d: D3Node) => nodes.filter((n) => n.x0 === d.x0).length
       labels.attr('font-size', '12px').each(function (d) {
-        placeCompactLabel(this, d, columns, inColumn(d) === 1 ? innerHeight : undefined)
+        placeCompactLabel(this, d, columns)
       })
     } else {
       // A label sits after its node, but the last column's sits before it. With a category opened,
       // every label sits after its node, so the categories' and their parts' don't share a gap
-      const opened = nodes.some((d) => d.kind === 'part')
-      const after = (d: D3Node) => opened || (d.x0 ?? 0) < innerWidth / 2
+      const after = (d: D3Node) => opened !== undefined || (d.x0 ?? 0) < innerWidth / 2
       labels
         .attr('x', (d) => (after(d) ? (d.x1 ?? 0) + 6 : (d.x0 ?? 0) - 6))
         .attr('y', (d) => ((d.y1 ?? 0) + (d.y0 ?? 0)) / 2)
@@ -351,7 +350,7 @@ export function SankeyChart({ data, onSelect, expanded = null, onToggle, budgetO
       const again = [...svgRef.current.querySelectorAll<SVGElement>('[data-key]')].find((el) => el.getAttribute('data-key') === focused)
       again?.focus({ preventScroll: true })
     }
-  }, [data, drawWidth, compact, innerHeight, budgetOverlay, onSelect, onToggle, expanded, margin, nodePadding])
+  }, [data, drawWidth, compact, innerHeight, budgetOverlay, onSelect, onToggle, margin, nodePadding])
 
   if (data.nodes.length === 0) return null
 
@@ -439,7 +438,7 @@ export function SankeyChart({ data, onSelect, expanded = null, onToggle, budgetO
       {onSelect && (
         <p className="date-filter__label sankey-hint">
           {onToggle
-            ? "Click a category to see what's in it, or a flow to list its transactions below."
+            ? "Click a flow or a category to list its transactions. A category also opens to show what's in it."
             : 'Click a flow or a category to list its transactions.'}
         </p>
       )}

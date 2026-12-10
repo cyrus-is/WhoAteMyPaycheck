@@ -102,6 +102,14 @@ describe('useChart', () => {
     const hidden = new Set<string>()
     const parts = (chart: { data: { nodes: { id: string; kind?: string }[] } | null }) =>
       chart.data!.nodes.filter((n) => n.kind === 'part').map((n) => n.id)
+    // Each category of two parts, so each opens
+    const rows = [
+      tx('pay', 'ZQX PAYROLL', 3000, 'credit', 'Income', 'Payroll'),
+      tx('groc', 'CORNER GROCER', 200, 'debit', 'Groceries', 'Supermarket'),
+      tx('deli', 'CORNER DELI', 20, 'debit', 'Groceries', 'Specialty Food'),
+      tx('shop', 'QWZX GADGET HUT', 120, 'debit', 'Shopping', 'Electronics'),
+      tx('shirt', 'SHIRT SHED', 40, 'debit', 'Shopping', 'Clothing'),
+    ]
 
     function renderOpenable(initial: { lens: LensId; rows: Transaction[] }) {
       return renderHook(({ lens, rows: shown }) => useChart({ loaded: true, rows: shown, overrides, lens, hidden, tax: NO_TAX }), {
@@ -115,10 +123,10 @@ describe('useChart', () => {
       const toggle = result.current.toggle
       act(() => toggle('cat:Shopping'))
       expect(result.current.expanded).toBe('cat:Shopping')
-      expect(parts(result.current)).toEqual(['sub:Shopping/Shopping'])
+      expect(parts(result.current)).toEqual(['sub:Shopping/Electronics', 'sub:Shopping/Clothing'])
       act(() => result.current.toggle('cat:Groceries'))
       expect(result.current.expanded).toBe('cat:Groceries')
-      expect(parts(result.current)).toEqual(['sub:Groceries/Groceries'])
+      expect(parts(result.current)).toEqual(['sub:Groceries/Supermarket', 'sub:Groceries/Specialty Food'])
       act(() => result.current.toggle('cat:Groceries'))
       expect(result.current.expanded).toBeNull()
       expect(parts(result.current)).toEqual([])
@@ -136,14 +144,17 @@ describe('useChart', () => {
       expect(result.current.expanded).toBeNull()
     })
 
-    it("closes it once the chart doesn't have it, and keeps it closed when it's back", () => {
-      const { result, rerender } = renderOpenable({ lens: 'spending', rows })
-      act(() => result.current.toggle('cat:Shopping'))
-      rerender({ lens: 'spending', rows: rows.filter((tx) => tx.id !== 'shop') })
-      expect(result.current.expanded).toBeNull()
-      rerender({ lens: 'spending', rows })
-      expect(result.current.expanded).toBeNull()
-      expect(parts(result.current)).toEqual([])
+    it("closes it once the chart doesn't have it, or it has only one part, and keeps it closed when it's back", () => {
+      for (const gone of [['shop', 'shirt'], ['shop']]) {
+        const { result, rerender } = renderOpenable({ lens: 'spending', rows })
+        act(() => result.current.toggle('cat:Shopping'))
+        rerender({ lens: 'spending', rows: rows.filter((tx) => !gone.includes(tx.id)) })
+        expect(result.current.expanded).toBeNull()
+        expect(parts(result.current)).toEqual([])
+        rerender({ lens: 'spending', rows })
+        expect(result.current.expanded).toBeNull()
+        expect(parts(result.current)).toEqual([])
+      }
     })
   })
 

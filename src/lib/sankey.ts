@@ -26,6 +26,8 @@ export interface SankeyNode {
   topVendors?: VendorTotal[]
   /** The transactions the node is made of, so clicking it can list them */
   transactionIds?: string[]
+  /** Set on a category or group: whether it opens into more than one part, so is worth opening */
+  opens?: boolean
 }
 
 export interface SankeyLink {
@@ -47,6 +49,8 @@ export interface SankeyData {
   totalDeductible?: number
   /** Set when rendering a Tax lens — sum of Non-Deductible node */
   totalNonDeductible?: number
+  /** The id of the category or group drawn opened into its parts, if one is */
+  opened?: string
 }
 
 export interface SankeyOptions {
@@ -59,8 +63,9 @@ export interface SankeyOptions {
   /** Node colors by node name, over the categories' own: a view's colors for its groups */
   colors?: Record<string, string>
   /**
-   * The id of the category or group drawn opened into its parts, in a column after it: a
-   * category's subcategories, or the categories in a view's group
+   * The id of the category or group to draw opened into its parts, in a column after it: a
+   * category's subcategories, or the categories in a view's group. One with a single part isn't
+   * opened, as it would only be drawn again.
    */
   expand?: string | null
 }
@@ -170,23 +175,28 @@ export function buildSankeyData(
     links.push({ source: SHORTFALL, target: hub, value })
   }
 
+  let opened: string | undefined
   for (const node of spending) {
     const id = `cat:${node.name}`
-    const kind = node.name === UNSORTED ? 'unsorted' : 'category'
+    const unsorted = node.name === UNSORTED
     const color = nodeColors[node.name] ?? OTHER_COLOR
-    nodes.push({
-      id, label: categoryLabel(node.name), value: node.amount, color, kind,
-      topVendors: topVendors(node.rows, overrides), transactionIds: node.ids,
-    })
-    links.push({ source: hub, target: id, value: node.amount, transactionIds: node.ids })
-    if (id !== expand || kind !== 'category') continue
     // A group opens into its categories, in their own colors; a category into its subcategories, in its color
     const grouped = node.rows.some((tx) => groups[tx.id] !== undefined)
-    for (const part of partsOf(node, grouped, overrides)) {
-      const partId = `sub:${node.name}/${part.name}`
+    const parts = unsorted ? [] : partsOf(node, grouped, overrides)
+    nodes.push({
+      id, label: categoryLabel(node.name), value: node.amount, color, kind: unsorted ? 'unsorted' : 'category',
+      topVendors: topVendors(node.rows, overrides), transactionIds: node.ids, ...(unsorted ? {} : { opens: parts.length > 1 }),
+    })
+    links.push({ source: hub, target: id, value: node.amount, transactionIds: node.ids })
+    if (id !== expand || parts.length < 2) continue
+    opened = id
+    for (const part of parts) {
+      const partId = partIdOf(id, part.name)
+      // A group's rows not sorted yet are drawn as Not sorted yet is
+      const kind = part.name === UNSORTED ? 'unsorted' : 'part'
       nodes.push({
         id: partId, label: categoryLabel(part.name), value: part.amount, color: grouped ? nodeColors[part.name] ?? OTHER_COLOR : color,
-        kind: 'part', topVendors: topVendors(part.rows, overrides), transactionIds: part.ids,
+        kind, topVendors: topVendors(part.rows, overrides), transactionIds: part.ids,
       })
       links.push({ source: id, target: partId, value: part.amount, transactionIds: part.ids })
     }
@@ -198,7 +208,12 @@ export function buildSankeyData(
     links.push({ source: hub, target: LEFT_OVER, value })
   }
 
-  return { nodes, links, totalIncome: cameIn, totalExpenses: wentOut }
+  return { nodes, links, totalIncome: cameIn, totalExpenses: wentOut, ...(opened === undefined ? {} : { opened }) }
+}
+
+/** A part's id: the opened node's name, then the part's */
+function partIdOf(nodeId: string, part: string): string {
+  return `sub:${nodeId.slice('cat:'.length)}/${part}`
 }
 
 /** A node of spending: its total, and the rows it's drawn from */
@@ -261,7 +276,8 @@ function incomeSources(income: Transaction[], cameIn: number): IncomeSource[] {
  * list names them: a row with no subcategory, or one the list doesn't have (Simple mode's and older
  * visits' own words), is under the category's own name, and so is a row corrected to this category
  * from another. Each part nets its refunds. Refunds past a part's purchases come off the other
- * parts, biggest first, as they come off the category's total, and leave that part undrawn.
+ * parts in proportion to their size, as they come off the category's total, and leave that part
+ * undrawn: each other part keeps its share of the total, so none is wiped out by another's refunds.
  */
 function partsOf(node: DrawnSpending, grouped: boolean, overrides: Record<string, string>): DrawnSpending[] {
   const byPart = new Map<string, Transaction[]>()
@@ -276,20 +292,37 @@ function partsOf(node: DrawnSpending, grouped: boolean, overrides: Record<string
     const sub = override === undefined || override === tx.category ? tx.subcategory : ''
     push(byPart, normalizeSubcategory(category, sub || category), tx)
   }
+  // In cents, so the parts add up to the cent
   const parts = [...byPart].map(([name, rows]) => ({
     name,
-    amount: toCents(rows.reduce((sum, tx) => sum + spendingAmount(tx, displayCategory(tx, overrides)), 0)),
+    cents: Math.round(rows.reduce((sum, tx) => sum + spendingAmount(tx, displayCategory(tx, overrides)), 0) * 100),
     rows,
-    ids: rows.map((tx) => tx.id),
   }))
-  let excess = toCents(parts.reduce((sum, part) => sum - Math.min(0, part.amount), 0))
-  const drawn = parts.filter((part) => part.amount > 0).sort((a, b) => b.amount - a.amount)
-  for (const part of drawn) {
-    const taken = Math.min(part.amount, excess)
-    part.amount = toCents(part.amount - taken)
-    excess = toCents(excess - taken)
+  const total = parts.reduce((sum, part) => sum + part.cents, 0)
+  const drawn = parts.filter((part) => part.cents > 0)
+  const owed = drawn.reduce((sum, part) => sum + part.cents, 0)
+  // Each part's share of the total, rounded down, and the cents left to the biggest remainders
+  const shares = drawn.map((part) => (part.cents * total) / owed)
+  const cents = shares.map(Math.floor)
+  let left = total - cents.reduce((sum, c) => sum + c, 0)
+  for (const i of shares.map((_, i) => i).sort((a, b) => (shares[b] - cents[b]) - (shares[a] - cents[a]))) {
+    if (left <= 0) break
+    cents[i] += 1
+    left -= 1
   }
-  return inChartOrder(drawn.filter((part) => part.amount > 0), (part) => part.name, (part) => part.amount)
+  const scaled = drawn
+    .map((part, i) => ({ name: part.name, amount: cents[i] / 100, rows: part.rows, ids: part.rows.map((tx) => tx.id) }))
+    .filter((part) => part.amount > 0)
+  return inChartOrder(scaled, (part) => part.name, (part) => part.amount)
+}
+
+/**
+ * Whether a clicked node or flow is the given category or group, a flow into or out of it, or one
+ * of the parts it opened into
+ */
+export function pickWithin(pick: ChartPick, nodeId: string): boolean {
+  const part = partIdOf(nodeId, '')
+  return [pick.source, pick.target].some((id) => id !== undefined && (id === nodeId || id.startsWith(part)))
 }
 
 /** The five vendors the rows spent most at, net of refunds */

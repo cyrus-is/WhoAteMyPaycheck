@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { buildSankeyData, flowLabel, largestColumn, rowsOf, sankeyLayoutHeight } from './sankey'
+import { buildSankeyData, flowLabel, largestColumn, pickWithin, rowsOf, sankeyLayoutHeight } from './sankey'
 import type { SankeyData, SankeyNode } from './sankey'
 import type { Transaction } from './types'
 import { flowTotals, toCents } from './spending'
@@ -75,7 +75,29 @@ describe('buildSankeyData — a category opened into its parts', () => {
     // Nothing else changes: the parts come after their category, not from the middle node
     expect(data.links.filter((l) => l.source === 'hub:income').map((l) => l.target)).toEqual(['cat:Dining', 'cat:Transport', 'leftover'])
     expect([data.totalIncome, data.totalExpenses]).toEqual([5000, 290])
-    expect(buildSankeyData(txns, {}).nodes.some((n) => n.kind === 'part')).toBe(false)
+    expect(data.opened).toBe('cat:Dining')
+    const closed = buildSankeyData(txns, {})
+    expect(closed.nodes.some((n) => n.kind === 'part')).toBe(false)
+    expect(closed.opened).toBeUndefined()
+  })
+
+  it("says which categories open: those of more than one part, as Simple mode's words and a bank's labels fold into one", () => {
+    const txns = [
+      INCOME_TX,
+      makeTx({ id: 'tx-1', category: 'Dining', subcategory: 'Restaurant', amount: 80 }),
+      makeTx({ id: 'tx-2', category: 'Dining', subcategory: 'Food Delivery', amount: 150 }),
+      // Simple mode's own words
+      makeTx({ id: 'tx-3', category: 'Housing', subcategory: 'my rent', amount: 900 }),
+      makeTx({ id: 'tx-4', category: 'Housing', subcategory: 'flat', amount: 100 }),
+      // A bank's label, with no subcategory
+      makeTx({ id: 'tx-5', category: 'Transport', subcategory: '', amount: 60 }),
+      makeTx({ id: 'tx-6', category: 'Other', subcategory: '', amount: 10 }),
+    ]
+    const data = buildSankeyData(txns, {})
+    const opens = Object.fromEntries(data.nodes.filter((n) => n.opens !== undefined).map((n) => [n.label, n.opens]))
+    expect(opens).toEqual({ Dining: true, Housing: false, Transport: false })
+    // One that doesn't is never drawn opened
+    for (const expand of ['cat:Housing', 'cat:Transport']) expect(buildSankeyData(txns, {}, { expand })).toEqual(data)
   })
 
   it('adds up its parts to the category, and puts rows of the same subcategory together', () => {
@@ -102,26 +124,30 @@ describe('buildSankeyData — a category opened into its parts', () => {
     expect(data.nodes.find((n) => n.id === 'sub:Shopping/Electronics')?.transactionIds).toEqual(['tx-1', 'tx-2'])
   })
 
-  it("takes a part's refunds past its purchases from the other parts, so they still add up to the category", () => {
+  it("takes a part's refunds past its purchases from the other parts in proportion, so they still add up to the category", () => {
     const txns = [
       INCOME_TX,
       makeTx({ id: 'e', category: 'Shopping', subcategory: 'Electronics', amount: 100 }),
+      makeTx({ id: 'o', category: 'Shopping', subcategory: 'Online Retail', amount: 30 }),
       makeTx({ id: 'c', category: 'Shopping', subcategory: 'Clothing', amount: 10 }),
-      makeTx({ id: 'c-back', category: 'Shopping', subcategory: 'Clothing', amount: 60, type: 'credit' }),
+      makeTx({ id: 'c-back', category: 'Shopping', subcategory: 'Clothing', amount: 130, type: 'credit' }),
     ]
     const data = buildSankeyData(txns, {}, { expand: 'cat:Shopping' })
-    expect(data.nodes.find((n) => n.id === 'cat:Shopping')?.value).toBe(50)
-    expect(partsOf(data, 'cat:Shopping')).toEqual({ Electronics: 50 })
+    expect(data.nodes.find((n) => n.id === 'cat:Shopping')?.value).toBe(10)
+    // Each keeps its share: 100 and 30 of 130, to the cent, the cent left over to the bigger remainder
+    expect(partsOf(data, 'cat:Shopping')).toEqual({ Electronics: 7.69, 'Online Retail': 2.31 })
+    expect(sum(parts(data, 'cat:Shopping'))).toBe(10)
     // The flows out of the category carry what flows in, so d3 draws it no taller than its flow
     const into = data.links.find((l) => l.target === 'cat:Shopping')!.value
     expect(sum(parts(data, 'cat:Shopping'))).toBe(into)
+    // And each still lists its rows
+    expect(data.nodes.find((n) => n.id === 'sub:Shopping/Electronics')?.transactionIds).toEqual(['e'])
+    expect(data.nodes.find((n) => n.id === 'sub:Shopping/Online Retail')?.transactionIds).toEqual(['o'])
 
-    // Biggest first, until they're used up
-    const more = [...txns, makeTx({ id: 'o', category: 'Shopping', subcategory: 'Online Retail', amount: 30 }),
-      makeTx({ id: 'c-back-2', category: 'Shopping', subcategory: 'Clothing', amount: 70, type: 'credit' })]
-    const opened = buildSankeyData(more, {}, { expand: 'cat:Shopping' })
-    expect(partsOf(opened, 'cat:Shopping')).toEqual({ 'Online Retail': 10 })
-    expect(opened.nodes.find((n) => n.id === 'cat:Shopping')?.value).toBe(10)
+    // With one part left, the category has nothing more to show, so it doesn't open
+    const one = buildSankeyData(txns.filter((tx) => tx.id !== 'o').map((tx) => (tx.id === 'c-back' ? { ...tx, amount: 60 } : tx)), {}, { expand: 'cat:Shopping' })
+    expect(one.nodes.find((n) => n.id === 'cat:Shopping')).toMatchObject({ value: 50, opens: false })
+    expect(one.opened).toBeUndefined()
   })
 
   it("folds a subcategory the fixed list doesn't have, as Simple mode and older visits gave, into the category's own name", () => {
@@ -138,9 +164,14 @@ describe('buildSankeyData — a category opened into its parts', () => {
   })
 
   it("drops a corrected row's subcategory, which belonged to the app's category", () => {
-    const txns = [INCOME_TX, makeTx({ id: 'tx-1', category: 'Dining', subcategory: 'Coffee Shop', amount: 40 })]
-    expect(partsOf(buildSankeyData(txns, { 'tx-1': 'Groceries' }, { expand: 'cat:Groceries' }), 'cat:Groceries')).toEqual({ Groceries: 40 })
-    expect(partsOf(buildSankeyData(txns, { 'tx-1': 'Dining' }, { expand: 'cat:Dining' }), 'cat:Dining')).toEqual({ 'Coffee Shop': 40 })
+    const txns = [
+      INCOME_TX,
+      makeTx({ id: 'tx-1', category: 'Dining', subcategory: 'Coffee Shop', amount: 40 }),
+      makeTx({ id: 'tx-2', category: 'Dining', subcategory: 'Restaurant', amount: 10 }),
+      makeTx({ id: 'tx-3', category: 'Groceries', subcategory: 'Supermarket', amount: 10 }),
+    ]
+    expect(partsOf(buildSankeyData(txns, { 'tx-1': 'Groceries' }, { expand: 'cat:Groceries' }), 'cat:Groceries')).toEqual({ Groceries: 40, Supermarket: 10 })
+    expect(partsOf(buildSankeyData(txns, { 'tx-1': 'Dining' }, { expand: 'cat:Dining' }), 'cat:Dining')).toEqual({ 'Coffee Shop': 40, Restaurant: 10 })
   })
 
   it("gives each part its own top vendors", () => {
@@ -193,8 +224,11 @@ describe('buildSankeyData — a category opened into its parts', () => {
     const groups = taxGroups(rows, {}, [{ id: 'd', taxArea: 'schedule-c', ambiguous: false }, { id: 'u', taxArea: 'schedule-c', ambiguous: false }], {})
     const area = buildSankeyData(rows, {}, { groups, expand: 'cat:Business Expenses' })
     expect(partsOf(area, 'cat:Business Expenses')).toEqual({ Dining: 80, 'Not sorted yet': 70 })
-    const category = buildSankeyData(rows, {}, { groups, expand: 'cat:Groceries' })
-    expect(partsOf(category, 'cat:Groceries')).toEqual({ Supermarket: 50 })
+    // Its rows not sorted yet are drawn as Not sorted yet is
+    expect(parts(area, 'cat:Business Expenses').map((n) => n.kind)).toEqual(['part', 'unsorted'])
+    const more = [...rows, makeTx({ id: 'g2', category: 'Groceries', subcategory: 'Specialty Food', amount: 20 })]
+    const category = buildSankeyData(more, {}, { groups, expand: 'cat:Groceries' })
+    expect(partsOf(category, 'cat:Groceries')).toEqual({ Supermarket: 50, 'Specialty Food': 20 })
   })
 })
 
@@ -412,6 +446,21 @@ describe('buildSankeyData — the rows behind each node and flow', () => {
     ], {})
     expect([...(nodeIds(data, 'income-other') ?? [])].sort()).toEqual(['div', 'gift', 'int'])
     expect([...(linkIds(data, 'income-other', 'hub:income') ?? [])].sort()).toEqual(['div', 'gift', 'int'])
+  })
+})
+
+describe('pickWithin', () => {
+  it('says whether a pick is a node, a flow into or out of it, or one of its parts', () => {
+    const node = 'cat:Dining'
+    expect(pickWithin({ source: 'cat:Dining' }, node)).toBe(true)
+    expect(pickWithin({ source: 'hub:income', target: 'cat:Dining' }, node)).toBe(true)
+    expect(pickWithin({ source: 'sub:Dining/Coffee Shop' }, node)).toBe(true)
+    expect(pickWithin({ source: 'cat:Dining', target: 'sub:Dining/Coffee Shop' }, node)).toBe(true)
+    expect(pickWithin({ source: 'cat:Housing' }, node)).toBe(false)
+    expect(pickWithin({ source: 'income:Salary', target: 'hub:income' }, node)).toBe(false)
+    // A category whose name starts the same isn't it
+    expect(pickWithin({ source: 'cat:Dining Out' }, node)).toBe(false)
+    expect(pickWithin({ source: 'sub:Dining Out/Bar' }, node)).toBe(false)
   })
 })
 

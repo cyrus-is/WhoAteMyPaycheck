@@ -33,7 +33,7 @@ interface Opened {
  * redrawn when something else on the page changes.
  *
  * One category or group at a time is opened into its parts (`toggle`). It isn't kept: it's
- * closed when the view changes, or once the chart no longer has it.
+ * closed when the view changes, or once the chart no longer opens it.
  */
 export function useChart({ loaded, rows, overrides, lens, hidden, tax }: ChartInput) {
   const { taxResults, taxOverrides } = tax
@@ -53,9 +53,10 @@ export function useChart({ loaded, rows, overrides, lens, hidden, tax }: ChartIn
   )
 
   // Closed, not hidden, so it doesn't open again with a view or a chart that has it again
-  if (opened !== null && (expanded === null || !data?.nodes.some((n) => n.id === expanded))) setOpened(null)
+  if (opened !== null && data?.opened !== expanded) setOpened(null)
 
-  // Kept the same between renders in a view: the chart redraws whenever its onToggle changes
+  // Kept the same between renders in a view, as the chart's onToggle is built from it: the chart
+  // is drawn anew whenever that changes, which would otherwise be on every render of the page
   const toggle = useCallback(
     (id: string) => setOpened((now) => (now?.lens === lens && now.id === id ? null : { lens, id })),
     [lens],

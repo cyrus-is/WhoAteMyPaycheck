@@ -54,8 +54,15 @@ describe('lensChart', () => {
 
   it('opens the node given into its parts, in each view', () => {
     const parts = (chart: SankeyData) => chart.nodes.filter((n) => n.kind === 'part').map((n) => [n.id, n.value])
-    expect(parts(lensChart('spending', rows, {}, NOTHING_HIDDEN, NO_TAX, 'cat:Groceries'))).toEqual([['sub:Groceries/Groceries', 200]])
-    expect(parts(lensChart('essentials', rows, {}, NOTHING_HIDDEN, NO_TAX, 'cat:Easy Cut'))).toEqual([['sub:Easy Cut/Dining', 30]])
+    const more = [
+      ...rows.map((row) => (row.id === 'groc' ? { ...row, subcategory: 'Supermarket' } : row)),
+      tx('deli', 'CORNER DELI', 20, 'debit', 'Groceries', 'Specialty Food'),
+      tx('film', 'MOVIE HOUSE', 12, 'debit', 'Entertainment'),
+    ]
+    expect(parts(lensChart('spending', more, {}, NOTHING_HIDDEN, NO_TAX, 'cat:Groceries')))
+      .toEqual([['sub:Groceries/Supermarket', 200], ['sub:Groceries/Specialty Food', 20]])
+    expect(parts(lensChart('essentials', more, {}, NOTHING_HIDDEN, NO_TAX, 'cat:Easy Cut')))
+      .toEqual([['sub:Easy Cut/Dining', 30], ['sub:Easy Cut/Entertainment', 12]])
     const results: TaxResult[] = [{ id: 'shop', taxArea: 'schedule-c', ambiguous: false }, { id: 'dine', taxArea: 'schedule-c', ambiguous: false }]
     const tax = lensChart('tax-us', rows, {}, NOTHING_HIDDEN, { results, picks: {} }, 'cat:Business Expenses')
     // The Shopping refund goes with its purchase

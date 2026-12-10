@@ -39,8 +39,8 @@ const MAX_DICT_CHUNK_GZIP_BYTES = 90 * 1024
 // that each stayed within the epsilon. 144818 is CI's measurement of that change (#86). Raised
 // from 144818 for opening a category in the chart: the subcategory list (lib/taxonomy.ts) loads
 // with the chart that opens a category into it, with the chart's code to open and close one,
-// adding about 1.1 KB. Measured on macOS after merging #86 (145630 B), plus the 340 B above.
-const BASELINE_ENTRY_GZIP_BYTES = 145970
+// adding about 1.2 KB. Measured on macOS on top of #86 (145718 B), plus the 340 B above.
+const BASELINE_ENTRY_GZIP_BYTES = 146058
 const MAX_ENTRY_GZIP_GROWTH_BYTES = 2048
 
 function kb(bytes: number): string {
