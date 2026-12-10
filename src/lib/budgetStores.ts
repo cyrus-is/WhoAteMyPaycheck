@@ -1,0 +1,62 @@
+import type { Transaction } from './types'
+import type { RecurringMerchant } from './budget-types'
+import { detectRecurring } from './recurring'
+import { normalizeVendorName } from './normalize'
+import { spendingAmount } from './spending'
+import { groupStores, storeKey } from './storeKey'
+
+/** The stores a budget's spending was at, as its expense lines name them */
+export interface BudgetStores {
+  /** The merchants paid at a regular interval (detectRecurring): each has a line of its own */
+  recurring: RecurringMerchant[]
+  /**
+   * Each row with spending (spendingAmount), by the store it was at: a recurring merchant's name
+   * (normalizeVendorName), or else its store's, whose spellings are one (groupStores)
+   */
+  storeOf: Map<Transaction, string>
+  /** Each store's spellings' keys (storeKey), by its name: the type picked for it is kept by them */
+  keysOf: Map<string, string[]>
+}
+
+/** The stores of a budget's source rows (budgetSource) */
+export function budgetStores(transactions: Transaction[]): BudgetStores {
+  const recurring = detectRecurring(transactions)
+  const recurringNames = new Set(recurring.map((r) => r.merchant))
+  const vendorOf = new Map<Transaction, string>()
+  for (const tx of transactions) {
+    if (spendingAmount(tx, tx.category) !== 0) vendorOf.set(tx, normalizeVendorName(tx.description))
+  }
+  const groups = groupStores([...vendorOf.values()].filter((vendor) => !recurringNames.has(vendor)))
+  const storeOf = new Map<Transaction, string>()
+  const keysOf = new Map<string, string[]>(recurring.map((r) => [r.merchant, [storeKey(r.merchant)]]))
+  for (const [tx, vendor] of vendorOf) {
+    const group = recurringNames.has(vendor) ? undefined : groups.get(vendor)
+    storeOf.set(tx, group?.name ?? vendor)
+    if (group) keysOf.set(group.name, group.keys)
+  }
+  return { recurring, storeOf, keysOf }
+}
+
+/**
+ * The store a budget line's merchant names: the one of that name, else the one with a spelling of
+ * its key, as a budget made from other rows, or loaded from a file, may name it
+ */
+export function storeNamed(stores: BudgetStores, merchant: string): string | undefined {
+  if (stores.keysOf.has(merchant)) return merchant
+  const key = storeKey(merchant)
+  for (const [name, keys] of stores.keysOf) if (keys.includes(key)) return name
+  return undefined
+}
+
+/** The keys a type picked for a budget line's store is kept by: its store's spellings', or its own name's for a store not among the rows */
+export function storeKeys(stores: BudgetStores, merchant: string): string[] {
+  const store = storeNamed(stores, merchant)
+  return store === undefined ? [storeKey(merchant)] : stores.keysOf.get(store)!
+}
+
+/** The rows with spending at the store a budget line's merchant names */
+export function storeRows(stores: BudgetStores, merchant: string): Transaction[] {
+  const store = storeNamed(stores, merchant)
+  if (store === undefined) return []
+  return [...stores.storeOf].filter(([, s]) => s === store).map(([tx]) => tx)
+}

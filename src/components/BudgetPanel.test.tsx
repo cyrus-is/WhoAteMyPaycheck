@@ -7,7 +7,7 @@ function renderEmpty(sampleData: boolean) {
   render(
     <BudgetPanel
       budget={null} comparison={null} canGenerate={false} hasEnoughHistory={false} sampleData={sampleData}
-      onGenerate={noop} onUpdate={noop} onImport={noop} onClear={noop}
+      onGenerate={noop} onUpdate={noop} onRetype={noop} onImport={noop} onClear={noop}
     />,
   )
 }

@@ -24,8 +24,11 @@ export const NO_CORRECTIONS: Corrections = { rows: {}, merchants: {} }
 const STORAGE_KEY = 'whoatemypaycheck:corrections'
 const VERSION = 1
 
-/** A 53-bit string hash (cyrb53), in base 36: a stable key, not a secret. */
-function hash(text: string): string {
+/**
+ * A 53-bit string hash (cyrb53), in base 36: a stable key, not a secret. Kept corrections are found
+ * by it, so it must not change; storeTypes.ts keys the stores' budget types by it too.
+ */
+export function hash(text: string): string {
   let h1 = 0xdeadbeef
   let h2 = 0x41c6ce57
   for (let i = 0; i < text.length; i++) {

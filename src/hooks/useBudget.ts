@@ -1,11 +1,12 @@
 import { useCallback, useMemo, useState } from 'react'
 import type { Transaction } from '../lib/types'
-import type { Budget } from '../lib/budget-types'
+import type { Budget, BudgetComparisonResult, BudgetLineType } from '../lib/budget-types'
 import type { DateRange } from '../lib/dateRange'
-import { generateBudget, compareBudgetToActual, countMonths, budgetSource, budgetOverlay } from '../lib/budget'
+import { generateBudget, compareBudgetToActual, countMonths, budgetSource, budgetOverlay, retypeLine } from '../lib/budget'
+import { budgetStores, storeKeys } from '../lib/budgetStores'
 import { dataRange, localIso } from '../lib/spending'
-import type { BudgetComparisonResult } from '../lib/budget-types'
 import { saveBudget, loadBudget, clearBudget } from '../lib/budgetStorage'
+import { loadStoreTypes, saveStoreTypes, withPick } from '../lib/storeTypes'
 
 export interface BudgetState {
   budget: Budget | null
@@ -16,6 +17,11 @@ export interface BudgetState {
   budgetOverlayMap: Record<string, number> | undefined
   handleGenerateBudget: () => void
   handleUpdateBudget: (updated: Budget) => void
+  /**
+   * Change an expense line's type (retypeLine). A store's line keeps the type picked for the store
+   * in this browser (storeTypes.ts), so that Regenerate Budget keeps it too
+   */
+  handleRetypeLine: (index: number, type: BudgetLineType) => void
   handleImportBudget: (imported: Budget) => void
   handleClearBudget: () => void
 }
@@ -59,7 +65,8 @@ export function useBudget(
     const sourceRange = minDate && maxDate
       ? { start: minDate, end: maxDate }
       : { start: localIso(new Date()), end: localIso(new Date()) }
-    const generated = generateBudget(budgetSource(allTransactions, overrides), sourceRange)
+    // The types picked for stores, as kept now: another tab may have picked one
+    const generated = generateBudget(budgetSource(allTransactions, overrides), sourceRange, loadStoreTypes())
     setBudget(generated)
     saveBudget(generated)
   }, [hasCategorized, allTransactions, overrides, minDate, maxDate])
@@ -68,6 +75,17 @@ export function useBudget(
     setBudget(updated)
     saveBudget(updated)
   }, [])
+
+  const handleRetypeLine = useCallback((index: number, type: BudgetLineType) => {
+    const line = budget?.expenses[index]
+    if (!budget || !line || line.type === type) return
+    const stores = budgetStores(budgetSource(allTransactions, overrides))
+    // A category's line has no store to keep a type for
+    if (line.merchant !== undefined) saveStoreTypes(withPick(loadStoreTypes(), storeKeys(stores, line.merchant), type))
+    const updated = retypeLine(budget, index, type, stores)
+    setBudget(updated)
+    saveBudget(updated)
+  }, [budget, allTransactions, overrides])
 
   const handleImportBudget = useCallback((imported: Budget) => {
     setBudget(imported)
@@ -88,6 +106,7 @@ export function useBudget(
     budgetOverlayMap,
     handleGenerateBudget,
     handleUpdateBudget,
+    handleRetypeLine,
     handleImportBudget,
     handleClearBudget,
   }

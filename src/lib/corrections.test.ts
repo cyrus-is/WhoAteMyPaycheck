@@ -45,6 +45,10 @@ describe('corrections', () => {
     expect(rowHash(tx('tx-1', 'CORNER GROCER', 82.15))).not.toBe(rowHash(tx('tx-2', 'CORNER GROCER', 82.15, 'debit', 6)))
   })
 
+  it('keys a merchant as it always has, so corrections kept before are found', () => {
+    expect(merchantHash(tx('tx-1', 'SQ *CORNER GROCER #0977', 12.5))).toBe('37uo4xqvcn')
+  })
+
   it("groups a merchant by its description's full merchant text, and nothing coarser", () => {
     expect(merchantHash(tx('tx-1', 'SQ *CORNER GROCER', 82.15))).toBe(merchantHash(tx('tx-2', 'CORNER GROCER #0977', 12)))
     const apart = [

@@ -1,5 +1,8 @@
 import { describe, it, expect } from 'vitest'
-import { generateBudget, compareBudgetToActual, countMonths, budgetSource, budgetOverlay, isOverBudget } from './budget'
+import { generateBudget, compareBudgetToActual, countMonths, budgetSource, budgetOverlay, isOverBudget, retypeLine } from './budget'
+import { budgetStores, storeKeys } from './budgetStores'
+import { withPick } from './storeTypes'
+import type { Budget } from './budget-types'
 import type { Transaction } from './types'
 
 let idSeq = 0
@@ -488,5 +491,143 @@ describe('budget math: refunds, overrides, unclassified spending', () => {
     const groceries = compareBudgetToActual(generateBudget([], range), all, {}, range, all).lines.find((l) => l.category === 'Groceries')!
     expect(groceries.avgPerMonth).toBeCloseTo(100, 2)
     expect(groceries.actual).toBeCloseTo(100, 2)
+  })
+})
+
+// ── Store lines: one store's spellings, the types picked for stores, changing a line's type ────────
+
+describe('store lines', () => {
+  const half = { start: '2024-01-01', end: '2024-06-30' }
+  // Six months of small Entertainment spending, a place a month: a Flexible line of $30 (the median)
+  const venues = ['MOVIE HOUSE', 'BOWLING ALLEY', 'ARCADE CITY', 'MINI GOLF', 'ESCAPE ROOM', 'COMEDY CLUB']
+  const fun = [30, 25, 40, 35, 30, 28]
+  const outings = () => venues.map((description, m) => makeTx({ description, amount: fun[m], category: 'Entertainment', date: new Date(2024, m, 12) }))
+  /** A climbing gym's monthly charge: seen only in the last months, it reads as one-time */
+  const gym = (m: number, description = 'PEBBLEWORKS CLIMBING', day = 2) =>
+    makeTx({ description, amount: 89, category: 'Entertainment', date: new Date(2024, m, day) })
+  const rent = () => series({ description: 'QWZX PROPERTY MGMT', amount: 1800, category: 'Housing', date: new Date(2024, 0, 1) }, 6, 30)
+  const flexible = (budget: Budget, category: string) => budget.expenses.find((l) => l.category === category && l.merchant === undefined)
+  const line = (budget: Budget, merchant: string) => budget.expenses.find((l) => l.merchant === merchant)
+  /** The picks after the user picks `type` for the line of `merchant`, as useBudget keeps them */
+  const pick = (txns: Transaction[], merchant: string, type: Budget['expenses'][number]['type']) =>
+    withPick({}, storeKeys(budgetStores(txns), merchant), type)
+
+  it('makes one one-time line of a store the bank spells two ways', () => {
+    const txns = [...outings(), gym(4), gym(5, 'PEBBLEWORKS CLIMBING TACOMA WA')]
+    const oneTime = generateBudget(txns, half).expenses.filter((l) => l.type === 'one-time')
+    expect(oneTime).toEqual([{
+      category: 'Entertainment', merchant: 'PEBBLEWORKS CLIMBING', type: 'one-time', amount: 0, notes: '$178 — excluded from monthly budget',
+    }])
+  })
+
+  it('gives a store picked a monthly type its own line, at what it came to a month it was charged, out of the Flexible line', () => {
+    const txns = [...outings(), gym(4), gym(5)]
+    const budget = generateBudget(txns, half, pick(txns, 'PEBBLEWORKS CLIMBING', 'fixed'))
+    expect(line(budget, 'PEBBLEWORKS CLIMBING')).toEqual({ category: 'Entertainment', merchant: 'PEBBLEWORKS CLIMBING', type: 'fixed', amount: 89, notes: '' })
+    expect(flexible(budget, 'Entertainment')!.amount).toBe(30)
+    expect(budget.expenses.filter((l) => l.type === 'one-time')).toEqual([])
+    expect(budget.totalExpenses).toBe(119)
+
+    // Charged twice in one month: what it came to over the two months it was charged in
+    const twice = [...outings(), gym(4), gym(4, 'PEBBLEWORKS CLIMBING', 20), gym(5)]
+    expect(line(generateBudget(twice, half, pick(twice, 'PEBBLEWORKS CLIMBING', 'variable-discretionary')), 'PEBBLEWORKS CLIMBING'))
+      .toMatchObject({ type: 'variable-discretionary', amount: 133.5 })
+  })
+
+  it("finds the type picked for a store under a spelling it didn't have then", () => {
+    const before = [...outings(), gym(4), gym(5, 'PEBBLEWORKS CLIMBING TACOMA WA')]
+    const picks = pick(before, 'PEBBLEWORKS CLIMBING', 'fixed')
+    const after = [...outings(), gym(4, 'PEBBLEWORKS CLIMBING TACOMA WA'), gym(5, 'PEBBLEWORKS CLIMBING TACOMA WA')]
+    expect(line(generateBudget(after, half, picks), 'PEBBLEWORKS CLIMBING TACOMA')).toMatchObject({ type: 'fixed', amount: 89 })
+  })
+
+  it('sets aside a store picked One-time, a monthly bill or a Flexible purchase, as a store found to be one-time', () => {
+    const txns = [...rent(), ...outings()]
+    expect(line(generateBudget(txns, half), 'QWZX PROPERTY MGMT')!.type).toBe('fixed')
+    const noRent = generateBudget(txns, half, pick(txns, 'QWZX PROPERTY MGMT', 'one-time'))
+    expect(line(noRent, 'QWZX PROPERTY MGMT')).toEqual({
+      category: 'Housing', merchant: 'QWZX PROPERTY MGMT', type: 'one-time', amount: 0, notes: '$10,800 — excluded from monthly budget',
+    })
+    expect(noRent.totalExpenses).toBe(30)
+
+    const noArcade = generateBudget(txns, half, pick(txns, 'ARCADE CITY', 'one-time'))
+    expect(line(noArcade, 'ARCADE CITY')).toMatchObject({ type: 'one-time', amount: 0, notes: '$40 — excluded from monthly budget' })
+    // The Flexible line is the median month of the other five: $25, $28, $30, $30, $35
+    expect(flexible(noArcade, 'Entertainment')!.amount).toBe(30)
+    expect(noArcade.expenses.filter((l) => l.category === 'Entertainment')).toHaveLength(2)
+  })
+
+  it('keeps the type picked for a store when the budget is made again, either way', () => {
+    const txns = [...rent(), ...outings(), gym(4), gym(5)]
+    const first = generateBudget(txns, half)
+    const stores = budgetStores(txns)
+    const gymIndex = first.expenses.findIndex((l) => l.merchant === 'PEBBLEWORKS CLIMBING')
+    const rentIndex = first.expenses.findIndex((l) => l.merchant === 'QWZX PROPERTY MGMT')
+    expect([first.expenses[gymIndex].type, first.expenses[rentIndex].type]).toEqual(['one-time', 'fixed'])
+
+    let picks = withPick({}, storeKeys(stores, 'PEBBLEWORKS CLIMBING'), 'fixed')
+    picks = withPick(picks, storeKeys(stores, 'QWZX PROPERTY MGMT'), 'one-time')
+    const edited = retypeLine(retypeLine(first, gymIndex, 'fixed', stores), rentIndex, 'one-time', stores)
+    const again = generateBudget(txns, half, picks)
+    for (const merchant of ['PEBBLEWORKS CLIMBING', 'QWZX PROPERTY MGMT']) {
+      expect(line(again, merchant)).toMatchObject({ type: line(edited, merchant)!.type, amount: line(edited, merchant)!.amount })
+    }
+    expect(again.totalExpenses).toBe(edited.totalExpenses)
+  })
+})
+
+describe('retypeLine', () => {
+  const half = { start: '2024-01-01', end: '2024-06-30' }
+  const txns = [
+    ...series({ description: 'QWZX PROPERTY MGMT', amount: 1800, category: 'Housing', date: new Date(2024, 0, 1) }, 6, 30),
+    ...[30, 25, 40, 35, 30, 28].map((amount, m) => makeTx({ description: `OUTING ${'ABCDEF'[m]}`, amount, category: 'Entertainment', date: new Date(2024, m, 12) })),
+    makeTx({ description: 'PEBBLEWORKS CLIMBING', amount: 89, category: 'Entertainment', date: new Date(2024, 4, 2) }),
+    makeTx({ description: 'PEBBLEWORKS CLIMBING', amount: 89, category: 'Entertainment', date: new Date(2024, 5, 2) }),
+  ]
+  const stores = budgetStores(txns)
+  const budget = generateBudget(txns, half)
+  const at = (merchant: string | undefined, category?: string) =>
+    budget.expenses.findIndex((l) => l.merchant === merchant && (category === undefined || l.category === category))
+  const gym = at('PEBBLEWORKS CLIMBING')
+  const rent = at('QWZX PROPERTY MGMT')
+  const outings = at(undefined, 'Entertainment')
+
+  it("fills a One-time line made monthly with what its store came to a month it was charged, dropping the app's note", () => {
+    expect(budget.expenses[gym]).toMatchObject({ type: 'one-time', amount: 0, notes: '$178 — excluded from monthly budget' })
+    const changed = retypeLine(budget, gym, 'fixed', stores)
+    expect(changed.expenses[gym]).toEqual({ category: 'Entertainment', merchant: 'PEBBLEWORKS CLIMBING', type: 'fixed', amount: 89, notes: '' })
+    expect(changed.totalExpenses).toBe(budget.totalExpenses + 89)
+    // The rest as they were
+    expect(changed.expenses.filter((_, i) => i !== gym)).toEqual(budget.expenses.filter((_, i) => i !== gym))
+  })
+
+  it('keeps a note the user wrote', () => {
+    const noted = { ...budget, expenses: budget.expenses.map((l, i) => (i === gym ? { ...l, notes: 'started in May' } : l)) }
+    expect(retypeLine(noted, gym, 'variable-predictable', stores).expenses[gym]).toMatchObject({ amount: 89, notes: 'started in May' })
+  })
+
+  it('sets the amount of a line made One-time aside, keeping its note', () => {
+    const noted = { ...budget, expenses: budget.expenses.map((l, i) => (i === rent ? { ...l, notes: 'lease ends in July' } : l)) }
+    const changed = retypeLine(noted, rent, 'one-time', stores)
+    expect(changed.expenses[rent]).toMatchObject({ type: 'one-time', amount: 0, notes: 'lease ends in July' })
+    expect(changed.totalExpenses).toBe(budget.totalExpenses - 1800)
+  })
+
+  it('changes only the type between monthly types', () => {
+    const changed = retypeLine(budget, rent, 'variable-discretionary', stores)
+    expect(changed.expenses[rent]).toEqual({ ...budget.expenses[rent], type: 'variable-discretionary' })
+    expect(changed.totalExpenses).toBe(budget.totalExpenses)
+    expect(retypeLine(budget, rent, 'fixed', stores)).toBe(budget)
+  })
+
+  it("gives a category's line made monthly again its Flexible amount, without stores that have lines of their own", () => {
+    const aside = retypeLine(budget, outings, 'one-time', stores)
+    expect(aside.totalExpenses).toBe(1800)
+    expect(retypeLine(aside, outings, 'variable-discretionary', stores).expenses[outings]).toEqual(budget.expenses[outings])
+  })
+
+  it("budgets $0 for a store that isn't in the rows, to be typed in", () => {
+    const imported = { ...budget, expenses: [{ category: 'Health', merchant: 'NOT IN THESE ROWS', type: 'one-time' as const, amount: 0, notes: '' }] }
+    expect(retypeLine(imported, 0, 'fixed', stores).expenses[0]).toMatchObject({ type: 'fixed', amount: 0 })
   })
 })

@@ -1,14 +1,19 @@
-import { useState } from 'react'
 import { decodeEntities } from '../lib/htmlEntities'
 import { categoryLabel } from '../lib/classification'
 import type { Budget, BudgetLine, BudgetLineType } from '../lib/budget-types'
 import { formatMoney } from '../lib/money'
+import { EditableAmount } from './EditableAmount'
+import { EditableNotes } from './EditableNotes'
+import { LineTypeSelect } from './LineTypeSelect'
 
 interface BudgetTableProps {
   budget: Budget
   onUpdate: (updated: Budget) => void
+  /** Change an expense line's type (useBudget's handleRetypeLine): it fills in or sets aside the amount, and keeps a store's type for the next budget */
+  onRetype: (index: number, type: BudgetLineType) => void
 }
 
+/** Income lines' types, as a badge */
 const TYPE_LABELS: Record<BudgetLineType, string> = {
   'fixed': 'Fixed',
   'variable-predictable': 'Variable',
@@ -16,107 +21,11 @@ const TYPE_LABELS: Record<BudgetLineType, string> = {
   'one-time': 'One-time',
 }
 
-interface EditableAmountProps {
-  value: number
-  onChange: (value: number) => void
-  disabled?: boolean
-}
-
-function EditableAmount({ value, onChange, disabled }: EditableAmountProps) {
-  const [editing, setEditing] = useState(false)
-  const [raw, setRaw] = useState('')
-
-  if (disabled) {
-    return <span className="budget-amount budget-amount--disabled">—</span>
-  }
-
-  if (editing) {
-    return (
-      <input
-        className="budget-amount-input"
-        type="number"
-        min="0"
-        step="0.01"
-        value={raw}
-        autoFocus
-        onChange={(e) => setRaw(e.target.value)}
-        onBlur={() => {
-          const parsed = parseFloat(raw)
-          if (!isNaN(parsed) && parsed >= 0) {
-            onChange(Math.round(parsed * 100) / 100)
-          }
-          setEditing(false)
-        }}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter') (e.target as HTMLInputElement).blur()
-          if (e.key === 'Escape') setEditing(false)
-        }}
-      />
-    )
-  }
-
-  return (
-    <button
-      className="budget-amount"
-      onClick={() => {
-        setRaw(value.toFixed(2))
-        setEditing(true)
-      }}
-      title="Click to edit"
-    >
-      {formatMoney(value, { cents: true })}
-    </button>
-  )
-}
-
-interface EditableNotesProps {
-  value: string
-  onChange: (value: string) => void
-}
-
-function EditableNotes({ value, onChange }: EditableNotesProps) {
-  const [editing, setEditing] = useState(false)
-  const [raw, setRaw] = useState('')
-
-  if (editing) {
-    return (
-      <input
-        className="budget-notes-input"
-        type="text"
-        value={raw}
-        autoFocus
-        onChange={(e) => setRaw(e.target.value)}
-        onBlur={() => {
-          onChange(raw.trim())
-          setEditing(false)
-        }}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter') (e.target as HTMLInputElement).blur()
-          if (e.key === 'Escape') setEditing(false)
-        }}
-      />
-    )
-  }
-
-  return (
-    <button
-      className="budget-notes"
-      onClick={() => {
-        setRaw(value)
-        setEditing(true)
-      }}
-      title="Click to edit notes"
-    >
-      {value || <span className="budget-notes--empty">add note…</span>}
-    </button>
-  )
-}
-
 function updateLine(lines: BudgetLine[], index: number, patch: Partial<BudgetLine>): BudgetLine[] {
   return lines.map((l, i) => (i === index ? { ...l, ...patch } : l))
 }
 
-export function BudgetTable({ budget, onUpdate }: BudgetTableProps) {
+export function BudgetTable({ budget, onUpdate, onRetype }: BudgetTableProps) {
   function handleIncomeAmount(index: number, amount: number) {
     const income = updateLine(budget.income, index, { amount })
     const totalIncome = income.reduce((s, l) => s + l.amount, 0)
@@ -190,20 +99,23 @@ export function BudgetTable({ budget, onUpdate }: BudgetTableProps) {
           </tr>
         </thead>
         <tbody>
-          {budget.expenses.map((line, i) => (
-            <tr key={`expense-${i}`} className={`budget-row budget-row--${line.type}`}>
-              <td>{decodeEntities(line.merchant ?? categoryLabel(line.category))}</td>
-              <td><span className="budget-type-badge">{TYPE_LABELS[line.type]}</span></td>
-              <td>
-                <EditableAmount
-                  value={line.amount}
-                  onChange={(v) => handleExpenseAmount(i, v)}
-                  disabled={line.type === 'one-time'}
-                />
-              </td>
-              <td><EditableNotes value={line.notes} onChange={(v) => handleExpenseNotes(i, v)} /></td>
-            </tr>
-          ))}
+          {budget.expenses.map((line, i) => {
+            const name = decodeEntities(line.merchant ?? categoryLabel(line.category))
+            return (
+              <tr key={`expense-${i}`} className={`budget-row budget-row--${line.type}`}>
+                <td>{name}</td>
+                <td><LineTypeSelect name={name} type={line.type} onChange={(type) => onRetype(i, type)} /></td>
+                <td>
+                  <EditableAmount
+                    value={line.amount}
+                    onChange={(v) => handleExpenseAmount(i, v)}
+                    disabled={line.type === 'one-time'}
+                  />
+                </td>
+                <td><EditableNotes value={line.notes} onChange={(v) => handleExpenseNotes(i, v)} /></td>
+              </tr>
+            )
+          })}
         </tbody>
         <tfoot>
           <tr className="budget-total-row">
