@@ -114,8 +114,8 @@ export function Welcome({
               WhoAteMyPaycheck runs entirely in your browser. There&apos;s no account and no tracking, and your files are never uploaded.{' '}
             </span>
             <span className="welcome__narrow">No account and no tracking. </span>
-            If you ask Claude to sort your spending, it sees only each store&apos;s name and the amount. The code is
-            public, so anyone can check.
+            If you ask Claude to sort your spending, it sees only each store&apos;s name, the amount, and whether
+            money went in or out. The code is public, so anyone can check.
             <span className="welcome__wide">
               {' '}<button className="welcome__link" onClick={onHowItWorks}>How it works</button>
             </span>

@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import type { LoadedFile } from '../lib/types'
-import type { CategorizationMode } from '../components/CategorizationModeSelector'
+import type { LoadedFile, Transaction } from '../lib/types'
 import { readCsvFile } from '../lib/readCsv'
 import { detectFormat, parseTransactions } from '../lib/parser'
 import { continueIdsPast, newFileId } from '../lib/ids'
@@ -8,6 +7,7 @@ import { loadMerchantDict } from '../lib/merchantDict'
 import { classifyOffline } from '../lib/classifyOffline'
 import { sameExport, uniqueName } from '../lib/dedupe'
 import { mergeCategorization } from '../lib/mergeCategorization'
+import type { CategorizationAnswer } from '../lib/mergeCategorization'
 import type { SavedVisit } from '../lib/savedVisit'
 import { declinedNotice } from '../lib/claudeRequest'
 import type { CorrectionInfo, Corrections } from '../lib/corrections'
@@ -35,22 +35,22 @@ export interface CategorizationState {
   correctionCount: number
   /** Whether corrections are kept between visits: not for sample data, nor when the browser refuses storage */
   correctionsKept: boolean
-  categorizationMode: CategorizationMode
-  setCategorizationMode: (m: CategorizationMode) => void
-  lastCategorizedMode: CategorizationMode | null
-  modeChanged: boolean
+  /** The rows Claude would be asked about, in every file: not sorted yet, not a transfer, not corrected */
+  forClaude: Transaction[]
+  /** How many of them there are */
   uncategorizedCount: number
-  percentCategorized: number
-  showCategorizeBtn: boolean
   setAppState: (s: AppState) => void
   abortRef: React.MutableRefObject<AbortController | null>
-  handleFiles: (newFiles: File[]) => Promise<void>
+  /** Reads the files and adds them. Gives their rows as read: none if reading failed or a forget cleared them meanwhile */
+  handleFiles: (newFiles: File[]) => Promise<Transaction[]>
   handleRemove: (id: string) => void
   handleClearAll: () => void
   /** Correct one transaction's category, kept for that row in later visits; its original category undoes it */
   handleOverride: (id: string, category: string) => void
   /** Give every transaction of this one's merchant its category, now and in later visits */
   handleRemember: (id: string) => void
+  /** Give every transaction of this one's merchant (its store) `category`, now and in later visits */
+  handleSortStore: (id: string, category: string) => void
   /** Drop this transaction's own correction */
   handleUndo: (id: string) => void
   /** Drop the correction for this transaction's merchant */
@@ -59,12 +59,17 @@ export interface CategorizationState {
   handleForgetAll: () => void
   handleCategorize: () => Promise<void>
   handleCancel: () => void
+  /**
+   * Answers that come with the rows rather than from Claude, as the example's do: given the rows
+   * as they are once the files queued before it have loaded, it answers those it knows
+   */
+  applyAnswers: (answersFor: (rows: Transaction[]) => CategorizationAnswer[]) => void
 }
 
 /**
  * `keepCorrections` false (sample data) applies corrections without keeping them; turning it back
  * on drops those and takes up the kept ones again. `saved` is the visit the page loaded with, whose
- * files and categorization modes it starts from.
+ * files it starts from.
  */
 export function useCategorization(apiKey: string, keepCorrections = true, saved: SavedVisit | null = null): CategorizationState {
   const [files, setFiles] = useState<LoadedFile[]>(() => {
@@ -79,8 +84,6 @@ export function useCategorization(apiKey: string, keepCorrections = true, saved:
   const [storageWorks, setStorageWorks] = useState(true)
   // The corrections as of the latest change, for a change made before the state catches up
   const latest = useRef(corrections)
-  const [categorizationMode, setCategorizationMode] = useState<CategorizationMode>(saved?.categorizationMode ?? 'simple')
-  const [lastCategorizedMode, setLastCategorizedMode] = useState<CategorizationMode | null>(saved?.lastCategorizedMode ?? null)
   const abortRef = useRef<AbortController | null>(null)
   // Counts Clear alls, so files still being read when one comes aren't added after it
   const clears = useRef(0)
@@ -133,29 +136,12 @@ export function useCategorization(apiKey: string, keepCorrections = true, saved:
     (f) => f.parseError !== undefined || ((f.rawRows?.length ?? 0) > 0 && f.transactions.length === 0),
   )
 
-  const nonTransferCount = allTransactions.filter((tx) => tx.category !== 'Transfer').length
-
-  // A row the user has corrected is decided: Claude isn't asked about it
-  const undecided = allTransactions.filter((tx) => tx.category !== 'Transfer' && overrides[tx.id] === undefined)
-  // A mode change matters only while some row is left to ask about: with every row decided there is
-  // nothing to re-categorize, and a correction undone later brings it back
-  const modeChanged =
-    hasCategorized && lastCategorizedMode !== null && lastCategorizedMode !== categorizationMode && undecided.length > 0
-  const actualUncategorizedCount = undecided.filter((tx) => tx.subcategory === '').length
-
-  const uncategorizedCount = modeChanged ? undecided.length : actualUncategorizedCount
-
-  // Based on actualUncategorizedCount (not the modeChanged-inflated uncategorizedCount) and
-  // capped below 100 while any transaction remains uncategorized, so the banner never claims
-  // full coverage for a mode switch or a rounding-up remainder.
-  const percentCategorized = nonTransferCount === 0
-    ? 0
-    : actualUncategorizedCount === 0
-      ? 100
-      : Math.min(99, Math.round(((nonTransferCount - actualUncategorizedCount) / nonTransferCount) * 100))
-
-  // Not after a mode change that left nothing to ask about: every row decided or a transfer
-  const showCategorizeBtn = uncategorizedCount > 0 && !!apiKey && appState !== 'categorizing'
+  // What Claude is asked about: a row with no answer yet. One the user has corrected is decided,
+  // and one answered in words off the subcategory list (an older visit's) keeps that answer
+  const toAsk = useMemo(
+    () => allTransactions.filter((tx) => tx.category !== 'Transfer' && overrides[tx.id] === undefined && tx.subcategory === ''),
+    [allTransactions, overrides],
+  )
 
   // Reset to idle when files change
   const [fileCount, setFileCount] = useState(files.length)
@@ -164,7 +150,7 @@ export function useCategorization(apiKey: string, keepCorrections = true, saved:
     if (appState === 'done') setAppState('idle')
   }
 
-  const handleFiles = useCallback(async (newFiles: File[]) => {
+  const handleFiles = useCallback(async (newFiles: File[]): Promise<Transaction[]> => {
     setError(null)
     setAppState('loading')
     const clearsAtStart = clears.current
@@ -216,7 +202,7 @@ export function useCategorization(apiKey: string, keepCorrections = true, saved:
       }
 
       // Cleared while these were read (a visit forgotten): they go with the rest
-      if (clears.current !== clearsAtStart) return
+      if (clears.current !== clearsAtStart) return []
       setFiles((prev) => {
         // The same export dropped again is skipped, whatever name it loaded under. Another file
         // named like one already loaded ("Activity.csv" from another bank) loads under a unique
@@ -230,8 +216,10 @@ export function useCategorization(apiKey: string, keepCorrections = true, saved:
         }
         return kept.length === prev.length ? prev : classifyOffline(kept)
       })
+      return loaded.flatMap((f) => f.transactions)
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Failed to read file')
+      return []
     } finally {
       setAppState('idle')
     }
@@ -248,7 +236,6 @@ export function useCategorization(apiKey: string, keepCorrections = true, saved:
     clears.current++
     setFiles([])
     setError(null)
-    setLastCategorizedMode(null)
   }, [])
 
   const handleOverride = useCallback((id: string, category: string) => {
@@ -264,12 +251,16 @@ export function useCategorization(apiKey: string, keepCorrections = true, saved:
     })
   }, [findTransaction, change])
 
-  const handleRemember = useCallback((id: string) => {
+  const handleSortStore = useCallback((id: string, category: string) => {
     const tx = findTransaction(id)
     if (!tx) return
-    const category = overrides[id] ?? tx.category
     change((prev) => ({ ...prev, merchants: { ...prev.merchants, [merchantHash(tx)]: category } }))
-  }, [findTransaction, overrides, change])
+  }, [findTransaction, change])
+
+  const handleRemember = useCallback((id: string) => {
+    const tx = findTransaction(id)
+    if (tx) handleSortStore(id, overrides[id] ?? tx.category)
+  }, [findTransaction, overrides, handleSortStore])
 
   const handleUndo = useCallback((id: string) => {
     const tx = findTransaction(id)
@@ -294,20 +285,10 @@ export function useCategorization(apiKey: string, keepCorrections = true, saved:
   const handleForgetAll = useCallback(() => change(() => NO_CORRECTIONS), [change])
 
   const handleCategorize = useCallback(async () => {
-    if (!apiKey || allTransactions.length === 0) return
+    // One run of Claude's at a time: the tax lens's shares the abort ref and the state
+    if (!apiKey || toAsk.length === 0 || appState === 'categorizing') return
     setError(null)
-
-    const modeChangedRun =
-      hasCategorized && lastCategorizedMode !== null && lastCategorizedMode !== categorizationMode
-    const uncategorized = allTransactions.filter(
-      (tx) => tx.category !== 'Transfer' && overrides[tx.id] === undefined && (modeChangedRun || tx.subcategory === ''),
-    )
-    if (uncategorized.length === 0) {
-      // Every row is decided or a transfer: the new mode has nothing to ask about
-      if (modeChangedRun) setLastCategorizedMode(categorizationMode)
-      return
-    }
-    const heldAtStart = new Set(allTransactions.filter((tx) => tx.category === 'Transfer').map((tx) => tx.id))
+    const uncategorized = toAsk
 
     setAppState('categorizing')
     setProgress({ done: 0, total: uncategorized.length })
@@ -325,11 +306,9 @@ export function useCategorization(apiKey: string, keepCorrections = true, saved:
         apiKey,
         (done, total) => setProgress({ done, total }),
         controller.signal,
-        categorizationMode,
       )
 
-      setFiles((prev) => mergeCategorization(prev, results, { modeChangedRun, heldAtStart }))
-      setLastCategorizedMode(categorizationMode)
+      setFiles((prev) => mergeCategorization(prev, results))
       setAppState('done')
       // Rows in a batch Claude declined get no answer (lib/categorize.ts)
       const answered = new Set(results.map((r) => r.id))
@@ -343,10 +322,16 @@ export function useCategorization(apiKey: string, keepCorrections = true, saved:
       setProgress(null)
       abortRef.current = null
     }
-  }, [apiKey, allTransactions, overrides, categorizationMode, hasCategorized, lastCategorizedMode])
+  }, [apiKey, toAsk, appState])
 
   const handleCancel = useCallback(() => {
     abortRef.current?.abort()
+  }, [])
+
+  // Queued after the files a load queued, so the updater sees their rows; duplicates take their
+  // twins' answers (mergeCategorization)
+  const applyAnswers = useCallback((answersFor: (rows: Transaction[]) => CategorizationAnswer[]) => {
+    setFiles((prev) => mergeCategorization(prev, answersFor(prev.flatMap((f) => f.transactions).filter((tx) => !tx.duplicateOf))))
   }, [])
 
   return {
@@ -362,13 +347,8 @@ export function useCategorization(apiKey: string, keepCorrections = true, saved:
     correctionInfo: info,
     correctionCount: correctionCount(corrections),
     correctionsKept: keepCorrections && storageWorks,
-    categorizationMode,
-    setCategorizationMode,
-    lastCategorizedMode,
-    modeChanged,
-    uncategorizedCount,
-    percentCategorized,
-    showCategorizeBtn,
+    forClaude: toAsk,
+    uncategorizedCount: toAsk.length,
     setAppState,
     abortRef,
     handleFiles,
@@ -376,10 +356,12 @@ export function useCategorization(apiKey: string, keepCorrections = true, saved:
     handleClearAll,
     handleOverride,
     handleRemember,
+    handleSortStore,
     handleUndo,
     handleForget,
     handleForgetAll,
     handleCategorize,
     handleCancel,
+    applyAnswers,
   }
 }

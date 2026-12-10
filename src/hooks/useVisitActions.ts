@@ -1,5 +1,5 @@
 import type { LensId } from '../lib/lenses/types'
-import { fetchDemoFile } from '../lib/demoData'
+import { fetchExample } from '../lib/demoData'
 import { notCsvMessage, splitDropped } from '../lib/droppedFiles'
 import { clearCache } from '../lib/categorizationCache'
 import { clearTaxCache } from '../lib/lenses/taxCache'
@@ -24,11 +24,19 @@ export interface VisitActions {
   handleDroppedFiles: (files: File[]) => void
   /** Files dropped while others are read or Claude works: they aren't taken, and the user is told so */
   handleDropWhileBusy: () => void
+  /** Removes a file. With the last one gone, the tax lens's answers go too: they were for its rows */
+  handleRemove: (id: string) => void
+  /** Loads the example, with its answers: it shows sorted, and its tax view needs no key */
   handleTryDemo: () => Promise<void>
   handleDismissDemo: () => void
   handleForgetVisit: () => void
-  /** Shows a view; the tax lens's first one asks Claude, and the spending view comes back if that fails */
+  /**
+   * Shows a view. The tax view's first showing asks Claude when there's a key and Claude isn't
+   * busy sorting; otherwise it waits (handleTaxRun). It stays shown if Claude fails
+   */
   handleLensChange: (lens: LensId) => Promise<void>
+  /** Asks Claude for the tax view's answers with this key, unless Claude is busy already */
+  handleTaxRun: (key: string) => Promise<void>
 }
 
 export const STILL_WORKING = "Still working on your files. Drop these again when it's done."
@@ -63,12 +71,29 @@ export function useVisitActions({
     cat.setError(STILL_WORKING)
   }
 
+  function handleRemove(id: string) {
+    cat.handleRemove(id)
+    if (cat.files.every((f) => f.id === id || f.transactions.length === 0)) tax.reset()
+  }
+
   async function handleTryDemo() {
     setDemoLoading(true)
     cat.setError(null)
     try {
-      const file = await fetchDemoFile()
-      await cat.handleFiles([file])
+      // The answers' code loads with them, not with the page
+      const [{ file, answers: json }, example] = await Promise.all([
+        fetchExample(),
+        import('../lib/exampleAnswers').catch(() => {
+          // A tab opened before a redeploy asks for a chunk the host no longer serves
+          throw new Error("The example couldn't load. Reload the page and try again.")
+        }),
+      ])
+      const answers = example.readExampleAnswers(json)
+      const rows = await cat.handleFiles([file])
+      // Queued after the rows the load just queued, as Claude's answers would be
+      cat.applyAnswers((loaded) => example.exampleCategorization(loaded, answers))
+      // Taken now, whatever the view: the tax view may be the one showing
+      if (rows.length > 0) tax.adopt(example.exampleTaxResults(rows, answers))
       setIsDemoMode(true)
     } catch (e) {
       cat.setError(e instanceof Error ? e.message : 'Failed to load sample data')
@@ -97,13 +122,19 @@ export function useVisitActions({
     forgetKept().catch(() => cat.setError("This browser couldn't forget the saved visit. Try again, or clear this site's data."))
   }
 
-  async function handleLensChange(lens: LensId) {
-    setActiveLens(lens)
-    if (lens === 'tax-us') {
-      const ok = await tax.fetchTaxResults(cat.allTransactions, apiKey, cat.abortRef, cat.setError, cat.setAppState)
-      if (!ok) setActiveLens('spending')
-    }
+  // One run of Claude's at a time: sorting's shares the abort ref and the state
+  async function handleTaxRun(key: string) {
+    if (cat.appState === 'categorizing') return
+    await tax.fetchTaxResults(cat.allTransactions, key, cat.abortRef, cat.setError, cat.setAppState)
   }
 
-  return { handleDroppedFiles, handleDropWhileBusy, handleTryDemo, handleDismissDemo, handleForgetVisit, handleLensChange }
+  async function handleLensChange(lens: LensId) {
+    setActiveLens(lens)
+    if (lens === 'tax-us' && !tax.taxResults && apiKey) await handleTaxRun(apiKey)
+  }
+
+  return {
+    handleDroppedFiles, handleDropWhileBusy, handleRemove, handleTryDemo, handleDismissDemo, handleForgetVisit, handleLensChange,
+    handleTaxRun,
+  }
 }

@@ -1,5 +1,5 @@
 /**
- * The fixed subcategories of each category: the list Claude picks from in Detailed mode, and what
+ * The fixed subcategories of each category: the list Claude picks from, and what
  * the chart opens a category into. Kept apart from categorize.ts, which loads the Anthropic SDK,
  * so the chart can use it without the SDK reaching the first-load bundle.
  */

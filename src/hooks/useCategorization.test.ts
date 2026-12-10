@@ -229,21 +229,6 @@ describe('useCategorization — offline-first classification', () => {
     expect(result.current.hasCategorized).toBe(true)
     // bofa-credit-card.csv has a known offline miss (AMAZON MKTPLACE PMTS variant) — partial, not full, coverage
     expect(result.current.uncategorizedCount).toBeGreaterThan(0)
-    expect(result.current.percentCategorized).toBeGreaterThanOrEqual(80)
-    expect(result.current.percentCategorized).toBeLessThan(100)
-    // No API key — the Claude button must stay hidden regardless of the remainder
-    expect(result.current.showCategorizeBtn).toBe(false)
-  })
-
-  it('gates the Claude button on both a present API key and a nonzero remainder', async () => {
-    const { result } = renderHook(() => useCategorization('sk-ant-test-key'))
-
-    await act(async () => {
-      await result.current.handleFiles([loadSampleFile('bofa-credit-card.csv')])
-    })
-
-    expect(result.current.uncategorizedCount).toBeGreaterThan(0)
-    expect(result.current.showCategorizeBtn).toBe(true)
   })
 
   it('does not overwrite transactions already classified offline when more files are added', async () => {
@@ -327,137 +312,6 @@ describe('useCategorization — offline-first classification', () => {
     }
   })
 
-  it('clears the bank source tag when a mode-change re-run overwrites it with a Claude result', async () => {
-    vi.doMock('../lib/categorize', () => ({
-      categorizeTransactions: vi.fn(async (transactions: { id: string }[]) =>
-        transactions.map((tx) => ({ id: tx.id, category: 'Shopping', subcategory: 'Online shopping' })),
-      ),
-    }))
-    try {
-      const { result } = renderHook(() => useCategorization('sk-ant-test-key'))
-
-      // monzo-uk.csv + bankCategoryOnlyFile() alone are fully covered by the offline layers
-      // (dictionary + bank harvesting), so they never reach Claude on their own.
-      // bofa-credit-card.csv has a genuine offline miss (see the "gates the Claude button"
-      // test above), which forces the first handleCategorize call to actually run and
-      // record lastCategorizedMode — required for a later mode switch to be recognized as
-      // a mode-change re-run.
-      await act(async () => {
-        await result.current.handleFiles([loadSampleFile('monzo-uk.csv'), bankCategoryOnlyFile(), loadSampleFile('bofa-credit-card.csv')])
-      })
-
-      const gadgetNook = result.current.allTransactions.find((tx) => tx.description === 'GADGET NOOK LLC')
-      expect(gadgetNook?.source).toBe('bank')
-
-      await act(async () => {
-        await result.current.handleCategorize()
-      })
-      expect(result.current.lastCategorizedMode).toBe('simple')
-      expect(result.current.allTransactions.find((tx) => tx.description === 'GADGET NOOK LLC')?.source).toBe('bank')
-
-      // Now switch modes and re-run — a mode-change run resends ALL non-Transfer
-      // transactions to Claude, including the already bank-categorized GADGET NOOK row.
-      act(() => {
-        result.current.setCategorizationMode('detailed')
-      })
-
-      await act(async () => {
-        await result.current.handleCategorize()
-      })
-
-      const reCategorized = result.current.allTransactions.find((tx) => tx.description === 'GADGET NOOK LLC')
-      expect(reCategorized?.category).toBe('Shopping')
-      expect(reCategorized?.subcategory).toBe('Online shopping')
-      expect(reCategorized?.source).toBeUndefined()
-    } finally {
-      vi.doUnmock('../lib/categorize')
-    }
-  })
-
-  it('after a mode change, a released transfer is categorized again instead of keeping the old answer', async () => {
-    vi.doMock('../lib/categorize', () => ({
-      categorizeTransactions: vi.fn(async (transactions: { id: string }[]) =>
-        transactions.map((tx) => ({ id: tx.id, category: 'Shopping', subcategory: 'Online shopping' })),
-      ),
-    }))
-    try {
-      const { result } = renderHook(() => useCategorization('sk-ant-test-key'))
-      const row = () => result.current.allTransactions.find((tx) => tx.description === 'NORTHWIND TRNSFR')
-
-      await act(async () => {
-        await result.current.handleFiles([
-          debitCreditFile('checking.csv', ['01/10/2024,NORTHWIND TRNSFR,500.00,', '01/12/2024,SOUTHWIND GADGETS,30.00,']),
-        ])
-      })
-      await act(async () => {
-        await result.current.handleCategorize()
-      })
-      expect(row()?.category).toBe('Shopping')
-
-      await act(async () => {
-        await result.current.handleFiles([debitCreditFile('savings.csv', ['01/11/2024,DEPOSIT,,500.00'])])
-      })
-      expect(row()?.category).toBe('Transfer')
-
-      act(() => result.current.setCategorizationMode('detailed'))
-      await act(async () => {
-        await result.current.handleCategorize()
-      })
-      const savings = result.current.files.find((f) => f.name === 'savings.csv')!
-      act(() => result.current.handleRemove(savings.id))
-
-      expect(row()).toMatchObject({ category: 'Other', subcategory: '' })
-    } finally {
-      vi.doUnmock('../lib/categorize')
-    }
-  })
-
-  it('after a mode change, a transfer released mid-run waits for a run in the new mode', async () => {
-    let calls = 0
-    let finish: () => void = () => {}
-    vi.doMock('../lib/categorize', () => ({
-      categorizeTransactions: vi.fn(async (transactions: { id: string }[]) => {
-        calls += 1
-        if (calls === 2) await new Promise<void>((resolve) => { finish = resolve })
-        return transactions.map((tx) => ({ id: tx.id, category: 'Shopping', subcategory: 'Online shopping' }))
-      }),
-    }))
-    try {
-      const { result } = renderHook(() => useCategorization('sk-ant-test-key'))
-      const row = () => result.current.allTransactions.find((tx) => tx.description === 'NORTHWIND TRNSFR')
-
-      await act(async () => {
-        await result.current.handleFiles([
-          debitCreditFile('checking.csv', ['01/10/2024,NORTHWIND TRNSFR,500.00,', '01/12/2024,SOUTHWIND GADGETS,30.00,']),
-        ])
-      })
-      await act(async () => {
-        await result.current.handleCategorize()
-      })
-      await act(async () => {
-        await result.current.handleFiles([debitCreditFile('savings.csv', ['01/11/2024,DEPOSIT,,500.00'])])
-      })
-      expect(row()?.category).toBe('Transfer')
-
-      act(() => result.current.setCategorizationMode('detailed'))
-      let run: Promise<void> = Promise.resolve()
-      act(() => {
-        run = result.current.handleCategorize()
-      })
-      await vi.waitFor(() => expect(calls).toBe(2))
-      const savings = result.current.files.find((f) => f.name === 'savings.csv')!
-      act(() => result.current.handleRemove(savings.id))
-      await act(async () => {
-        finish()
-        await run
-      })
-
-      expect(row()).toMatchObject({ category: 'Other', subcategory: '' })
-    } finally {
-      vi.doUnmock('../lib/categorize')
-    }
-  })
-
   it('a row paired mid-run keeps the answer the run brought back, for when it is released', async () => {
     let finish: () => void = () => {}
     vi.doMock('../lib/categorize', () => ({
@@ -492,39 +346,6 @@ describe('useCategorization — offline-first classification', () => {
       const savings = result.current.files.find((f) => f.name === 'savings.csv')!
       act(() => result.current.handleRemove(savings.id))
       expect(row()).toMatchObject({ category: 'Shopping', subcategory: 'Online shopping' })
-    } finally {
-      vi.doUnmock('../lib/categorize')
-    }
-  })
-
-  it("keeps Claude's answer over an offline match even when it comes back without a subcategory, as files change", async () => {
-    vi.doMock('../lib/categorize', () => ({
-      categorizeTransactions: vi.fn(async (transactions: { id: string }[]) =>
-        transactions.map((tx) => ({ id: tx.id, category: 'Shopping', subcategory: '' })),
-      ),
-    }))
-    try {
-      const { result } = renderHook(() => useCategorization('sk-ant-test-key'))
-      const row = () => result.current.allTransactions.find((tx) => tx.description === 'NETFLIX.COM')
-
-      await act(async () => {
-        await result.current.handleFiles([
-          debitCreditFile('checking.csv', ['01/10/2024,NETFLIX.COM,15.49,', '01/12/2024,SOUTHWIND GADGETS,30.00,']),
-        ])
-      })
-      expect(row()).toMatchObject({ category: 'Subscriptions', subcategory: 'Streaming' })
-      await act(async () => {
-        await result.current.handleCategorize()
-      })
-      act(() => result.current.setCategorizationMode('detailed'))
-      await act(async () => {
-        await result.current.handleCategorize()
-      })
-      expect(row()).toMatchObject({ category: 'Shopping', subcategory: '' })
-      await act(async () => {
-        await result.current.handleFiles([debitCreditFile('savings.csv', ['02/01/2024,DEPOSIT,,75.00'])])
-      })
-      expect(row()).toMatchObject({ category: 'Shopping', subcategory: '' })
     } finally {
       vi.doUnmock('../lib/categorize')
     }
@@ -592,39 +413,6 @@ describe('useCategorization — offline-first classification', () => {
     }
   })
 
-  it('keeps the categories of rows Claude declines after a mode change', async () => {
-    // Simple mode answers both rows; the detailed run that follows is declined outright
-    let runs = 0
-    vi.doMock('../lib/categorize', () => ({
-      categorizeTransactions: vi.fn(async (transactions: { id: string }[]) => {
-        runs++
-        return runs === 1 ? transactions.map((tx) => ({ id: tx.id, category: 'Shopping', subcategory: 'General' })) : []
-      }),
-    }))
-    try {
-      const { result } = renderHook(() => useCategorization('sk-ant-test-key'))
-      await act(async () => {
-        await result.current.handleFiles([
-          debitCreditFile('checking.csv', ['01/10/2024,SOUTHWIND GADGETS,30.00,', '01/12/2024,EASTWIND CRAFTS,12.00,']),
-        ])
-      })
-      await act(async () => {
-        await result.current.handleCategorize()
-      })
-      act(() => result.current.setCategorizationMode('detailed'))
-      await act(async () => {
-        await result.current.handleCategorize()
-      })
-      expect(runs).toBe(2)
-      expect(result.current.error).toBe('Claude declined to categorize 2 transactions, so they were left unchanged. You can set them by hand.')
-      expect(result.current.allTransactions.map(({ category, subcategory }) => ({ category, subcategory }))).toEqual([
-        { category: 'Shopping', subcategory: 'General' },
-        { category: 'Shopping', subcategory: 'General' },
-      ])
-    } finally {
-      vi.doUnmock('../lib/categorize')
-    }
-  })
 })
 
 describe('useCategorization — corrections kept between visits', () => {
@@ -761,35 +549,6 @@ describe('useCategorization — corrections kept between visits', () => {
     expect(localStorage.getItem('whoatemypaycheck:corrections')).toBeNull()
   })
 
-  it('has no mode change to act on when every row left is one the user has corrected', async () => {
-    vi.doMock('../lib/categorize', () => ({
-      categorizeTransactions: vi.fn(async (transactions: { id: string }[]) =>
-        transactions.map((tx) => ({ id: tx.id, category: 'Shopping', subcategory: 'Online shopping' })),
-      ),
-    }))
-    try {
-      const { result } = renderHook(() => useCategorization('sk-ant-test-key'))
-      await act(async () => {
-        await result.current.handleFiles([debitCreditFile('odd.csv', ['01/05/2024,GADGET NOOK LLC,45.00,'])])
-      })
-      await act(async () => {
-        await result.current.handleCategorize()
-      })
-      act(() => result.current.handleOverride(byAmount(result.current.allTransactions, 45), 'Dining'))
-      act(() => result.current.setCategorizationMode('detailed'))
-      // Nothing to ask about: no "Mode changed" banner, no "classify 0 transactions" button
-      expect(result.current.modeChanged).toBe(false)
-      expect(result.current.showCategorizeBtn).toBe(false)
-      await act(async () => {
-        await result.current.handleCategorize()
-      })
-      expect(result.current.modeChanged).toBe(false)
-      expect(result.current.showCategorizeBtn).toBe(false)
-    } finally {
-      vi.doUnmock('../lib/categorize')
-    }
-  })
-
   it("doesn't ask Claude about a row the user has corrected", async () => {
     const asked: string[] = []
     vi.doMock('../lib/categorize', () => ({
@@ -817,7 +576,7 @@ describe('useCategorization — corrections kept between visits', () => {
 })
 
 describe('useCategorization — a saved visit', () => {
-  it('starts from the files and modes kept, and gives files dropped later ids of their own', async () => {
+  it('starts from the files kept, and gives files dropped later ids of their own', async () => {
     // Kept with the ids this page would give next, as a fresh page's would be: a file dropped now
     // would share them unless the ids continue past the kept ones
     const file = Number(newFileId().split('-')[1]) + 1
@@ -828,8 +587,6 @@ describe('useCategorization — a saved visit', () => {
     })
     const saved: SavedVisit = {
       files: [{ id: `file-${file}`, name: 'checking.csv', rawHeaders: ['Date', 'Description', 'Debit', 'Credit'], transactions: [row(first), row(first + 1)] }],
-      categorizationMode: 'detailed',
-      lastCategorizedMode: 'detailed',
       names: {},
       taxResults: null,
       taxOverrides: {},
@@ -837,8 +594,6 @@ describe('useCategorization — a saved visit', () => {
 
     const { result } = renderHook(() => useCategorization('', true, saved))
     expect(result.current.files).toEqual(saved.files)
-    expect(result.current.categorizationMode).toBe('detailed')
-    expect(result.current.lastCategorizedMode).toBe('detailed')
     expect(result.current.hasCategorized).toBe(true)
 
     await act(async () => {
@@ -853,12 +608,13 @@ describe('useCategorization — a saved visit', () => {
 describe('useCategorization — a saved visit, forgotten or categorized again', () => {
   it("doesn't add files still being read when everything is cleared", async () => {
     const { result } = renderHook(() => useCategorization(''))
-    let reading: Promise<void> = Promise.resolve()
+    let reading: Promise<unknown> = Promise.resolve()
     act(() => {
       reading = result.current.handleFiles([debitCreditFile('savings.csv', ['03/01/2024,ZQXV KIOSK,4.00,'])])
     })
     act(() => result.current.handleClearAll())
-    await act(() => reading)
+    // Nor does it give their rows, as rows added
+    expect(await act(() => reading)).toEqual([])
     expect(result.current.files).toEqual([])
     expect(result.current.appState).toBe('idle')
   })
@@ -877,16 +633,16 @@ describe('useCategorization — a saved visit, forgotten or categorized again', 
       const { classifyByMerchant } = await import('../lib/merchantLookup')
       // Known to the dictionary only, not the merchant table
       expect(classifyByMerchant('RESY', 'debit')).toBeNull()
+      // Kept before the dictionary knew it: not sorted yet
       const row: Transaction = {
         id: 'tx-1', date: new Date(2024, 0, 5), description: 'RESY', amount: 60, type: 'debit',
-        category: 'Dining', subcategory: 'Restaurant', sourceFile: 'card.csv',
+        category: 'Other', subcategory: '', sourceFile: 'card.csv',
       }
       const saved: SavedVisit = {
         files: [{ id: 'file-1', name: 'card.csv', rawHeaders: [], transactions: [row] }],
-        categorizationMode: 'simple', lastCategorizedMode: 'simple', names: {}, taxResults: null, taxOverrides: {},
+        names: {}, taxResults: null, taxOverrides: {},
       }
       const { result } = renderHook(() => fresh('sk-ant-test-key', true, saved))
-      act(() => result.current.setCategorizationMode('detailed'))
       await act(async () => {
         await result.current.handleCategorize()
       })
@@ -896,5 +652,150 @@ describe('useCategorization — a saved visit, forgotten or categorized again', 
     } finally {
       vi.doUnmock('../lib/categorize')
     }
+  })
+})
+
+describe('useCategorization — a visit kept in Simple or Detailed', () => {
+  // A record as the app wrote it while it had both modes, kept by the real store
+  async function openKept(categorizationMode: unknown, lastCategorizedMode: unknown, subcategory: string) {
+    const { IDBFactory } = await import('fake-indexeddb')
+    const { visitStore } = await import('../lib/savedVisit')
+    const factory = new IDBFactory()
+    const row = (id: string, description: string, amount: number): Record<string, unknown> => ({
+      id, date: '2024-01-05', description, amount, type: 'debit', category: 'Dining', subcategory, sourceFile: 'card.csv',
+    })
+    const record = {
+      format: 1, write: 'w-1', files: [{ id: 'file-1', name: 'card.csv', rawHeaders: [], transactions: [row('tx-1', 'ZQXV ESPRESSO', 4.5), row('tx-2', 'ZQXV ESPRESSO', 5)] }],
+      names: {}, taxResults: null, taxOverrides: {},
+      ...(categorizationMode === undefined ? {} : { categorizationMode, lastCategorizedMode }),
+    }
+    await new Promise<void>((resolve, reject) => {
+      const req = factory.open('whoatemypaycheck', 1)
+      req.onupgradeneeded = () => req.result.createObjectStore('visit')
+      req.onsuccess = () => {
+        const t = req.result.transaction('visit', 'readwrite')
+        t.objectStore('visit').put(record, 'current')
+        t.oncomplete = () => {
+          req.result.close()
+          resolve()
+        }
+        t.onabort = () => reject(t.error)
+      }
+    })
+    return (await visitStore(() => factory).load()).visit
+  }
+
+  for (const [kept, mode, last, subcategory] of [
+    ['in Simple, with its own words', 'simple', 'simple', 'Coffee'],
+    ['in Detailed', 'detailed', 'detailed', 'Coffee Shop'],
+    ['with no mode', undefined, undefined, 'Coffee Shop'],
+  ] as const) {
+    it(`opens a visit kept ${kept}, and sends nothing to Claude again`, async () => {
+      const categorizeTransactions = vi.fn(async () => [])
+      vi.doMock('../lib/categorize', () => ({ categorizeTransactions }))
+      try {
+        const saved = await openKept(mode, last, subcategory)
+        expect(saved).not.toBeNull()
+        const { result } = renderHook(() => useCategorization('sk-ant-test-key', true, saved))
+        expect(result.current.allTransactions.map((tx) => [tx.category, tx.subcategory])).toEqual([['Dining', subcategory], ['Dining', subcategory]])
+        expect(result.current.uncategorizedCount).toBe(0)
+        await act(async () => {
+          await result.current.handleCategorize()
+        })
+        expect(categorizeTransactions).not.toHaveBeenCalled()
+        expect(result.current.appState).toBe('idle')
+      } finally {
+        vi.doUnmock('../lib/categorize')
+      }
+    })
+  }
+})
+
+describe('useCategorization — sorting a store', () => {
+  const card = () => debitCreditFile('card.csv', [
+    '01/05/2024,ZQXV PET SPA #12,40.00,',
+    '01/19/2024,ZQXV PET SPA #34,55.00,',
+    '01/21/2024,ZQXV PET SPA #34,,10.00',
+    '01/25/2024,QWERTY HOBBIES,12.00,',
+  ])
+  const spa = (txs: Transaction[]) => txs.filter((tx) => tx.description.startsWith('ZQXV PET SPA'))
+
+  it("gives every row of the store the category, its refund too, and keeps it for the store's rows in a later visit", async () => {
+    const first = renderHook(() => useCategorization(''))
+    await act(async () => {
+      await first.result.current.handleFiles([card()])
+    })
+    const rows = spa(first.result.current.allTransactions)
+    expect(rows).toHaveLength(3)
+    act(() => first.result.current.handleSortStore(rows[0].id, 'Shopping'))
+    expect(rows.map((tx) => first.result.current.overrides[tx.id])).toEqual(['Shopping', 'Shopping', 'Shopping'])
+    const hobbies = first.result.current.allTransactions.find((tx) => tx.description === 'QWERTY HOBBIES')!
+    expect(first.result.current.overrides[hobbies.id]).toBeUndefined()
+    expect(first.result.current.correctionInfo[rows[1].id]).toMatchObject({ source: 'merchant', merchantCategory: 'Shopping' })
+    const kept = JSON.parse(localStorage.getItem('whoatemypaycheck:corrections')!) as { merchants: Record<string, string> }
+    expect(Object.values(kept.merchants)).toEqual(['Shopping'])
+    first.unmount()
+
+    // A later visit: the store's rows take the category as they load
+    const later = renderHook(() => useCategorization(''))
+    await act(async () => {
+      await later.result.current.handleFiles([card()])
+    })
+    expect(spa(later.result.current.allTransactions).map((tx) => later.result.current.overrides[tx.id])).toEqual(['Shopping', 'Shopping', 'Shopping'])
+
+    // Choosing again changes it; forgetting the store's correction undoes it
+    const again = spa(later.result.current.allTransactions)
+    act(() => later.result.current.handleSortStore(again[1].id, 'Health'))
+    expect(later.result.current.overrides[again[0].id]).toBe('Health')
+    act(() => later.result.current.handleForget(again[0].id))
+    expect(again.map((tx) => later.result.current.overrides[tx.id])).toEqual([undefined, undefined, undefined])
+  })
+
+  it("doesn't keep a store's category picked in the example", async () => {
+    const { result } = renderHook(() => useCategorization('', false))
+    await act(async () => {
+      await result.current.handleFiles([card()])
+    })
+    const rows = spa(result.current.allTransactions)
+    act(() => result.current.handleSortStore(rows[0].id, 'Shopping'))
+    expect(result.current.overrides[rows[1].id]).toBe('Shopping')
+    expect(localStorage.getItem('whoatemypaycheck:corrections')).toBeNull()
+  })
+
+  it('never makes money going out Income', async () => {
+    const { result } = renderHook(() => useCategorization(''))
+    await act(async () => {
+      await result.current.handleFiles([card()])
+    })
+    const rows = spa(result.current.allTransactions)
+    act(() => result.current.handleSortStore(rows[0].id, 'Income'))
+    // The refund, money coming in, takes it; the purchases don't
+    expect(rows.map((tx) => result.current.overrides[tx.id])).toEqual([undefined, undefined, 'Income'])
+  })
+})
+
+describe('useCategorization — answers that come with the rows', () => {
+  it('answers the rows of files loaded just before, as Claude would, and their duplicates too', async () => {
+    const { result } = renderHook(() => useCategorization(''))
+    const seen: string[][] = []
+    await act(async () => {
+      await result.current.handleFiles([
+        debitCreditFile('jan.csv', ['01/05/2024,ZQXV ESPRESSO,4.50,', '01/09/2024,NETFLIX.COM,15.49,']),
+        debitCreditFile('jan-again.csv', ['01/05/2024,ZQXV ESPRESSO,4.50,', '01/09/2024,NETFLIX.COM,15.49,', '01/12/2024,QWERTY HOBBIES,12.00,']),
+      ])
+      result.current.applyAnswers((rows) => {
+        seen.push(rows.map((tx) => tx.description))
+        return rows.filter((tx) => tx.description === 'ZQXV ESPRESSO').map((tx) => ({ id: tx.id, category: 'Dining', subcategory: 'Coffee Shop' }))
+      })
+    })
+    // The rows counted, not the duplicate the second export holds
+    expect(seen[seen.length - 1]).toEqual(['ZQXV ESPRESSO', 'NETFLIX.COM', 'QWERTY HOBBIES'])
+    const espresso = result.current.files.flatMap((f) => f.transactions).filter((tx) => tx.description === 'ZQXV ESPRESSO')
+    expect(espresso.map((tx) => [tx.category, tx.subcategory, tx.duplicateOf !== undefined])).toEqual([
+      ['Dining', 'Coffee Shop', false],
+      ['Dining', 'Coffee Shop', true],
+    ])
+    expect(result.current.allTransactions.find((tx) => tx.description === 'NETFLIX.COM')).toMatchObject({ category: 'Subscriptions' })
+    expect(result.current.uncategorizedCount).toBe(1)
   })
 })

@@ -1,13 +1,11 @@
-import { lazy, Suspense, useCallback, useMemo, useState } from 'react'
+import { lazy, useCallback, useMemo, useState } from 'react'
 import { RawTable } from './components/RawTable'
-import { ApiKeyEntry } from './components/ApiKeyEntry'
 import { SankeyChart } from './components/SankeyChart'
 import { TransactionTable } from './components/TransactionTable'
 import { TransactionFilters } from './components/TransactionFilters'
 import { useTableFilters } from './hooks/useTableFilters'
 import { DateFilter } from './components/DateFilter'
 import { LensSwitcher } from './components/LensSwitcher'
-import { CategorizationModeSelector } from './components/CategorizationModeSelector'
 import { TaxFlagPanel } from './components/TaxFlagPanel'
 import { BudgetPanel } from './components/BudgetPanel'
 import type { LensId } from './lib/lenses/types'
@@ -25,6 +23,7 @@ import { useChart } from './hooks/useChart'
 import { useChartClicks } from './hooks/useChartClicks'
 import { useInsights } from './hooks/useInsights'
 import { useVisitActions } from './hooks/useVisitActions'
+import { useSorting } from './hooks/useSorting'
 import { usePageDrop } from './hooks/usePageDrop'
 import { useFocusOnArrival } from './hooks/useFocusOnArrival'
 import { useDeleteData } from './hooks/useDeleteData'
@@ -39,6 +38,14 @@ import { AppFrame } from './components/AppFrame'
 import { TopBar } from './components/TopBar'
 import { summarizeFiles } from './lib/fileSummary'
 import { unloadedCards } from './lib/fileCoverage'
+import { SortLine } from './components/SortLine'
+import { Progress } from './components/Progress'
+import { LazyPart } from './components/LazyPart'
+
+// Each opens on a click, so each loads then, not with the page
+const SortScreen = lazy(() => import('./components/SortScreen').then((m) => ({ default: m.SortScreen })))
+const AiSetupCard = lazy(() => import('./components/AiSetupCard').then((m) => ({ default: m.AiSetupCard })))
+const FilesMenu = lazy(() => import('./components/FilesMenu').then((m) => ({ default: m.FilesMenu })))
 
 interface AppProps {
   /** The visit kept from last time (main.tsx loads it). Without one, nothing is kept */
@@ -46,9 +53,6 @@ interface AppProps {
 }
 
 const NOTHING_KEPT: VisitOnLoad = { visit: null, canSave: false }
-
-// The files menu opens on a click: its code loads then, not with the page
-const FilesMenu = lazy(() => import('./components/FilesMenu').then(({ FilesMenu }) => ({ default: FilesMenu })))
 
 export function App({ saved = NOTHING_KEPT }: AppProps) {
   const [apiKey, setApiKey] = useState<string>(() => getStoredApiKey())
@@ -67,13 +71,11 @@ export function App({ saved = NOTHING_KEPT }: AppProps) {
   const visit = useMemo<SavedVisit | null>(
     () => (isDemoMode || demoLoading ? null : {
       files: cat.files,
-      categorizationMode: cat.categorizationMode,
-      lastCategorizedMode: cat.lastCategorizedMode,
       names: people.typed,
       taxResults: tax.taxResults,
       taxOverrides: tax.taxOverrides,
     }),
-    [isDemoMode, demoLoading, cat.files, cat.categorizationMode, cat.lastCategorizedMode, people.typed, tax.taxResults, tax.taxOverrides],
+    [isDemoMode, demoLoading, cat.files, people.typed, tax.taxResults, tax.taxOverrides],
   )
   const keeping = useSaveVisit(visit, saved.canSave)
   const deleteData = useDeleteData(keeping.end, cat.handleCancel, cat.setError)
@@ -95,10 +97,6 @@ export function App({ saved = NOTHING_KEPT }: AppProps) {
     activeLens,
   )
 
-  const handleApiKey = useCallback((key: string) => {
-    setApiKey(key)
-  }, [])
-
   const handleCloseHowItWorks = useCallback(() => {
     setShowHowItWorks(false)
   }, [])
@@ -107,6 +105,9 @@ export function App({ saved = NOTHING_KEPT }: AppProps) {
     cat, tax, forgetKept: keeping.forget, apiKey, isDemoMode, setIsDemoMode, setDemoLoading, setActiveLens, clearDateRange,
   })
   const busy = cat.appState === 'categorizing' || cat.appState === 'loading' || demoLoading
+  const sorting = useSorting({
+    cat, tax, rows: filteredTransactions, lens: activeLens, apiKey, setApiKey, runTax: actions.handleTaxRun,
+  })
   // A drop on the page closes How it works, so what came of it shows
   const { dragging } = usePageDrop(
     (files) => { setShowHowItWorks(false); actions.handleDroppedFiles(files) },
@@ -169,7 +170,7 @@ export function App({ saved = NOTHING_KEPT }: AppProps) {
               {' '}Check that it is a transaction export from your bank.
             </div>
           )}
-          <RawTable files={cat.files} onRemove={cat.handleRemove} />
+          <RawTable files={cat.files} onRemove={actions.handleRemove} />
         </Welcome>
       </AppFrame>
     )
@@ -182,94 +183,21 @@ export function App({ saved = NOTHING_KEPT }: AppProps) {
     <AppFrame howItWorks={showHowItWorks} onCloseHowItWorks={handleCloseHowItWorks} dragging={dragging}>
       <TopBar files={files} unloadedCards={gaps.length} status={status} busy={busy} onAdd={actions.handleDroppedFiles}
         filesButton={filesButton} onHowItWorks={() => setShowHowItWorks(true)}
-        menu={<Suspense>
-          <FilesMenu files={files} status={status} busy={busy} naming={people} gaps={gaps} onRemove={cat.handleRemove}
+        menu={<LazyPart>
+          <FilesMenu files={files} status={status} busy={busy} naming={people} gaps={gaps} onRemove={actions.handleRemove}
             onAdd={actions.handleDroppedFiles} onForget={actions.handleForgetVisit} onPutAway={actions.handleDismissDemo}
             onDelete={deleteData} />
-        </Suspense>} />
+        </LazyPart>} />
 
-      <main className="app-main">
-        <ApiKeyEntry onKey={handleApiKey} hasKey={!!apiKey} />
+      {/* Hidden, not gone, while the Sort screen shows: the table and chart stay as they were left */}
+      <main className="app-main" hidden={sorting.screen === 'sort'}>
+        {sorting.screen === 'results' && notices}
 
-        {notices}
+        {/* Where it's at: a run of Claude's, or what's left to sort */}
+        {sorting.running ? <Progress {...sorting.running} />
+          : sorting.unsorted.count > 0 && <SortLine {...sorting.unsorted} onSort={sorting.open} />}
 
-        {apiKey && cat.appState !== 'categorizing' && (
-          <CategorizationModeSelector
-            mode={cat.categorizationMode}
-            onChange={cat.setCategorizationMode}
-          />
-        )}
-
-        {cat.showCategorizeBtn && (
-          <div className="categorize-wrap">
-            <button className="categorize-btn" onClick={cat.handleCategorize}>
-              {cat.modeChanged
-                ? 'Re-categorize with Claude'
-                : `Categorize remaining ${cat.uncategorizedCount} with Claude`}
-            </button>
-            <p className="categorize-hint">
-              Sends merchant names and amounts to Claude API to classify{' '}
-              {cat.uncategorizedCount} transaction{cat.uncategorizedCount !== 1 ? 's' : ''} into
-              spending categories. Your browser calls Claude directly — no data passes through our
-              servers.
-            </p>
-          </div>
-        )}
-
-        {cat.modeChanged && cat.appState !== 'categorizing' && (
-          <div className="warn-banner">
-            Mode changed to <strong>{cat.categorizationMode}</strong>. Hit{' '}
-            <em>Re-categorize with Claude</em> to apply the new breakdown.
-          </div>
-        )}
-
-        {!apiKey && cat.uncategorizedCount > 0 && (
-          <div className="warn-banner">
-            {cat.percentCategorized}% categorized on-device. Add a Claude API key to categorize
-            the rest.
-          </div>
-        )}
-
-        {cat.appState === 'categorizing' && cat.progress && (
-          <div className="progress-bar-wrap">
-            <div
-              className="progress-bar"
-              style={{ width: `${Math.round((cat.progress.done / cat.progress.total) * 100)}%` }}
-            />
-            <span className="progress-label">
-              Categorizing… {cat.progress.done}/{cat.progress.total}
-            </span>
-            <button className="progress-cancel" onClick={cat.handleCancel} aria-label="Cancel categorization">
-              Cancel
-            </button>
-          </div>
-        )}
-
-        {cat.appState === 'categorizing' && tax.taxProgress && (
-          <div className="progress-bar-wrap">
-            <div
-              className="progress-bar progress-bar--tax"
-              style={{ width: `${Math.round((tax.taxProgress.done / tax.taxProgress.total) * 100)}%` }}
-            />
-            <span className="progress-label">
-              Tax analysis… {tax.taxProgress.done}/{tax.taxProgress.total}
-            </span>
-            <button className="progress-cancel" onClick={cat.handleCancel} aria-label="Cancel tax categorization">
-              Cancel
-            </button>
-          </div>
-        )}
-
-        <LensSwitcher
-          active={activeLens}
-          onChange={actions.handleLensChange}
-          taxReady={cat.hasCategorized && (!!apiKey || tax.taxResults !== null)}
-          taxDisabledReason={
-            !apiKey
-              ? 'Add a Claude API key to unlock the Tax lens'
-              : 'Categorize at least one transaction first to unlock the Tax lens'
-          }
-        />
+        <LensSwitcher active={activeLens} onChange={actions.handleLensChange} />
 
         {minDate && (
           <DateFilter
@@ -281,19 +209,6 @@ export function App({ saved = NOTHING_KEPT }: AppProps) {
         )}
 
         <PeoplePanel people={people.people} unnamed={people.unnamed} person={people.person} onChoose={people.choose} />
-
-        {activeLens === 'tax-us' && cat.appState === 'categorizing' && tax.taxProgress && (
-          <div className="lens-loading-state">
-            <span className="loading-spinner" />
-            Analyzing {tax.taxProgress.total} transactions for tax areas…
-          </div>
-        )}
-
-        {activeLens === 'tax-us' && !tax.taxResults && cat.appState !== 'categorizing' && cat.hasCategorized && (
-          <div className="empty-state">
-            <p>Tax analysis failed. Check your API key and try again.</p>
-          </div>
-        )}
 
         {budget.budget && activeLens === 'spending' && cat.hasCategorized && people.person === null && (
           <div className="budget-overlay-toggle">
@@ -316,7 +231,10 @@ export function App({ saved = NOTHING_KEPT }: AppProps) {
           />
         )}
 
-        {sankeyIsEmpty ? (
+        {/* The tax view with no answers yet: what Claude would do for it, in the chart's place */}
+        {activeLens === 'tax-us' && !tax.taxResults ? (
+          <LazyPart><AiSetupCard {...sorting.taxCard} /></LazyPart>
+        ) : sankeyIsEmpty ? (
           <div className="empty-state">
             <p>
               No {activeLens === 'tax-us' ? 'deductible expenses' : 'income or expenses'} to
@@ -335,6 +253,7 @@ export function App({ saved = NOTHING_KEPT }: AppProps) {
                 data={sankeyData}
                 onSelect={listFromChart}
                 onToggle={openInChart}
+                onSort={sorting.open}
                 budgetOverlay={people.person === null ? budget.budgetOverlayMap : undefined}
               />
             </ErrorBoundary>
@@ -418,6 +337,15 @@ export function App({ saved = NOTHING_KEPT }: AppProps) {
           onForgetAll={cat.handleForgetAll}
         />
       </main>
+      {sorting.screen === 'sort' && (
+        <main className="app-main">
+          {notices}
+          <LazyPart loading={<div className="loading-state"><span className="loading-spinner" />Opening…</div>}>
+            <SortScreen rows={filteredTransactions} overrides={cat.overrides} kept={cat.correctionsKept} onPick={sorting.pick}
+              onDone={sorting.close} ai={sorting.sortCard && <LazyPart><AiSetupCard {...sorting.sortCard} /></LazyPart>} />
+          </LazyPart>
+        </main>
+      )}
     </AppFrame>
   )
 }

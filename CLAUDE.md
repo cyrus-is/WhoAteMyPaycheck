@@ -6,11 +6,11 @@ This file provides guidance to Claude Code when working with code in this reposi
 
 **WhoAteMyPaycheck** — drag-drop your bank CSVs, see where your money goes.
 
-A client-side web app. Users drag-and-drop CSV exports from any bank or credit card. The app detects the format from the header row and the values (column mapping, date parsing, amount sign conventions; `lib/parser.ts`, `lib/readCsv.ts`), and Claude categorizes each transaction. Renders an interactive Sankey diagram: income sources on the left, spending categories on the right, flow width proportional to dollar amount. Users can generate a budget from actual spending, compare it month-to-month, and export for a CPA.
+A client-side web app. Users drag-and-drop CSV exports from any bank or credit card. The app detects the format from the header row and the values (column mapping, date parsing, amount sign conventions; `lib/parser.ts`, `lib/readCsv.ts`), and sorts most transactions into categories offline. The user picks a category for each store left, or, with their own key, asks Claude to sort the rest. Renders an interactive Sankey diagram: income sources on the left, spending categories on the right, flow width proportional to dollar amount. Users can generate a budget from actual spending, compare it month-to-month, and export for a CPA.
 
-No backend. No account creation. No bank login. Bank data never leaves the browser (except merchant names + amounts sent to the Claude API for categorization).
+No backend. No account creation. No bank login. Bank data never leaves the browser (except, when the user asks, each store's name, the amount and whether money went in or out, sent to the Claude API to sort them or for the tax lens).
 
-Licensed under BSL 1.1 — open source for personal use and self-hosting; public hosted services require the licensor's permission. Converts to MIT on 2030-04-17.
+Licensed under BSL 1.1 — the code is public, free for personal use and self-hosting; public hosted services require the licensor's permission. Converts to MIT on 2030-04-17.
 
 ## Repository Structure
 
@@ -87,7 +87,9 @@ CSV File
   → readCsv.ts (PapaParse)
   → parser.ts (detectFormat, parseTransactions)
   → useCategorization hook (App state: LoadedFile[])
-  → categorize.ts (Claude API, lazy-loaded, cached in sessionStorage)
+  → exampleAnswers.ts (the example only: its answers.json, in place of Claude; lazy-loaded)
+  → unsorted.ts (what's not sorted yet, by store) → SortLine / SortScreen (store picks are corrections)
+  → categorize.ts (Claude API, only when asked from the Sort screen; lazy-loaded, cached in sessionStorage)
   → App state: categorized transactions
   → savedVisit.ts (IndexedDB, kept for the next visit; main.tsx reads it before the first render)
   → sankey.ts (buildSankeyData) → SankeyChart.tsx (D3)
@@ -97,8 +99,9 @@ CSV File
 
 ### State management
 
-State is lifted into `App.tsx` and six custom hooks:
-- **`useCategorization`** — file loading, CSV parsing, Claude categorization, progress, corrections (kept in `localStorage` via `lib/corrections.ts`; `overrides` is derived from them)
+State is lifted into `App.tsx` and seven custom hooks:
+- **`useCategorization`** — file loading, CSV parsing, Claude categorization, progress, corrections (kept in `localStorage` via `lib/corrections.ts`; `overrides` is derived from them), a store's pick on the Sort screen (a merchant correction), and answers that come with the rows (the example's). One prompt, with the fixed subcategory list (`decisions/decision-one-categorization-prompt.md`)
+- **`useSorting`** — the Sort screen, and Claude's two optional runs (sorting what's left, and the tax lens) with the key they need, entered on their cards (`components/AiSetupCard.tsx`)
 - **`useTaxLens`** — tax lens API calls, tax overrides, progress
 - **`useBudget`** — budget generate/import/export, comparison, localStorage persistence
 - **`usePeople`** — the names given to accounts and cards, and whose rows are shown (`lib/people.ts`); every view but the budget takes the chosen person's rows
@@ -107,13 +110,13 @@ State is lifted into `App.tsx` and six custom hooks:
 
 What lives where:
 - Budget → `localStorage` (survives page refresh)
-- Categorization cache → `sessionStorage` (keyed by description+amount+type+mode)
-- Tax cache → `sessionStorage` (keyed by description+amount)
+- Categorization cache → `sessionStorage` (keyed by the prompt, type and description)
+- Tax cache → `sessionStorage` (keyed by description+amount+type)
 - API key → `sessionStorage` by default; `localStorage` when "Remember my key" is checked
 - Hidden categories → `localStorage`
 - Category corrections → `localStorage` (`lib/corrections.ts`): by row and by merchant, under hashed keys so no bank data is stored readable; transactions themselves are kept only with the visit (below)
 - Names of accounts and cards (whose spending, set in the files menu's Whose) → kept with the visit
-- The visit → IndexedDB database `whoatemypaycheck`, one record (`lib/savedVisit.ts`): the files read, with their parsed rows and classifications; the categorization modes; the names; the tax lens's answers and picks. Dates kept as calendar days. Each record names the write that made it, and a tab saves only over the write it last read or made, so it never overwrites another tab's save or brings back a forgotten visit. Never raw CSV rows, files that couldn't be read, or the sample data. **Forget this visit** clears it, and this tab's categorization and tax caches
+- The visit → IndexedDB database `whoatemypaycheck`, one record (`lib/savedVisit.ts`): the files read, with their parsed rows and classifications; the names; the tax lens's answers and picks. Dates kept as calendar days. Each record names the write that made it, and a tab saves only over the write it last read or made, so it never overwrites another tab's save or brings back a forgotten visit. Never raw CSV rows, files that couldn't be read, or the sample data. Each record still writes the Simple/Detailed mode fields older versions read, as Detailed, and a record with or without them opens. **Forget this visit** clears it, and this tab's categorization and tax caches
 - **Delete my data** (files menu; `hooks/useDeleteData.ts`, `lib/deleteData.ts`) → deletes all of the above: the visit through `savedVisit`'s forget, with this page saving nothing more (`useSaveVisit`'s `end`), then all of `localStorage` and this tab's `sessionStorage`, cleared whole. Clearing `localStorage` fires a `storage` event with no key in the app's other tabs: each ends its own saves, forgets the visit again (deleting a save it made just before it heard), clears its `sessionStorage` and reloads. The deleting tab reloads too, so nothing held in memory is written back
 
 ### Lenses
@@ -128,7 +131,7 @@ Lenses live in `src/lib/lenses/`. Each lens remaps category strings for the Sank
 ## Key Decisions
 
 1. **Client-side only.** No backend, no database. The only network call is the Claude API for categorization. The Anthropic SDK is lazy-loaded — it doesn't ship in the initial bundle.
-2. **Privacy-first.** Bank data never touches a server we control. The Claude API call sends merchant descriptions, amounts, and debit/credit type only — no account numbers, balances, or PII. API key is in sessionStorage by default; localStorage only when the user opts in via "Remember my key".
+2. **Privacy-first.** Bank data never touches a server we control. The Claude API call, made only when the user asks, sends each store's name (the description, stripped of identifiers), the amount, and whether money went in or out (debit/credit) only — no account numbers, balances, or PII. API key is in sessionStorage by default; localStorage only when the user opts in via "Remember my key".
 3. **CSV-first, not bank-API.** Users export CSVs manually. Avoids Plaid/credentials complexity. Every bank supports CSV export.
 4. **Budget from reality.** The budget generator uses actual spending patterns (median monthly for discretionary, average amount for recurring bills, CV thresholds to classify). No prescriptive targets.
 5. **BSL over fully permissive.** Open for personal use and self-hosting; public competing services require permission. Converts to MIT in 2030.
@@ -165,6 +168,8 @@ Lenses live in `src/lib/lenses/`. Each lens remaps category strings for the Sank
 ### Data flow rules
 - CSV parsing: `lib/parser.ts`
 - Categorization: `lib/categorize.ts` (Claude API) + `lib/merchantLookup.ts` (offline pre-classification) + `lib/corrections.ts` (the user's corrections, by row and merchant)
+- What's left to sort: `lib/unsorted.ts`, grouped by the merchant a store's correction is kept for. Its total is the chart's Not sorted yet node's
+- The example's answers: `public/samples/sfbay-mid-career-tech-couple/answers.json`, read by `lib/exampleAnswers.ts`. `exampleAnswers.test.ts` fails if the example's CSV changes without them
 - Subcategory list: `lib/taxonomy.ts`, shared by `categorize.ts` and the chart, which opens a category into it. Keep it out of `categorize.ts`, whose SDK import must stay out of the first-load bundle
 - Claude model and request settings: `lib/claudeRequest.ts`, shared by categorization and the tax lens
 - Budget: `lib/budget.ts` (generation) + `lib/budget-csv.ts` (export/import) + `lib/budgetStorage.ts` (persistence)

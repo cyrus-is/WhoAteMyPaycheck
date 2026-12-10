@@ -43,7 +43,7 @@ const row: Transaction = {
 function visitOf(name: string): SavedVisit {
   return {
     files: [{ id: `f-${name}`, name, rawHeaders: ['Date', 'Description', 'Amount'], transactions: [{ ...row, sourceFile: name }] }],
-    categorizationMode: 'simple', lastCategorizedMode: null, names: { [`${name}\u0000`]: 'Sam' }, taxResults: null, taxOverrides: {},
+    names: { [`${name}\u0000`]: 'Sam' }, taxResults: null, taxOverrides: {},
   }
 }
 
@@ -87,8 +87,8 @@ describe('useDeleteData', () => {
     })
     const hidden = renderHook(() => useHiddenCategories())
     act(() => hidden.result.current[1](new Set(['Dining'])))
-    setCached(row.description, row.type, 'simple', { category: 'Groceries', subcategory: 'Supermarket' })
-    setTaxCached(row.description, row.amount, { taxArea: 'non-deductible', ambiguous: false })
+    setCached(row.description, row.type, { category: 'Groceries', subcategory: 'Supermarket' })
+    setTaxCached(row.description, row.amount, row.type, { taxArea: 'non-deductible', ambiguous: false })
     expect(localStorage.length).toBe(remember ? 5 : 3)
     expect(sessionStorage.length).toBe(remember ? 2 : 3)
 
@@ -107,8 +107,8 @@ describe('useDeleteData', () => {
     expect(loadCorrections()).toEqual({ rows: {}, merchants: {} })
     expect(loadBudget()).toBeNull()
     expect(renderHook(() => useHiddenCategories()).result.current[0].size).toBe(0)
-    expect(getCached(row.description, row.type, 'simple')).toBeNull()
-    expect(getTaxCached(row.description, row.amount)).toBeNull()
+    expect(getCached(row.description, row.type)).toBeNull()
+    expect(getTaxCached(row.description, row.amount, row.type)).toBeNull()
   })
 
   it("doesn't let another open tab bring anything back: it ends its saves, clears its tab's storage and reloads", async () => {

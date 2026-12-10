@@ -12,10 +12,13 @@ import type { ChartPick, NodeKind, SankeyData, VendorTotal } from '../lib/sankey
 import { isOverBudget } from '../lib/budget'
 import { taxAreaName } from '../lib/lenses/taxAreas'
 import { formatMoney } from '../lib/money'
+import { UNSORTED } from '../lib/classification'
 
 /** The Tax (US) view's name for spending with no tax benefit: its node is drawn muted, and its total shown */
 const NON_DEDUCTIBLE = taxAreaName('non-deductible')
 const NON_DEDUCTIBLE_NODE = `cat:${NON_DEDUCTIBLE}`
+/** The node of everything not sorted yet, which onSort sorts */
+const SORTABLE = `cat:${UNSORTED}`
 
 interface SankeyChartProps {
   data: SankeyData
@@ -23,6 +26,8 @@ interface SankeyChartProps {
   onSelect?: (pick: ChartPick) => void
   /** Called with the category or group clicked that opens, to open it into its parts or close it */
   onToggle?: (nodeId: string) => void
+  /** Called when Not sorted yet is clicked, to sort what's in it rather than list it */
+  onSort?: () => void
   /**
    * Optional budget overlay: maps category name (e.g. "Groceries") to monthly budgeted amount.
    * When set, draws dashed ghost rects at the budgeted height on expense category nodes,
@@ -77,7 +82,7 @@ const COMPACT_BELOW = 600
 const COMPACT_MARGIN = { top: 10, right: 2, bottom: 10, left: 2 }
 const COMPACT_NODE_PADDING = 20
 
-export function SankeyChart({ data, onSelect, onToggle, budgetOverlay }: SankeyChartProps) {
+export function SankeyChart({ data, onSelect, onToggle, onSort, budgetOverlay }: SankeyChartProps) {
   const svgRef = useRef<SVGSVGElement>(null)
   const [wrap, setWrap] = useState<HTMLDivElement | null>(null)
   const tooltipRef = useRef<HTMLDivElement>(null)
@@ -315,6 +320,12 @@ export function SankeyChart({ data, onSelect, onToggle, budgetOverlay }: SankeyC
           select(this).attr('aria-expanded', String(open))
           return
         }
+        // Not sorted yet as a whole, not a part of a category or tax area: it opens the Sort screen
+        if (onSort && d.id === SORTABLE && d.transactionIds?.length) {
+          const count = d.transactionIds.length
+          makeButton(this, () => { setTooltip(null); onSort() }, { name: `Sort the ${count} ${count === 1 ? 'transaction' : 'transactions'} not sorted yet`, key: `node:${d.id}` })
+          return
+        }
         if (!onSelect || !d.transactionIds?.length) return
         // A part is named with what it's part of, as a part may share its category's name
         const within = d.targetLinks?.some((l) => l.source === opened) ? `${opened?.label}: ` : ''
@@ -350,7 +361,7 @@ export function SankeyChart({ data, onSelect, onToggle, budgetOverlay }: SankeyC
       const again = [...svgRef.current.querySelectorAll<SVGElement>('[data-key]')].find((el) => el.getAttribute('data-key') === focused)
       again?.focus({ preventScroll: true })
     }
-  }, [data, drawWidth, compact, innerHeight, budgetOverlay, onSelect, onToggle, margin, nodePadding])
+  }, [data, drawWidth, compact, innerHeight, budgetOverlay, onSelect, onToggle, onSort, margin, nodePadding])
 
   if (data.nodes.length === 0) return null
 

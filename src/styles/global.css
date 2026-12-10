@@ -109,6 +109,11 @@ body {
   gap: 24px;
 }
 
+/* The results, while the Sort screen shows in their place */
+.app-main[hidden] {
+  display: none;
+}
+
 /* Welcome: the page before any files are added (Welcome.tsx). Some words come in two versions,
    both in the page, and the last rules here show one: by width for the layout, and only on a
    phone for the words that name it */
@@ -1157,20 +1162,6 @@ body {
   font-size: 0.875rem;
 }
 
-/* Categorize wrap */
-.categorize-wrap {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  align-self: flex-start;
-}
-
-.categorize-hint {
-  font-size: 0.8rem;
-  color: var(--gray-600);
-  max-width: 480px;
-}
-
 /* Empty state */
 .empty-state {
   background: var(--gray-900);
@@ -1266,61 +1257,6 @@ body {
   cursor: pointer;
 }
 
-.api-key-status {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 0.875rem;
-}
-
-.api-key-status__dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: var(--green-400);
-  flex-shrink: 0;
-}
-
-.api-key-status__text {
-  color: var(--gray-500);
-}
-
-.api-key-status__clear {
-  background: none;
-  border: 1px solid var(--gray-700);
-  border-radius: 4px;
-  color: var(--gray-500);
-  cursor: pointer;
-  font-size: 0.75rem;
-  padding: 2px 8px;
-}
-
-.api-key-status__remembered {
-  border: 1px solid var(--gray-700);
-  border-radius: 999px;
-  color: var(--gray-500);
-  font-size: 0.75rem;
-  padding: 1px 8px;
-}
-
-/* Categorize button */
-.categorize-btn {
-  background: var(--purple-700);
-  color: white;
-  border: none;
-  border-radius: 8px;
-  padding: 12px 24px;
-  font-size: 1rem;
-  font-weight: 600;
-  cursor: pointer;
-  transition: background 0.2s;
-  align-self: flex-start;
-}
-
-.categorize-btn:hover {
-  background: var(--purple-800);
-}
-
 /* Progress bar */
 .progress-bar-wrap {
   background: var(--gray-800);
@@ -1365,6 +1301,268 @@ body {
 .progress-cancel:hover {
   background: rgba(252, 129, 129, 0.3);
   border-color: var(--red-400);
+}
+
+/* ── Not sorted yet, and the Sort screen ───────────────────── */
+.sort-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 16px;
+  background: var(--gray-900);
+  border: 1px solid var(--gray-800);
+  border-radius: 10px;
+  padding: 10px 12px 10px 18px;
+}
+
+.sort-line__text {
+  flex: 1 1 320px;
+  line-height: 1.5;
+  color: var(--gray-400);
+}
+
+.sort-line__text strong {
+  color: var(--gray-100);
+}
+
+.sort-line__btn,
+.sort-screen__done,
+.ai-card__run {
+  font: inherit;
+  font-weight: 600;
+  color: var(--white);
+  background: var(--blue-700);
+  border: 0;
+  border-radius: 8px;
+  padding: 10px 18px;
+  min-height: 40px;
+  cursor: pointer;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.sort-line__btn:hover,
+.ai-card__run:hover {
+  background: var(--blue-600);
+}
+
+.sort-screen {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  max-width: 720px;
+  width: 100%;
+  margin: 0 auto;
+  box-sizing: border-box;
+  background: var(--gray-900);
+  border: 1px solid var(--gray-800);
+  border-radius: 14px;
+  padding: 24px;
+}
+
+.sort-screen__title {
+  margin: 0;
+  font-size: 1.375rem;
+  color: var(--gray-100);
+}
+
+.sort-screen__title:focus {
+  outline: none;
+}
+
+.sort-screen__progress {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 0.875rem;
+  color: var(--gray-400);
+}
+
+.sort-screen__bar {
+  flex: 1;
+  height: 8px;
+  border-radius: 4px;
+  background: var(--gray-800);
+  overflow: hidden;
+}
+
+.sort-screen__bar-fill {
+  height: 100%;
+  background: var(--green-400);
+  transition: width 0.3s ease;
+}
+
+.sort-screen__hint {
+  margin: 0;
+  font-size: 0.875rem;
+  color: var(--gray-500);
+}
+
+.sort-screen__stores {
+  list-style: none;
+  margin: -10px 0 0;
+  padding: 0;
+}
+
+.store-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 0;
+  border-top: 1px solid var(--gray-800);
+}
+
+.store-row__text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.store-row__name {
+  color: var(--gray-100);
+  overflow-wrap: anywhere;
+}
+
+.store-row__meta {
+  font-size: 0.8125rem;
+  color: var(--gray-500);
+}
+
+/* The pick: dashed and orange, as Not sorted yet is drawn, until it has a category */
+.store-row__pick {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--orange-400);
+  border: 1px dashed var(--orange-400);
+  border-radius: 8px;
+  padding: 0 4px 0 10px;
+  flex-shrink: 0;
+  max-width: 55%;
+  /* No wider than it's given: a select is as wide as its longest option */
+  min-width: 0;
+  box-sizing: border-box;
+}
+
+.store-row__pick--done {
+  color: var(--green-400);
+  border: 1px solid var(--green-800);
+}
+
+.store-row__select {
+  font: inherit;
+  font-size: 0.875rem;
+  color: inherit;
+  background: transparent;
+  border: 0;
+  padding: 8px 4px;
+  min-height: 40px;
+  min-width: 0;
+  max-width: 100%;
+  cursor: pointer;
+}
+
+.store-row__select option {
+  color: var(--gray-300);
+  background: var(--gray-900);
+}
+
+.sort-screen__more {
+  align-self: flex-start;
+  font: inherit;
+  font-size: 0.875rem;
+  color: var(--blue-300);
+  background: transparent;
+  border: 0;
+  padding: 12px 0;
+  margin-top: -18px;
+  min-height: 44px;
+  cursor: pointer;
+}
+
+.sort-screen__foot {
+  display: flex;
+  justify-content: flex-end;
+  border-top: 1px solid var(--gray-800);
+  padding-top: 16px;
+}
+
+.sort-screen__done {
+  color: var(--gray-300);
+  background: var(--gray-800);
+  min-height: 44px;
+}
+
+/* ── Claude's optional card: the Sort screen's, and the tax view's ─ */
+.ai-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  background: var(--page-deep);
+  border: 1px solid var(--blue-700);
+  border-radius: 10px;
+  padding: 14px 16px;
+}
+
+.ai-card__title {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 650;
+  color: var(--gray-100);
+}
+
+.ai-card__text,
+.ai-card__sample {
+  margin: 0;
+  font-size: 0.875rem;
+  line-height: 1.55;
+  color: var(--gray-400);
+}
+
+.ai-card__sample {
+  font-size: 0.8125rem;
+  color: var(--gray-500);
+  overflow-wrap: anywhere;
+}
+
+.ai-card__sample-label {
+  color: var(--gray-600);
+}
+
+.ai-card__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.ai-card__run {
+  font-size: 0.875rem;
+  display: inline-flex;
+  align-items: center;
+  box-sizing: border-box;
+}
+
+.ai-card__quiet {
+  font: inherit;
+  font-size: 0.875rem;
+  color: var(--gray-300);
+  background: transparent;
+  border: 1px solid var(--gray-700);
+  border-radius: 8px;
+  padding: 10px 14px;
+  min-height: 40px;
+  cursor: pointer;
+}
+
+.ai-card__quiet:hover {
+  border-color: var(--gray-500);
+}
+
+.ai-card__note {
+  font-size: 0.8125rem;
+  color: var(--gray-500);
 }
 
 /* Transaction table */
@@ -1938,13 +2136,6 @@ a.app-header__hiw-btn {
   }
 }
 
-/* The small link under the key form, to its guide */
-.api-key-form__guide {
-  display: inline-block;
-  margin-top: 8px;
-  font-size: 0.82rem;
-}
-
 .hiw-link {
   color: var(--blue-300);
   text-decoration: underline;
@@ -2103,54 +2294,6 @@ a.app-header__hiw-btn {
   font-weight: 600;
 }
 
-.lens-switcher__btn--disabled {
-  opacity: 0.4;
-  cursor: not-allowed;
-}
-
-/* ── Categorization Mode Selector ─────────────────────────── */
-.cat-mode-selector {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.cat-mode-option {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  cursor: pointer;
-  padding: 2px 0;
-  color: var(--gray-500);
-  font-size: 0.875rem;
-  user-select: none;
-}
-
-.cat-mode-option--active {
-  color: var(--gray-300);
-}
-
-.cat-mode-radio {
-  accent-color: var(--blue-600);
-  width: 14px;
-  height: 14px;
-  cursor: pointer;
-  flex-shrink: 0;
-}
-
-.cat-mode-label {
-  font-weight: 600;
-}
-
-.cat-mode-desc {
-  color: var(--gray-600);
-  font-size: 0.8rem;
-}
-
-.cat-mode-option--active .cat-mode-desc {
-  color: var(--gray-500);
-}
-
 /* ── Tax Flag Panel ────────────────────────────────────────── */
 .tax-flag-panel {
   background: var(--gray-900);
@@ -2293,15 +2436,6 @@ a.app-header__hiw-btn {
 .tax-export-hint {
   font-size: 12px;
   color: var(--gray-600);
-}
-
-.lens-loading-state {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 16px 0;
-  color: var(--gray-500);
-  font-size: 14px;
 }
 
 /* ── Tax category legend ───────────────────────────────────── */
@@ -3104,6 +3238,54 @@ a.app-header__hiw-btn {
     flex-basis: 100%;
     padding-left: 20px;
   }
+
+  /* The amount and the count, with the button beside them; the share is on the Sort screen */
+  .sort-line {
+    flex-wrap: nowrap;
+    padding-left: 14px;
+  }
+
+  .sort-line__text {
+    flex: 1 1 auto;
+    font-size: 0.875rem;
+  }
+
+  .sort-line__share {
+    display: none;
+  }
+
+  .sort-screen {
+    padding: 16px;
+    border-radius: 10px;
+  }
+
+  /* The pick under the store's name, the width of the screen, so its words aren't cut off */
+  .store-row {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .store-row__text {
+    flex-basis: 100%;
+  }
+
+  .store-row__pick {
+    max-width: none;
+    flex: 1 1 100%;
+  }
+
+  .store-row__select {
+    flex: 1 1 0;
+    width: 0;
+  }
+
+  .api-key-form__row {
+    flex-wrap: wrap;
+  }
+
+  .api-key-form__input {
+    flex-basis: 100%;
+  }
 }
 
 @media (max-width: 420px) {
@@ -3131,7 +3313,13 @@ a.app-header__hiw-btn {
   .app-header__hiw-btn,
   .api-key-form__submit,
   .api-key-form__toggle,
-  .api-key-status__clear,
+  .progress-cancel,
+  .sort-line__btn,
+  .store-row__select,
+  .sort-screen__more,
+  .sort-screen__done,
+  .ai-card__run,
+  .ai-card__quiet,
   .lens-switcher__btn,
   .date-filter__btn,
   .cat-visibility__toggle,
@@ -3153,6 +3341,7 @@ a.app-header__hiw-btn {
   }
 
   a.app-header__hiw-btn,
+  a.ai-card__run,
   .welcome__guide,
   .files-menu__guide {
     display: inline-flex;

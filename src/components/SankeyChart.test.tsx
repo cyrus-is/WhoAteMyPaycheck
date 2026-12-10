@@ -141,6 +141,19 @@ describe('SankeyChart', () => {
       expect(label?.getAttribute('font-style')).toBe('italic')
     })
 
+    it('opens the Sort screen from Not sorted yet when it can, rather than listing its rows', () => {
+      const onSelect = vi.fn()
+      const onSort = vi.fn()
+      const { container } = render(<SankeyChart data={buildSankeyData(rows, {})} onSelect={onSelect} onSort={onSort} />)
+      expect(within(container).queryByRole('button', { name: 'List the 1 transaction in Not sorted yet' })).toBeNull()
+      fireEvent.click(within(container).getByRole('button', { name: 'Sort the 1 transaction not sorted yet' }))
+      expect(onSort).toHaveBeenCalledTimes(1)
+      expect(onSelect).not.toHaveBeenCalled()
+      // The others still list their rows
+      fireEvent.click(within(container).getByRole('button', { name: 'List the 1 transaction in Housing' }))
+      expect(onSelect).toHaveBeenLastCalledWith({ source: 'cat:Housing' })
+    })
+
     describe('opening a category', () => {
       const open = [
         row('pay', 3000, 'credit', 'Income', 'Payroll'),
@@ -154,10 +167,10 @@ describe('SankeyChart', () => {
       ]
 
       /** The chart as App draws it: one category at a time opened by its own toggle */
-      function Openable({ onSelect = () => {}, groups }: { onSelect?: (pick: ChartPick) => void; groups?: Record<string, string> }) {
+      function Openable({ onSelect = () => {}, groups, onSort }: { onSelect?: (pick: ChartPick) => void; groups?: Record<string, string>; onSort?: () => void }) {
         const [expanded, setExpanded] = useState<string | null>(null)
         const data = buildSankeyData(open, {}, { expand: expanded, groups })
-        return <SankeyChart data={data} onSelect={onSelect} onToggle={(id) => setExpanded((now) => (now === id ? null : id))} />
+        return <SankeyChart data={data} onSelect={onSelect} onSort={onSort} onToggle={(id) => setExpanded((now) => (now === id ? null : id))} />
       }
 
       it('opens a clicked category into its parts, and closes it on a second click', () => {
@@ -240,7 +253,8 @@ describe('SankeyChart', () => {
       })
 
       it("draws a group's rows not sorted yet as Not sorted yet is drawn", () => {
-        const { container } = render(<Openable groups={{ r: 'Personal', u: 'Personal' }} />)
+        // A part not sorted yet lists its rows, even where Not sorted yet as a whole would sort them
+        const { container } = render(<Openable groups={{ r: 'Personal', u: 'Personal' }} onSort={() => {}} />)
         fireEvent.click(within(container).getByRole('button', { name: "Show what's in Personal" }))
         const unsorted = within(container).getByRole('button', { name: 'List the 1 transaction in Personal: Not sorted yet' })
         expect(unsorted.getAttribute('fill')).toBe('none')

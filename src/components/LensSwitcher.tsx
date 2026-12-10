@@ -3,9 +3,6 @@ import type { LensId } from '../lib/lenses/types'
 interface LensSwitcherProps {
   active: LensId
   onChange: (lens: LensId) => void
-  taxReady: boolean
-  /** Tooltip shown on the disabled Tax lens button — explains what's missing (API key vs. no categorized data yet) */
-  taxDisabledReason?: string
 }
 
 const LENSES: { id: LensId; label: string }[] = [
@@ -14,25 +11,20 @@ const LENSES: { id: LensId; label: string }[] = [
   { id: 'essentials', label: 'Essentials' },
 ]
 
-export function LensSwitcher({ active, onChange, taxReady, taxDisabledReason }: LensSwitcherProps) {
+/** The views of the rows. Each can always be picked: one that needs Claude says so where it shows */
+export function LensSwitcher({ active, onChange }: LensSwitcherProps) {
   return (
     <div className="lens-switcher" role="group" aria-label="View lens">
-      {LENSES.map(({ id, label }) => {
-        const isTax = id === 'tax-us'
-        const disabled = isTax && !taxReady
-        return (
-          <button
-            key={id}
-            className={`lens-switcher__btn${active === id ? ' lens-switcher__btn--active' : ''}${disabled ? ' lens-switcher__btn--disabled' : ''}`}
-            onClick={() => !disabled && onChange(id)}
-            aria-pressed={active === id}
-            disabled={disabled}
-            title={disabled ? (taxDisabledReason ?? 'Run "Categorize with Claude" first to unlock the Tax lens') : undefined}
-          >
-            {label}
-          </button>
-        )
-      })}
+      {LENSES.map(({ id, label }) => (
+        <button
+          key={id}
+          className={`lens-switcher__btn${active === id ? ' lens-switcher__btn--active' : ''}`}
+          onClick={() => onChange(id)}
+          aria-pressed={active === id}
+        >
+          {label}
+        </button>
+      ))}
     </div>
   )
 }

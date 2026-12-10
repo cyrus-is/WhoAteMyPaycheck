@@ -14,7 +14,7 @@ Export CSVs from your banks and credit cards, drop them in, and get an interacti
 
 1. **Export CSVs** from your bank(s) — Chase, BofA, Amex, Monzo, credit unions, most others work out of the box. [whoatemypaycheck.com/bank-files](https://whoatemypaycheck.com/bank-files) shows where to find the download
 2. **Drop them in** — the app auto-detects each bank's column layout, date format, and amount convention
-3. **Categorize** — click "Categorize with Claude" and your transactions get sorted into spending categories
+3. **Sort** — most transactions sort themselves into spending categories as they load; pick a category for each store the app doesn't know, or let Claude sort the rest with your own API key
 4. **Explore** — interactive Sankey diagram shows income → spending flow; hover any category for a top-5 vendor breakdown; filter by date range
 
 The app handles multi-file uploads (checking + credit card + savings in one go), detects transfers between your own accounts so they don't inflate your totals, and flags month-over-month spending anomalies automatically.
@@ -76,8 +76,8 @@ The tax lens flags transactions that could fit multiple IRS categories for your 
 **Your bank data never leaves your browser.**
 
 - All CSV parsing and processing runs locally in the page
-- The only outbound network call is to the Claude API for transaction categorization
-- That call sends merchant names and amounts only — **account numbers and cardholder names are never sent**
+- The only outbound network call, made only when you ask for it, is to the Claude API: to sort what the app couldn't, or for the tax view
+- That call sends each store's name, the amount, and whether money went in or out — **account numbers and cardholder names are never sent**
 - Your Claude API key is stored only in your browser — in `sessionStorage` by default (cleared when you close the tab), or in `localStorage` if you check "Remember my key" (kept on this device until you clear it). It is never sent anywhere except Anthropic's API
 - Your category corrections are kept in this browser's `localStorage` under hashed keys, so no description, amount or date is stored readable. **Forget all** in the transaction table clears them
 - Your visit is kept in this browser's IndexedDB, on this device, so the page opens on it next time: the files you loaded, their transactions as read, their categories, the names you gave accounts and cards, and the tax lens's answers. The transactions include any balances, account or card numbers and card member names the export has, which the app uses to recognize the same rows in a later export. None of it is sent anywhere. Raw CSV rows, files that couldn't be read and the sample data aren't kept. **Forget this visit**, in the files menu at the top of the page, clears it, along with the answers Claude gave in that tab, as does clearing this site's data in your browser; your corrections and budget stay. Another tab still open on a visit you forgot, or one another tab has since saved over, doesn't save it again: it says so until you reload it. **Delete my data**, beside it, deletes everything the app keeps in this browser: the visit, your corrections, your budget, the categories you hid, the answers Claude gave and your API key, remembered or not. Any other tab open on the app reloads empty. On a shared computer, delete your data before you leave
@@ -87,25 +87,25 @@ This is the core design constraint, not an afterthought. The reason the app exis
 
 ### What goes to the Claude API
 
-When you click "Categorize", the app sends batches of transaction descriptions in this shape:
+When you choose **Sort the N with Claude**, the app sends batches of transactions in this shape:
 
 ```json
 [
-  { "id": "tx-42", "description": "WHOLEFDS MKT #10", "amount": 47.82 },
-  { "id": "tx-43", "description": "SHELL OIL 57442",  "amount": 62.10 }
+  { "id": "tx-42", "description": "WHOLEFDS MKT #10", "amount": 47.82, "type": "debit" },
+  { "id": "tx-43", "description": "SHELL OIL 57442",  "amount": 62.10, "type": "debit" }
 ]
 ```
 
-No dates. No account numbers. Claude reads the merchant name and amount and returns a category.
+No dates. No account numbers. Claude reads the store's name, the amount, and whether money went out (`debit`) or came in (`credit`), and returns a category. The tax view sends the same, for every transaction.
 
 ---
 
 ## Getting started
 
-You'll need a Claude API key from Anthropic's console at [platform.claude.com](https://platform.claude.com). [whoatemypaycheck.com/api-key](https://whoatemypaycheck.com/api-key) walks through making one, setting a spend limit, and checking that your data isn't used for training. Categorization uses Claude Sonnet 5.5, at roughly $0.30–0.40 per 1,000 transactions it sees. That figure is an estimate from the prompt's size, not a measured bill. Merchants the app recognizes offline, and rows it has already categorized this session, never reach Claude. The US tax lens, if you turn it on, makes a second pass at about the same rate.
+You don't need an API key. The app sorts most transactions on its own, and you can pick a category for each store it doesn't know. A Claude API key is optional: with one, Claude sorts only what's left, and finds tax deductions in the tax view. You add it on the Sort screen, or in the tax view. Make one in Anthropic's console at [platform.claude.com](https://platform.claude.com); [whoatemypaycheck.com/api-key](https://whoatemypaycheck.com/api-key) walks through making one, setting a spend limit, and checking that your data isn't used for training. Claude Sonnet 5.5 sorts them, at about 45¢ per 1,000 transactions it sees. That figure is the same rough estimate the app shows before anything is sent (about 70 tokens in and 30 out per transaction), not a measured bill. Merchants the app recognizes offline, and rows Claude has already sorted this session, never reach Claude. The tax view sends every transaction once, at about the same rate.
 
 1. Open the app and drop your bank and card CSV files onto the page, or choose them. You can add several at once. The app sorts most transactions on its own, with no key
-2. Once your files are in, Claude can sort what's left, with your own API key: paste it into the key field and click **Categorize remaining N with Claude**. The key is kept for that tab until you close it, or in your browser if you tick **Remember my key**
+2. What the app couldn't sort shows as **Not sorted yet**. Choose **Sort them**, and pick a category for each store: it applies to every purchase there, now and next time. Or let Claude sort them with your own API key: choose **I have a key**, paste it, then **Sort the N with Claude**. The key is kept for that tab until you close it, or in your browser if you tick **Remember my key**
 3. Use the date range buttons to filter by period; hover expense nodes for vendor breakdowns
 4. Come back later: the page opens on what you loaded, kept in this browser. **Forget this visit**, in the files menu, clears it and keeps your corrections and budget; **Delete my data** deletes everything the app keeps, your key included
 
@@ -184,7 +184,7 @@ npm run lint  # ESLint
 
 ## Self-hosting
 
-This is open source for personal use and self-hosting. Clone the repo, run `npm install && npm run build`, and serve the `dist/` directory from any static host (S3, Vercel, Netlify, nginx — whatever you have). No backend required. Set `SITE_URL` to your site's address when building (`SITE_URL=https://example.com npm run build`), so link previews of your copy name it rather than whoatemypaycheck.com.
+The code is public, and free to use for yourself and to self-host (see [License](#license)). Clone the repo, run `npm install && npm run build`, and serve the `dist/` directory from any static host (S3, Vercel, Netlify, nginx — whatever you have). No backend required. Set `SITE_URL` to your site's address when building (`SITE_URL=https://example.com npm run build`), so link previews of your copy name it rather than whoatemypaycheck.com.
 
 ## License
 
