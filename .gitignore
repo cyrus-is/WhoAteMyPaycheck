@@ -33,3 +33,6 @@ coverage/
 # Credentials live in ~/.claude/pats/ — defensive belt-and-suspenders
 # in case a *.pat ever ends up inside this repo
 *.pat
+
+# Playwright MCP scratch: screenshots and page snapshots
+.playwright-mcp/

@@ -9,13 +9,21 @@ interface CacheEntry {
 
 type CacheStore = Record<string, CacheEntry>
 
+/**
+ * Answers are kept under this prefix, the name of the mode that asked for subcategories from the
+ * fixed list when there were two (decisions/decision-one-categorization-prompt.md). That's the
+ * only prompt now, so this tab's answers from it still count; the other mode's are never read
+ * again, and go when the tab closes.
+ */
+const PROMPT = 'detailed'
+
 /** Cache key excludes amount — the same merchant classified once at $12 shouldn't need a
  *  fresh API call at $18 (docs/classification-improvement-fable.md §1.2/§2.A). Keyed on the
  *  normalized merchant identity so descriptor variants (store numbers, city suffixes,
  *  stacked processor prefixes) of the same merchant also share one entry. */
-function hashTx(description: string, type: string, mode: string): string {
+function hashTx(description: string, type: string): string {
   const { canonical } = normalizeMerchant(description)
-  return `${mode}|${type}|${canonical}`
+  return `${PROMPT}|${type}|${canonical}`
 }
 
 function loadStore(): CacheStore {
@@ -35,23 +43,14 @@ function saveStore(store: CacheStore): void {
   }
 }
 
-export function getCached(
-  description: string,
-  type: string,
-  mode: string,
-): CacheEntry | null {
+export function getCached(description: string, type: string): CacheEntry | null {
   const store = loadStore()
-  return store[hashTx(description, type, mode)] ?? null
+  return store[hashTx(description, type)] ?? null
 }
 
-export function setCached(
-  description: string,
-  type: string,
-  mode: string,
-  entry: CacheEntry,
-): void {
+export function setCached(description: string, type: string, entry: CacheEntry): void {
   const store = loadStore()
-  store[hashTx(description, type, mode)] = entry
+  store[hashTx(description, type)] = entry
   saveStore(store)
 }
 

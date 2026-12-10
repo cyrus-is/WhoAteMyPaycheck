@@ -6,7 +6,7 @@ import { useSaveVisit } from './useSaveVisit'
 
 function visitNamed(name: string): SavedVisit {
   return {
-    files: [], categorizationMode: 'simple', lastCategorizedMode: null, names: { 'checking.csv\u0000': name },
+    files: [], names: { 'checking.csv\u0000': name },
     taxResults: null, taxOverrides: {},
   }
 }

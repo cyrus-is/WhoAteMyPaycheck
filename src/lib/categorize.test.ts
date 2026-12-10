@@ -86,7 +86,7 @@ describe('categorizeTransactions', () => {
       model: 'claude-sonnet-5-5',
       thinking: { type: 'between_tools' },
       output_config: { effort: 'low' },
-    }))
+    }), { signal: undefined })
   })
 
   it('leaves a declined batch out of the results after one call, and lets the other batches land', async () => {
@@ -95,14 +95,14 @@ describe('categorizeTransactions', () => {
       .mockResolvedValueOnce({ stop_reason: 'refusal', stop_details: { category: 'general_harms' }, content: [] })
       .mockImplementation(async (params: { messages: Array<{ content: string }> }) => {
         const items = JSON.parse(params.messages[0].content) as Array<{ id: string }>
-        return mockResponse(items.map(({ id }) => ({ id, category: 'Shopping', subcategory: 'General' })))
+        return mockResponse(items.map(({ id }) => ({ id, category: 'Shopping', subcategory: 'Online Retail' })))
       })
 
     // 51 rows: two batches of 50 and 1
     const txns = Array.from({ length: 51 }, (_, i) => makeTx({ id: `tx-${i}`, description: `ZQXV KIOSK ${i}` }))
     const results = await categorizeTransactions(txns, 'test-key')
     expect(mockCreate).toHaveBeenCalledTimes(2)
-    expect(results).toEqual([{ id: 'tx-50', category: 'Shopping', subcategory: 'General' }])
+    expect(results).toEqual([{ id: 'tx-50', category: 'Shopping', subcategory: 'Online Retail' }])
 
     // Not cached: the declined rows are sent again, the answered one isn't
     await categorizeTransactions(txns, 'test-key')
@@ -127,7 +127,7 @@ describe('categorizeTransactions', () => {
 
   it('skips API for cache hits and only calls for misses', async () => {
     // Use unknown merchants so they bypass the merchant pre-classifier
-    setCached('OBSCURE VENDOR 1234', 'debit', 'simple', { category: 'Dining', subcategory: 'Coffee Shop' })
+    setCached('OBSCURE VENDOR 1234', 'debit', { category: 'Dining', subcategory: 'Coffee Shop' })
 
     const mockCreate = await getMockCreate()
     mockCreate.mockResolvedValue(mockResponse([
@@ -148,7 +148,7 @@ describe('categorizeTransactions', () => {
   })
 
   it('makes zero API calls when all transactions are cache hits', async () => {
-    setCached('STARBUCKS', 'debit', 'simple', { category: 'Dining', subcategory: 'Coffee Shop' })
+    setCached('STARBUCKS', 'debit', { category: 'Dining', subcategory: 'Coffee Shop' })
 
     const mockCreate = await getMockCreate()
     const txns = [makeTx({ id: 'tx-1', description: 'STARBUCKS' })]
@@ -226,7 +226,7 @@ describe('categorizeTransactions', () => {
     const txns = [makeTx({ id: 'tx-1', description: 'ZQXV KIOSK', amount: 99 })]
 
     await expect(categorizeTransactions(txns, 'test-key', undefined, controller.signal)).rejects.toThrow(/cancelled/)
-    expect(getCached('ZQXV KIOSK', 'debit', 'simple')).toBeNull()
+    expect(getCached('ZQXV KIOSK', 'debit')).toBeNull()
   })
 
   it('aborts when signal is triggered', async () => {
@@ -243,95 +243,78 @@ describe('categorizeTransactions', () => {
     expect(mockCreate).not.toHaveBeenCalled()
   })
 
-  it('uses mode as cache key discriminator — simple and detailed cache separately', async () => {
+  it('stops the request in flight on cancel, rather than waiting for its reply', async () => {
+    const controller = new AbortController()
     const mockCreate = await getMockCreate()
-    // Use unknown merchant so it bypasses pre-classifier and reaches API
-    mockCreate.mockResolvedValueOnce(mockResponse([
-      { id: 'tx-1', category: 'Dining', subcategory: 'Coffee' },
-    ]))
-    mockCreate.mockResolvedValueOnce(mockResponse([
-      { id: 'tx-1', category: 'Dining', subcategory: 'Coffee Shop' },
-    ]))
+    // A reply that never comes: only the request's own signal ends it
+    mockCreate.mockImplementation((_body: unknown, options?: { signal?: AbortSignal }) => new Promise((_resolve, reject) => {
+      options?.signal?.addEventListener('abort', () => reject(new Error('Request was aborted.')))
+    }))
+    const run = categorizeTransactions([makeTx({ id: 'tx-1', description: 'ZQXV KIOSK', amount: 9 })], 'test-key', undefined, controller.signal)
+    await vi.waitFor(() => expect(mockCreate).toHaveBeenCalled())
+    expect(mockCreate.mock.calls[0][1]).toEqual({ signal: controller.signal })
+    controller.abort()
+    await expect(run).rejects.toThrow(/cancelled/)
+    expect(mockCreate).toHaveBeenCalledTimes(1)
+  })
 
+  it("keeps a cached answer under the one prompt's key, as earlier Detailed runs in this tab wrote it", async () => {
+    const mockCreate = await getMockCreate()
+    mockCreate.mockResolvedValueOnce(mockResponse([{ id: 'tx-1', category: 'Dining', subcategory: 'Coffee Shop' }]))
     const txns = [makeTx({ id: 'tx-1', description: 'OBSCURE VENDOR 1234', amount: 5 })]
-
-    const simpleResults = await categorizeTransactions(txns, 'test-key', undefined, undefined, 'simple')
-    const detailedResults = await categorizeTransactions(txns, 'test-key', undefined, undefined, 'detailed')
-
-    expect(mockCreate).toHaveBeenCalledTimes(2) // Both modes miss their respective caches
-    expect(simpleResults[0].subcategory).toBe('Coffee')
-    expect(detailedResults[0].subcategory).toBe('Coffee Shop')
+    await categorizeTransactions(txns, 'test-key')
+    expect(Object.keys(JSON.parse(sessionStorage.getItem('whoatemypaycheck:cat-cache')!))).toEqual(['detailed|debit|OBSCURE VENDOR 1234'])
+    expect(await categorizeTransactions(txns, 'test-key')).toEqual([{ id: 'tx-1', category: 'Dining', subcategory: 'Coffee Shop' }])
+    expect(mockCreate).toHaveBeenCalledTimes(1)
   })
 })
 
-describe('categorizeTransactions — detailed mode subcategory enforcement', () => {
+describe('categorizeTransactions — the subcategory list', () => {
   beforeEach(async () => {
     clearCache()
     const mockCreate = await getMockCreate()
     mockCreate.mockReset()
   })
 
-  it('clamps out-of-taxonomy subcategory to category name in detailed mode', async () => {
+  it("names a subcategory off the list by its category's name", async () => {
     const mockCreate = await getMockCreate()
     mockCreate.mockResolvedValue(mockResponse([
       { id: 'tx-1', category: 'Dining', subcategory: 'Sushi Place' }, // not in taxonomy
     ]))
 
     const txns = [makeTx({ id: 'tx-1', description: 'OBSCURE VENDOR 9012', amount: 120 })]
-    const results = await categorizeTransactions(txns, 'test-key', undefined, undefined, 'detailed')
-    // Falls back to category name
+    const results = await categorizeTransactions(txns, 'test-key')
     expect(results[0].subcategory).toBe('Dining')
   })
 
-  it('accepts a valid taxonomy subcategory in detailed mode', async () => {
+  it('keeps a subcategory on the list, as the list spells it', async () => {
     const mockCreate = await getMockCreate()
     mockCreate.mockResolvedValue(mockResponse([
       { id: 'tx-1', category: 'Dining', subcategory: 'Restaurant' },
+      { id: 'tx-2', category: 'Dining', subcategory: 'coffee shop' },
     ]))
 
-    const txns = [makeTx({ id: 'tx-1', description: 'OBSCURE VENDOR 9012', amount: 120 })]
-    const results = await categorizeTransactions(txns, 'test-key', undefined, undefined, 'detailed')
-    expect(results[0].subcategory).toBe('Restaurant')
+    const txns = [
+      makeTx({ id: 'tx-1', description: 'OBSCURE VENDOR 9012', amount: 120 }),
+      makeTx({ id: 'tx-2', description: 'OBSCURE VENDOR 3456', amount: 6 }),
+    ]
+    const results = await categorizeTransactions(txns, 'test-key')
+    expect(results.map((r) => r.subcategory)).toEqual(['Restaurant', 'Coffee Shop'])
   })
 
-  it('does NOT clamp subcategory in simple mode (free-form allowed)', async () => {
-    const mockCreate = await getMockCreate()
-    mockCreate.mockResolvedValue(mockResponse([
-      { id: 'tx-1', category: 'Dining', subcategory: 'Sushi Place' }, // unusual but OK in simple
-    ]))
-
-    const txns = [makeTx({ id: 'tx-1', description: 'OBSCURE VENDOR 9012', amount: 120 })]
-    const results = await categorizeTransactions(txns, 'test-key', undefined, undefined, 'simple')
-    expect(results[0].subcategory).toBe('Sushi Place')
-  })
-
-  it('uses DETAILED_SYSTEM_PROMPT (different system) for detailed mode API call', async () => {
+  it('asks for a subcategory from the list, and says what debit and credit mean', async () => {
     const mockCreate = await getMockCreate()
     mockCreate.mockResolvedValue(mockResponse([
       { id: 'tx-1', category: 'Dining', subcategory: 'Restaurant' },
     ]))
 
     const txns = [makeTx({ id: 'tx-1', description: 'OBSCURE VENDOR 5678', amount: 120 })]
-    await categorizeTransactions(txns, 'test-key', undefined, undefined, 'detailed')
+    await categorizeTransactions(txns, 'test-key')
 
     const callArgs = mockCreate.mock.calls[0][0] as { system: string }
-    // Detailed prompt mentions the taxonomy table
     expect(callArgs.system).toContain('Rent/Mortgage')
     expect(callArgs.system).toContain('Software/SaaS')
-  })
-
-  it('simple mode uses the simple system prompt', async () => {
-    const mockCreate = await getMockCreate()
-    mockCreate.mockResolvedValue(mockResponse([
-      { id: 'tx-1', category: 'Dining', subcategory: 'Coffee Shop' },
-    ]))
-
-    const txns = [makeTx({ id: 'tx-1', description: 'OBSCURE VENDOR 1234', amount: 5 })]
-    await categorizeTransactions(txns, 'test-key', undefined, undefined, 'simple')
-
-    const callArgs = mockCreate.mock.calls[0][0] as { system: string }
-    // Simple prompt should NOT contain the taxonomy table
-    expect(callArgs.system).not.toContain('Rent/Mortgage')
+    expect(callArgs.system).toContain('"debit" is money going out, "credit" is money coming in')
   })
 })
 
@@ -360,6 +343,18 @@ describe('categorizeTransactions — bank fields stay out of the request', () =>
     clearCache()
     const mockCreate = await getMockCreate()
     mockCreate.mockReset()
+  })
+
+  it('sends each row\'s description, amount and which way the money moved, and nothing else', async () => {
+    const mockCreate = await getMockCreate()
+    mockCreate.mockResolvedValue(mockResponse([{ id: 'refund', category: 'Shopping', subcategory: 'Online Retail' }]))
+    await categorizeTransactions(
+      [makeTx({ id: 'refund', description: 'ZQXV OUTFITTERS', amount: 42.5, type: 'credit', holder: 'Card ending 1234', balanceCents: 99, identity: ['x'] })],
+      'sk-ant-test',
+    )
+    expect(JSON.parse(mockCreate.mock.calls[0][0].messages[0].content)).toEqual([
+      { id: 'refund', description: 'ZQXV OUTFITTERS', amount: 42.5, type: 'credit' },
+    ])
   })
 
   it('sends the stripped description to the API', async () => {

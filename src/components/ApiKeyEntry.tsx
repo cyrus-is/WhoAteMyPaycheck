@@ -1,63 +1,41 @@
-import { useState } from 'react'
+import { useId, useState } from 'react'
 import type { FormEvent } from 'react'
-import { storeApiKey, isKeyRemembered } from '../lib/apiKey'
-import { API_KEY_GUIDE_PATH } from '../lib/pages'
+import { isKeyRemembered } from '../lib/apiKey'
 
 interface ApiKeyEntryProps {
-  onKey: (key: string) => void
-  hasKey: boolean
+  /** The key entered, and whether to keep it in this browser past this tab */
+  onKey: (key: string, remember: boolean) => void
+  /** What saving it does: "Save key", "Save and look for deductions" */
+  submitLabel: string
 }
 
-export function ApiKeyEntry({ onKey, hasKey }: ApiKeyEntryProps) {
+/** The field for an Anthropic API key, inside the AI card that asks for one */
+export function ApiKeyEntry({ onKey, submitLabel }: ApiKeyEntryProps) {
   const [input, setInput] = useState('')
   const [visible, setVisible] = useState(false)
   const [remember, setRemember] = useState(isKeyRemembered)
+  // Both cards can have the field open, on the Sort screen and in the tax view
+  const fieldId = useId()
 
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault()
     const trimmed = input.trim()
     if (!trimmed) return
-    storeApiKey(trimmed, remember)
-    onKey(trimmed)
+    onKey(trimmed, remember)
     setInput('')
-  }
-
-  const handleClear = () => {
-    storeApiKey('', false)
-    onKey('')
-  }
-
-  if (hasKey) {
-    return (
-      <div className="api-key-status">
-        <span className="api-key-status__dot" />
-        <span className="api-key-status__text">Claude API key set</span>
-        {isKeyRemembered() && (
-          <span
-            className="api-key-status__remembered"
-            title="Stored in this browser's localStorage until you clear it"
-          >
-            remembered on this device
-          </span>
-        )}
-        <button className="api-key-status__clear" onClick={handleClear}>
-          Clear
-        </button>
-      </div>
-    )
   }
 
   return (
     <form className="api-key-form" onSubmit={handleSubmit}>
-      <label htmlFor="api-key-input" className="api-key-form__label">
-        Claude API key{' '}
+      <label htmlFor={fieldId} className="api-key-form__label">
+        Your Anthropic API key{' '}
         <span className="api-key-form__hint">
           (never sent to our servers — your browser calls Claude directly)
         </span>
       </label>
       <div className="api-key-form__row">
         <input
-          id="api-key-input"
+          id={fieldId}
           type={visible ? 'text' : 'password'}
           value={input}
           onChange={(e) => setInput(e.target.value)}
@@ -65,6 +43,8 @@ export function ApiKeyEntry({ onKey, hasKey }: ApiKeyEntryProps) {
           className="api-key-form__input"
           autoComplete="off"
           spellCheck={false}
+          // Shown by "I have a key", which goes as it shows: the focus moves on to the field
+          autoFocus
         />
         <button
           type="button"
@@ -75,7 +55,7 @@ export function ApiKeyEntry({ onKey, hasKey }: ApiKeyEntryProps) {
           {visible ? '🙈' : '👁'}
         </button>
         <button type="submit" className="api-key-form__submit">
-          Save
+          {submitLabel}
         </button>
       </div>
       <label className="api-key-form__remember">
@@ -89,9 +69,6 @@ export function ApiKeyEntry({ onKey, hasKey }: ApiKeyEntryProps) {
           (kept in this browser&apos;s localStorage until you clear it)
         </span>
       </label>
-      <a className="hiw-link api-key-form__guide" href={API_KEY_GUIDE_PATH} target="_blank" rel="noopener">
-        How to get a key, and check your data isn&apos;t used for training
-      </a>
     </form>
   )
 }

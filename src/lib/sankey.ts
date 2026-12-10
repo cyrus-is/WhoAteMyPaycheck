@@ -273,7 +273,7 @@ function incomeSources(income: Transaction[], cameIn: number): IncomeSource[] {
 /**
  * What an opened node is drawn as, biggest first, adding up to its total. A view's group opens into
  * its categories, each as the node draws it. A category opens into its subcategories, as the fixed
- * list names them: a row with no subcategory, or one the list doesn't have (Simple mode's and older
+ * list names them: a row with no subcategory, or one the list doesn't have (the removed Simple mode's and older
  * visits' own words), is under the category's own name, and so is a row corrected to this category
  * from another. Each part nets its refunds. Refunds past a part's purchases come off the other
  * parts in proportion to their size, as they come off the category's total, and leave that part

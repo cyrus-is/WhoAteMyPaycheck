@@ -11,7 +11,9 @@ export interface TaxLensState {
   handleTaxOverride: (id: string, taxArea: TaxArea) => void
   /** Drops the answers and picks, for a visit forgotten or sample data put away */
   reset: () => void
-  /** Call when switching to tax-us lens to trigger fetch if needed. Returns true if fetch succeeded. */
+  /** Takes answers that came with the rows, as the example's do, in place of asking Claude */
+  adopt: (results: TaxResult[]) => void
+  /** Asks Claude for the answers, unless there are some. Returns false if that failed or was cancelled. */
   fetchTaxResults: (
     allTransactions: Transaction[],
     apiKey: string,
@@ -38,6 +40,8 @@ export function useTaxLens(saved: Pick<SavedVisit, 'taxResults' | 'taxOverrides'
     setTaxResults(null)
     setTaxOverrides({})
   }, [])
+
+  const adopt = useCallback((results: TaxResult[]) => setTaxResults(results), [])
 
   const fetchTaxResults = useCallback(async (
     allTransactions: Transaction[],
@@ -90,6 +94,7 @@ export function useTaxLens(saved: Pick<SavedVisit, 'taxResults' | 'taxOverrides'
     taxProgress,
     handleTaxOverride,
     reset,
+    adopt,
     fetchTaxResults,
   }
 }

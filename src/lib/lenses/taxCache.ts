@@ -9,8 +9,9 @@ interface TaxCacheEntry {
 
 type TaxCacheStore = Record<string, TaxCacheEntry>
 
-function hashTx(description: string, amount: number): string {
-  return `${amount.toFixed(2)}|${description}`
+/** By which way the money moved too, since Claude is told: a refund and a purchase can differ */
+function hashTx(description: string, amount: number, type: string): string {
+  return `${type}|${amount.toFixed(2)}|${description}`
 }
 
 function loadStore(): TaxCacheStore {
@@ -30,14 +31,14 @@ function saveStore(store: TaxCacheStore): void {
   }
 }
 
-export function getTaxCached(description: string, amount: number): TaxCacheEntry | null {
+export function getTaxCached(description: string, amount: number, type: string): TaxCacheEntry | null {
   const store = loadStore()
-  return store[hashTx(description, amount)] ?? null
+  return store[hashTx(description, amount, type)] ?? null
 }
 
-export function setTaxCached(description: string, amount: number, entry: TaxCacheEntry): void {
+export function setTaxCached(description: string, amount: number, type: string, entry: TaxCacheEntry): void {
   const store = loadStore()
-  store[hashTx(description, amount)] = entry
+  store[hashTx(description, amount, type)] = entry
   saveStore(store)
 }
 

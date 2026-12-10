@@ -20,8 +20,9 @@ export function ApiKeyGuide() {
       <main className="guide">
         <section className="hiw-section">
           <p>
-            WhoAteMyPaycheck asks Claude, Anthropic&apos;s AI model, to sort your transactions into
-            categories. Your browser sends each request straight to Anthropic with your own API key,
+            WhoAteMyPaycheck sorts most transactions by itself. If you like, it can ask Claude,
+            Anthropic&apos;s AI model, to sort the rest into categories and to find tax deductions.
+            Your browser sends each request straight to Anthropic with your own API key,
             which is how Anthropic knows who is asking and whom to bill. There&apos;s no
             WhoAteMyPaycheck server in between, and we never see the key.
           </p>
@@ -79,8 +80,9 @@ export function ApiKeyGuide() {
             </li>
             <li>Copy the key, which starts with <code>sk-ant-</code>. The console shows it only once.</li>
             <li>
-              Once your files are added, paste it into <strong>Claude API key</strong> at the top of{' '}
-              <a className="hiw-link" href="/">WhoAteMyPaycheck</a> and choose <strong>Save</strong>.
+              In <a className="hiw-link" href="/">WhoAteMyPaycheck</a>, once your files are added,
+              choose <strong>Sort them</strong>, then <strong>I have a key</strong>. Paste the key and
+              choose <strong>Save key</strong>. The tax view asks for it the same way.
               It&apos;s kept in that tab until you close it, or in your browser until you clear it if
               you tick <strong>Remember my key</strong>.
             </li>
@@ -92,7 +94,10 @@ export function ApiKeyGuide() {
         <section className="hiw-section">
           <h2 className="hiw-title">When you&apos;re done</h2>
           <ol className="hiw-steps">
-            <li>In WhoAteMyPaycheck, choose <strong>Clear</strong> next to the key.</li>
+            <li>
+              In WhoAteMyPaycheck, choose <strong>Forget my key</strong> on Claude&apos;s card, on the Sort
+              screen or in the tax view. Clearing this site&apos;s data in your browser removes it too.
+            </li>
             <li>
               On the console&apos;s <a className="hiw-link" href={`${CONSOLE}/keys/api-keys`}>API keys</a>{' '}
               page, <strong>Disable</strong> the key, which you can turn back on later,

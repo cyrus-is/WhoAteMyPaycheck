@@ -52,7 +52,7 @@ describe('taxCategorize', () => {
     })
 
     await expect(taxCategorize([makeTx({ id: 'tx-1', description: 'ZQXV KIOSK' })], 'test-key', undefined, controller.signal)).rejects.toThrow(/cancelled/)
-    expect(getTaxCached('ZQXV KIOSK', 50)).toBeNull()
+    expect(getTaxCached('ZQXV KIOSK', 50, 'debit')).toBeNull()
   })
 
   it('parses a well-formed tax response', async () => {
@@ -90,7 +90,7 @@ describe('taxCategorize', () => {
       model: 'claude-sonnet-5-5',
       thinking: { type: 'between_tools' },
       output_config: { effort: 'low' },
-    }))
+    }), { signal: undefined })
   })
 
   it('flags a declined batch for review rather than failing, and asks again next time', async () => {
@@ -219,5 +219,37 @@ describe('taxCategorize', () => {
     expect(sent).toContain('NORTHWIND RO 27')
     expect(sent).not.toContain('ALEX DOE')
     expect(sent).not.toContain('XXXXX1234')
+  })
+
+  it('sends each row\'s description, amount and which way the money moved, and keeps answers apart by it', async () => {
+    const mockCreate = await getMockCreate()
+    mockCreate.mockImplementation(async (params: { messages: Array<{ content: string }> }) => {
+      const items = JSON.parse(params.messages[0].content) as Array<{ id: string; type: string }>
+      return { content: [{ type: 'text', text: JSON.stringify(items.map(({ id, type }) => ({ id, taxArea: type === 'credit' ? 'schedule-se' : 'schedule-c', ambiguous: false }))) }] }
+    })
+    const paid = makeTx({ id: 'paid', description: 'ZQXV STUDIO', amount: 40, holder: 'Card ending 1234', balanceCents: 99 })
+    const refunded = makeTx({ id: 'refunded', description: 'ZQXV STUDIO', amount: 40, type: 'credit' })
+    expect(await taxCategorize([paid], 'test-key')).toEqual([{ id: 'paid', taxArea: 'schedule-c', ambiguous: false }])
+    expect(JSON.parse(mockCreate.mock.calls[0][0].messages[0].content)).toEqual([
+      { id: 'paid', description: 'ZQXV STUDIO', amount: 40, type: 'debit' },
+    ])
+    // The same store and amount, the other way: not the purchase's cached answer
+    expect(await taxCategorize([refunded], 'test-key')).toEqual([{ id: 'refunded', taxArea: 'schedule-se', ambiguous: false }])
+    expect(mockCreate).toHaveBeenCalledTimes(2)
+  })
+
+  it('stops the request in flight on cancel, rather than waiting for its reply', async () => {
+    const controller = new AbortController()
+    const mockCreate = await getMockCreate()
+    // A reply that never comes: only the request's own signal ends it
+    mockCreate.mockImplementation((_body: unknown, options?: { signal?: AbortSignal }) => new Promise((_resolve, reject) => {
+      options?.signal?.addEventListener('abort', () => reject(new Error('Request was aborted.')))
+    }))
+    const run = taxCategorize([makeTx({ id: 'tx-1', description: 'ZQXV KIOSK' })], 'test-key', undefined, controller.signal)
+    await vi.waitFor(() => expect(mockCreate).toHaveBeenCalled())
+    expect(mockCreate.mock.calls[0][1]).toEqual({ signal: controller.signal })
+    controller.abort()
+    await expect(run).rejects.toThrow('Request was aborted.')
+    expect(getTaxCached('ZQXV KIOSK', 50, 'debit')).toBeNull()
   })
 })

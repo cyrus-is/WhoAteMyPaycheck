@@ -6,7 +6,8 @@ import { resolve } from 'path'
 import { useCategorization } from './useCategorization'
 import { useTaxLens } from './useTaxLens'
 import { STILL_WORKING, useVisitActions } from './useVisitActions'
-import { DEMO_SAMPLE_PATH } from '../lib/demoData'
+import { DEMO_ANSWERS_PATH, DEMO_SAMPLE_PATH } from '../lib/demoData'
+import { displayCategory, UNSORTED } from '../lib/classification'
 import type { LensId } from '../lib/lenses/types'
 
 vi.mock('@anthropic-ai/sdk', () => {
@@ -31,6 +32,7 @@ function loadSampleFile(filename: string): File {
 }
 
 const demoCsv = readFileSync(resolve(__dirname, '../../public/samples/sfbay-mid-career-tech-couple/checking.csv'), 'utf8')
+const demoAnswers = readFileSync(resolve(__dirname, '../../public/samples/sfbay-mid-career-tech-couple/answers.json'), 'utf8')
 const pdf = new File(['%PDF-1.7'], 'statement.pdf', { type: 'application/pdf' })
 const NOT_CSV = "statement.pdf isn't a CSV file. On your bank's website, look for Download or Export and choose CSV."
 
@@ -79,6 +81,7 @@ beforeEach(() => {
   vi.stubGlobal('sessionStorage', memoryStorage())
   vi.stubGlobal('fetch', vi.fn((url: string) => {
     if (url === DEMO_SAMPLE_PATH) return Promise.resolve(new Response(demoCsv))
+    if (url === DEMO_ANSWERS_PATH) return Promise.resolve(new Response(demoAnswers))
     return Promise.reject(new Error('unexpected network request in test'))
   }))
 })
@@ -154,6 +157,76 @@ describe('useVisitActions — the sample data', () => {
     expect(result.current.demoLoading).toBe(false)
   })
 
+  it('shows sorted, with its own tax answers and no key, and fetches them along with its file', async () => {
+    const mockCreate = await getMockCreate()
+    mockCreate.mockReset()
+    const { result } = renderActions()
+    await act(() => result.current.actions.handleTryDemo())
+    expect(fetch).toHaveBeenCalledWith(DEMO_SAMPLE_PATH)
+    expect(fetch).toHaveBeenCalledWith(DEMO_ANSWERS_PATH)
+    const { cat } = result.current
+    expect(cat.allTransactions.filter((tx) => displayCategory(tx, cat.overrides) === UNSORTED)).toEqual([])
+    expect(cat.uncategorizedCount).toBe(0)
+
+    await act(() => result.current.actions.handleLensChange('tax-us'))
+    expect(result.current.activeLens).toBe('tax-us')
+    expect(result.current.tax.taxResults).toHaveLength(cat.allTransactions.length)
+    expect(result.current.tax.taxResults!.find((r) => r.taxArea === 'form-2441')).toBeDefined()
+    expect(mockCreate).not.toHaveBeenCalled()
+
+    // Put away, its answers go with it: your own files' tax view asks for its own
+    act(() => result.current.actions.handleDismissDemo())
+    expect(result.current.tax.taxResults).toBeNull()
+    act(() => result.current.actions.handleDroppedFiles([loadSampleFile('amex-gold.csv')]))
+    await waitFor(() => expect(result.current.cat.files).toHaveLength(1))
+    await act(() => result.current.actions.handleLensChange('tax-us'))
+    expect(result.current.tax.taxResults).toBeNull()
+  })
+
+  it('takes its tax answers as it loads, with the tax view already showing', async () => {
+    const mockCreate = await getMockCreate()
+    mockCreate.mockReset()
+    const { result, loaded } = renderActions()
+    // The tax view, chosen for a file of your own since removed
+    act(() => result.current.actions.handleDroppedFiles([loadSampleFile('amex-gold.csv')]))
+    await waitFor(() => expect(loaded()).toEqual(['amex-gold.csv']))
+    await act(() => result.current.actions.handleLensChange('tax-us'))
+    act(() => result.current.actions.handleRemove(result.current.cat.files[0].id))
+    expect(loaded()).toEqual([])
+
+    await act(() => result.current.actions.handleTryDemo())
+    expect(result.current.activeLens).toBe('tax-us')
+    const ids = new Set(result.current.cat.allTransactions.map((tx) => tx.id))
+    expect(result.current.tax.taxResults).toHaveLength(ids.size)
+    expect(result.current.tax.taxResults!.every((r) => ids.has(r.id))).toBe(true)
+    expect(mockCreate).not.toHaveBeenCalled()
+  })
+
+  it("drops the tax view's answers with the last file removed, as they were for its rows", async () => {
+    const { result, loaded } = renderActions()
+    act(() => result.current.actions.handleDroppedFiles([loadSampleFile('amex-gold.csv'), loadSampleFile('chase-checking.csv')]))
+    await waitFor(() => expect(loaded()).toHaveLength(2))
+    // As a visit kept with the tax view's answers opens
+    act(() => result.current.tax.adopt(result.current.cat.allTransactions.map((tx) => ({ id: tx.id, taxArea: 'non-deductible' as const, ambiguous: false }))))
+    const [first, second] = result.current.cat.files
+    act(() => result.current.actions.handleRemove(first.id))
+    expect(result.current.tax.taxResults).not.toBeNull()
+    act(() => result.current.actions.handleRemove(second.id))
+    expect(result.current.tax.taxResults).toBeNull()
+  })
+
+  it("says why the example couldn't load when its answers don't read", async () => {
+    vi.stubGlobal('fetch', vi.fn((url: string) => {
+      if (url === DEMO_SAMPLE_PATH) return Promise.resolve(new Response(demoCsv))
+      return Promise.resolve(new Response('{"format":1,"categories":{"ZQXV":["Pets","Dogs"]},"tax":{}}'))
+    }))
+    const { result, loaded } = renderActions()
+    await act(() => result.current.actions.handleTryDemo())
+    expect(result.current.cat.error).toMatch(/ZQXV/)
+    expect(result.current.isDemoMode).toBe(false)
+    expect(loaded()).toEqual([])
+  })
+
   it('goes on Dismiss, with its date range, back to the spending view', async () => {
     const { result, loaded, clearDateRange } = renderActions()
     await act(() => result.current.actions.handleTryDemo())
@@ -213,14 +286,68 @@ describe('useVisitActions — changing the view', () => {
     expect(result.current.tax.taxResults).not.toBeNull()
   })
 
-  it("goes back to the spending view when Claude can't answer for the tax view, and says why", async () => {
+  it("stays on the tax view when Claude can't answer for it, and says why", async () => {
     ;(await getMockCreate()).mockRejectedValue(new Error('Claude is unavailable'))
     const { result, loaded } = renderActions({ apiKey: 'sk-ant-test-key' })
     act(() => result.current.actions.handleDroppedFiles([loadSampleFile('amex-gold.csv')]))
     await waitFor(() => expect(loaded()).toEqual(['amex-gold.csv']))
 
     await act(() => result.current.actions.handleLensChange('tax-us'))
-    expect(result.current.activeLens).toBe('spending')
+    expect(result.current.activeLens).toBe('tax-us')
+    expect(result.current.tax.taxResults).toBeNull()
     expect(result.current.cat.error).toMatch(/Claude is unavailable/)
+  })
+
+  it('shows the tax view with no key, asking nothing, and asks Claude once a key is given for it', async () => {
+    const mockCreate = await getMockCreate()
+    mockCreate.mockResolvedValue({ stop_reason: 'end_turn', content: [{ type: 'text', text: '[]' }] })
+    const { result, loaded } = renderActions()
+    act(() => result.current.actions.handleDroppedFiles([loadSampleFile('amex-gold.csv')]))
+    await waitFor(() => expect(loaded()).toEqual(['amex-gold.csv']))
+
+    await act(() => result.current.actions.handleLensChange('tax-us'))
+    expect(result.current.activeLens).toBe('tax-us')
+    expect(result.current.tax.taxResults).toBeNull()
+    expect(mockCreate).not.toHaveBeenCalled()
+
+    await act(() => result.current.actions.handleTaxRun('sk-ant-test-key'))
+    expect(mockCreate).toHaveBeenCalled()
+    expect(result.current.tax.taxResults).not.toBeNull()
+  })
+
+  it("starts no run of Claude's while another is going, from the tax view or from sorting", async () => {
+    const mockCreate = await getMockCreate()
+    mockCreate.mockReset()
+    // Claude's replies wait until the run is cancelled
+    mockCreate.mockImplementation((_body: unknown, options?: { signal?: AbortSignal }) => new Promise((_resolve, reject) => {
+      options?.signal?.addEventListener('abort', () => reject(new Error('Request was aborted.')))
+    }))
+    const { result, loaded } = renderActions({ apiKey: 'sk-ant-test-key' })
+    act(() => result.current.actions.handleDroppedFiles([loadSampleFile('bofa-credit-card.csv')]))
+    await waitFor(() => expect(loaded()).toEqual(['bofa-credit-card.csv']))
+
+    // Sorting runs: the tax view neither starts one on showing, nor when asked
+    act(() => void result.current.cat.handleCategorize())
+    await waitFor(() => expect(mockCreate).toHaveBeenCalled())
+    const sorting = mockCreate.mock.calls.length
+    await act(() => result.current.actions.handleLensChange('tax-us'))
+    await act(() => result.current.actions.handleTaxRun('sk-ant-test-key'))
+    expect(mockCreate).toHaveBeenCalledTimes(sorting)
+    expect(result.current.tax.taxProgress).toBeNull()
+    act(() => result.current.cat.handleCancel())
+    await waitFor(() => expect(result.current.cat.appState).toBe('idle'))
+
+    // The tax lens runs: sorting doesn't start
+    act(() => void result.current.actions.handleTaxRun('sk-ant-test-key'))
+    await waitFor(() => expect(mockCreate.mock.calls.length).toBeGreaterThan(sorting))
+    const both = mockCreate.mock.calls.length
+    await act(() => result.current.cat.handleCategorize())
+    expect(mockCreate).toHaveBeenCalledTimes(both)
+    expect(result.current.cat.progress).toBeNull()
+    // Cancel stops it, request and all
+    act(() => result.current.cat.handleCancel())
+    await waitFor(() => expect(result.current.tax.taxProgress).toBeNull())
+    expect(result.current.cat.appState).toBe('done')
+    expect(result.current.tax.taxResults).toBeNull()
   })
 })

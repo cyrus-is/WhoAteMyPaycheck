@@ -10,7 +10,7 @@ const SLIDES = [
   {
     src: '/images/auto-categorize.png',
     title: 'Auto-categorize in seconds',
-    desc: "Claude reads your merchant names and assigns categories — no rules to write, no manual tagging.",
+    desc: 'Most transactions sort themselves as your files load. Pick a category for a store once, or let Claude sort the rest.',
   },
   {
     src: '/images/auto-budget.png',
@@ -98,9 +98,9 @@ export function HowItWorksModal({ open, onClose }: HowItWorksModalProps) {
             <h3 className="hiw-section-title">Your data never leaves your browser</h3>
             <p>
               This is a fully client-side app. Your CSV files are parsed locally in your browser — no
-              upload, no server, no account. The only outbound request is to Anthropic's Claude API
-              for categorization, and even then we only send merchant names and amounts (never account
-              numbers, balances, or personal details). What you load is kept in this browser, on this
+              upload, no server, no account. The only outbound request, made only when you ask for it,
+              is to Anthropic's Claude API, and it sends only each store's name, the amount, and whether
+              money went in or out (never account numbers, balances, or personal details). What you load is kept in this browser, on this
               device, for your next visit; <strong>Forget this visit</strong>, in the files menu at the top,
               clears it.
             </p>
@@ -108,12 +108,16 @@ export function HowItWorksModal({ open, onClose }: HowItWorksModalProps) {
 
           <section className="hiw-section">
             <h3 className="hiw-section-title">Getting an Anthropic API key</h3>
+            <p>
+              You don&apos;t need one: the app sorts most transactions by itself, and you can pick a
+              category for the rest. A key lets Claude sort them for you, and find tax deductions.
+            </p>
             <ol className="hiw-steps">
               <li>
                 Make one in Anthropic&apos;s console. <a className="hiw-link" href={API_KEY_GUIDE_PATH} target="_blank" rel="noopener">The step-by-step
                 guide</a> also shows how to set a spend limit and check your data isn&apos;t used for training.
               </li>
-              <li>Paste the key (it starts with <code>sk-ant-</code>) into the API key field, at the top of the page once your files are added.</li>
+              <li>Paste the key (it starts with <code>sk-ant-</code>) after <strong>I have a key</strong>: on the Sort screen, which <strong>Sort them</strong> opens, or in the tax view.</li>
               <li>The key is stored only in your browser: in session memory that disappears when you close the tab, or — if you check <strong>Remember my key</strong> — in this browser's local storage until you clear it.</li>
               <li>Save it somewhere you can find it later.</li>
             </ol>
@@ -125,10 +129,12 @@ export function HowItWorksModal({ open, onClose }: HowItWorksModalProps) {
           <section className="hiw-section">
             <h3 className="hiw-section-title">How categorization works</h3>
             <p>
-              When you click <em>Categorize with Claude</em>, the app sends batches of merchant names
-              and amounts directly from your browser to Claude. Claude assigns each transaction a
-              category and subcategory. Results are cached in your session so re-categorizing is
-              instant for anything already seen.
+              The app sorts most transactions as your files load, from the store&apos;s name. What it
+              can&apos;t shows as <em>Not sorted yet</em>. On the Sort screen, pick a category for each
+              store, which applies to every purchase there, or choose <em>Sort the N with Claude</em>:
+              the app sends batches of store names, amounts and whether money went in or out directly
+              from your browser to Claude, which gives each transaction a category and subcategory.
+              Claude&apos;s answers are cached for the tab, so anything already seen isn&apos;t sent again.
             </p>
           </section>
 
@@ -143,9 +149,9 @@ export function HowItWorksModal({ open, onClose }: HowItWorksModalProps) {
           </section>
 
           <section className="hiw-section">
-            <h3 className="hiw-section-title">Open source &amp; self-hosting</h3>
+            <h3 className="hiw-section-title">Public code &amp; self-hosting</h3>
             <p>
-              WhoAteMyPaycheck is fully open source under the{' '}
+              WhoAteMyPaycheck&apos;s code is public, under the Business Source License 1.1, in the{' '}
               <a
                 href="https://github.com/cyrus-is/WhoAteMyPaycheck"
                 target="_blank"
@@ -154,8 +160,9 @@ export function HowItWorksModal({ open, onClose }: HowItWorksModalProps) {
               >
                 cyrus-is/WhoAteMyPaycheck
               </a>{' '}
-              repository on GitHub. Because it's a static site with no backend, you can self-host
-              your own instance in minutes:
+              repository on GitHub. You can use it and host it for yourself; a public hosted service
+              needs the author&apos;s permission. Because it&apos;s a static site with no backend, you can
+              self-host your own instance in minutes:
             </p>
             <ol className="hiw-steps">
               <li>Clone the repo and run <code>npm install && npm run build</code>.</li>

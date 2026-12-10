@@ -80,7 +80,7 @@ IMPORTANT rules:
 - Streaming/personal subscriptions: non-deductible.
 - Professional software (GitHub, Notion, Adobe, Zoom, Anthropic API): schedule-c.
 
-Each transaction includes an amount in dollars. Use it as context:
+Each transaction includes an amount in dollars, and a type: "debit" is money going out, "credit" is money coming in. Use them as context:
 - A $15 restaurant charge is likely personal dining (non-deductible). A $200 restaurant with a business-sounding merchant could be a client dinner (schedule-c, ambiguous).
 - Small recurring charges at software companies ($10-50/mo) are likely SaaS subscriptions (schedule-c for business tools).
 - Large medical charges ($500+) are more likely to be significant out-of-pocket expenses (hsa-medical).
@@ -173,7 +173,7 @@ export async function taxCategorize(
   // Resolve cache hits first — only send misses to Claude
   const cacheMisses: Transaction[] = []
   for (const tx of transactions) {
-    const cached = getTaxCached(tx.description, tx.amount)
+    const cached = getTaxCached(tx.description, tx.amount, tx.type)
     if (cached) {
       allResults.push({ id: tx.id, ...cached })
       done++
@@ -191,13 +191,15 @@ export async function taxCategorize(
 
   const runBatch = async (batch: Transaction[]): Promise<TaxResult[]> => {
     if (signal?.aborted) throw new Error('Tax categorization cancelled.')
-    const items = batch.map((tx) => ({ id: tx.id, description: apiDescription(tx.description), amount: tx.amount }))
+    // What Claude sees of each row: its stripped description, its amount, and which way the money moved
+    const items = batch.map((tx) => ({ id: tx.id, description: apiDescription(tx.description), amount: tx.amount, type: tx.type }))
     const requestedIds = batch.map((tx) => tx.id)
+    // Cancel stops the request in flight, not only the batches after it
     const response = await client.messages.create({
       ...CLAUDE_REQUEST,
       system: SYSTEM_PROMPT,
       messages: [{ role: 'user', content: JSON.stringify(items) }],
-    })
+    }, { signal })
     // A reply that lands after a cancel isn't cached: a visit forgotten meanwhile cleared the cache
     if (signal?.aborted) throw new Error('Tax categorization cancelled.')
     let text: string
@@ -214,7 +216,7 @@ export async function taxCategorize(
     const txMap = new Map(batch.map((tx) => [tx.id, tx]))
     for (const r of results) {
       const tx = txMap.get(r.id)
-      if (tx) setTaxCached(tx.description, tx.amount, { taxArea: r.taxArea, ambiguous: r.ambiguous })
+      if (tx) setTaxCached(tx.description, tx.amount, tx.type, { taxArea: r.taxArea, ambiguous: r.ambiguous })
     }
     return results
   }

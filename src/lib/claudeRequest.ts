@@ -54,3 +54,31 @@ export function declinedNotice(count: number, task: 'categorize' | 'tax'): strin
     ? `Claude declined to categorize ${rows}, so ${count === 1 ? 'it was' : 'they were'} left unchanged. You can set ${count === 1 ? 'it' : 'them'} by hand.`
     : `Claude declined to classify ${rows} for taxes. ${count === 1 ? "It's" : "They're"} flagged for your review.`
 }
+
+/**
+ * What one row costs to ask Claude about, for the estimate shown before anything is sent: no key
+ * exists yet then, so it can't be counted. Rough figures, not yet measured from a real run's
+ * `usage`: about 70 input tokens a row (its share of a batch's prompt, and the row itself) and 30
+ * output, at Sonnet 5.5's $2 per million input tokens and $10 per million output tokens. Kept
+ * beside CLAUDE_REQUEST.model: a change of model changes them.
+ */
+const INPUT_TOKENS_PER_ROW = 70
+const OUTPUT_TOKENS_PER_ROW = 30
+const DOLLARS_PER_MILLION_INPUT = 2
+const DOLLARS_PER_MILLION_OUTPUT = 10
+
+/**
+ * About what asking Claude about `rows` rows costs, in cents, unrounded. An upper bound: a row the
+ * offline layers or this tab's cache answer is never sent.
+ */
+export function estimateClaudeCents(rows: number): number {
+  const dollars = (rows * (INPUT_TOKENS_PER_ROW * DOLLARS_PER_MILLION_INPUT + OUTPUT_TOKENS_PER_ROW * DOLLARS_PER_MILLION_OUTPUT)) / 1_000_000
+  return dollars * 100
+}
+
+/** An estimate in cents as the page says it, rounded up: "under 1¢", "about 3¢", "about $1.20" */
+export function costText(cents: number): string {
+  if (cents < 1) return 'under 1¢'
+  if (cents < 100) return `about ${Math.ceil(cents)}¢`
+  return `about $${(Math.ceil(cents) / 100).toFixed(2)}`
+}

@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest'
 import { readdirSync, readFileSync } from 'fs'
 import { resolve } from 'path'
 import type { Message } from '@anthropic-ai/sdk/resources/messages'
-import { CLAUDE_REQUEST, ClaudeDeclinedError, replyText } from './claudeRequest'
+import { CLAUDE_REQUEST, ClaudeDeclinedError, costText, estimateClaudeCents, replyText } from './claudeRequest'
 
 function reply(overrides: Partial<Message>): Message {
   return {
@@ -78,6 +78,23 @@ describe('replyText', () => {
   it('throws rather than passing on a reply cut off at max_tokens', () => {
     const cut = reply({ stop_reason: 'max_tokens', content: [{ type: 'text', text: '[{"id":"tx-1"', citations: null }] as Message['content'] })
     expect(() => replyText(cut)).toThrow('cut off')
+  })
+})
+
+describe('estimateClaudeCents and costText', () => {
+  it('prices a row at about 70 tokens in and 30 out on Sonnet 5.5', () => {
+    // 70 × $2 + 30 × $10 per million tokens: $0.00044 a row
+    expect(estimateClaudeCents(1)).toBeCloseTo(0.044, 6)
+    expect(estimateClaudeCents(1000)).toBeCloseTo(44, 6)
+    expect(estimateClaudeCents(0)).toBe(0)
+  })
+
+  it('says it rounded up, in cents or dollars, and under a cent for a few rows', () => {
+    expect(costText(estimateClaudeCents(0))).toBe('under 1¢')
+    expect(costText(estimateClaudeCents(22))).toBe('under 1¢')
+    expect(costText(estimateClaudeCents(23))).toBe('about 2¢')
+    expect(costText(estimateClaudeCents(51))).toBe('about 3¢')
+    expect(costText(estimateClaudeCents(2300))).toBe('about $1.02')
   })
 })
 
