@@ -631,6 +631,7 @@ export function App({ saved = NOTHING_KEPT }: AppProps) {
             comparison={budget.budgetComparison}
             canGenerate={cat.hasCategorized && !isDemoMode}
             hasEnoughHistory={budget.hasEnoughHistory}
+            sampleData={isDemoMode}
             onGenerate={budget.handleGenerateBudget}
             onUpdate={budget.handleUpdateBudget}
             onImport={budget.handleImportBudget}
