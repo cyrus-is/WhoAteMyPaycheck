@@ -168,11 +168,14 @@ describe('storeName', () => {
     for (const [description, name] of names) expect(storeName(tx(description, 1)), description).toBe(name)
   })
 
-  it('keeps a word with a digit in it as the bank wrote it: a code, not a word', () => {
+  it('keeps letters a digit touches as the bank wrote them: a code, not a word', () => {
     const names: [string, string][] = [
       ['QWZX ACADEMY ES12345', 'Qwzx Academy ES12345'],
       ['QWZX STORAGE UNIT4B', 'Qwzx Storage UNIT4B'],
       ['FUEL STOP 1234', 'Fuel Stop 1234'],
+      // Only the letters it touches: the rest of the word, or of the name, is in title case
+      ['QWZX CAFE-2GO', 'Qwzx Cafe-2GO'],
+      ['FITNESS*12345 CLUB', 'Fitness*12345 Club'],
     ]
     for (const [description, name] of names) expect(storeName(tx(description, 1)), description).toBe(name)
     // Only the name shown: the store is kept by its merchant, in capitals as before

@@ -1018,10 +1018,10 @@ export function classifyByMerchant(
 }
 
 /**
- * classifyByMerchant with its last passes on `store`: the store's name at one step of taking the
- * payment words off the description (paymentPrefixStages), as the store was named before more of
- * them came off. The names budget line types were kept by come from these (normalize.ts
- * earlierVendorNames). The description as written gives none of those passes
+ * classifyByMerchant with its last passes on `store`: the description as an earlier version of
+ * the app took the payment words off it (earlierStrips). The names budget line types were kept by
+ * then come from these (normalize.ts earlierVendorNames). The description as written gives none of
+ * those passes
  */
 export function classifyAsStore(rawDescription: string, store: string, type?: 'debit' | 'credit'): ClassificationResult | null {
   return classify(rawDescription, type, store)

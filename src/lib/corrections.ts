@@ -2,7 +2,7 @@ import type { Transaction } from './types'
 import { CATEGORIES } from './types'
 import { baseKey } from './dedupe'
 import { normalizeMerchant } from './merchant'
-import { paymentPrefixStages, stripPaymentPrefix } from './paymentPrefix'
+import { earlierStrips, stripPaymentPrefix } from './paymentPrefix'
 import { appSubcategory, displaySubcategory, isUnclassifiedDefault } from './classification'
 import { subcategoriesOf } from './taxonomy'
 
@@ -83,7 +83,11 @@ function merchantText(tx: Transaction): string {
  * to be wrong. A store paid by phone is the same store: "APLPAY SOME STORE" is "SOME STORE".
  */
 export function merchantName(tx: Transaction): string {
-  const text = merchantText(tx)
+  return nameOf(merchantText(tx))
+}
+
+/** The merchant's name for a description's merchant text (merchantText), as merchantName has it */
+function nameOf(text: string): string {
   if (/^(CHECK|CHK)\b/.test(text)) return text
   return normalizeMerchant(stripPaymentPrefix(text)).canonical || text
 }
@@ -94,16 +98,21 @@ export function merchantHash(tx: Transaction): string {
 
 /**
  * The hashes a correction for the transaction's merchant may be kept under, the most specific
- * first: its merchant text with every payment word on it, as corrections were kept before any came
- * off the name ("ACH DEBIT: SOME STORE"); then with each taken off in turn (paymentPrefixStages), as
- * kept before more of them could come off ("DEBIT: SOME STORE"); last merchantHash ("SOME STORE").
- * One, for a description with no such words. A correction kept under any of them still applies to
- * the rows it did.
+ * first: the names earlier versions of the app gave it (earlierStrips), with every payment word on
+ * ("ACH DEBIT: SOME STORE"), then with the ones before a colon or a hyphen still on ("DEBIT: SOME
+ * STORE"); last merchantHash ("SOME STORE"). A correction kept under one of them still applies to
+ * the rows it did. Not a name the app gives a merchant now, as it does the one written as that
+ * name ("- SOME STORE", what was left of "ACH DEBIT - SOME STORE"): another store's correction may
+ * be kept under it.
  */
 function merchantHashes(tx: Transaction): string[] {
   const text = merchantText(tx)
-  if (/^(CHECK|CHK)\b/.test(text)) return [hash(text)]
-  return [...new Set(paymentPrefixStages(text).map((stage) => hash(normalizeMerchant(stage).canonical || text)))]
+  const now = nameOf(text)
+  if (/^(CHECK|CHK)\b/.test(text)) return [hash(now)]
+  const earlier = earlierStrips(text)
+    .map((stripped) => normalizeMerchant(stripped).canonical || text)
+    .filter((name) => name !== now && nameOf(name) !== name)
+  return [...new Set([...earlier, now])].map(hash)
 }
 
 /**

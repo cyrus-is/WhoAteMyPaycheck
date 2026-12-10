@@ -16,41 +16,33 @@ const PROCESSORS = [
   'PAYPAL', 'PYPL', 'PP', 'TOAST', 'TST', 'WPY', 'CKE',
 ]
 
-/** Phone wallets, and how the money moved: taken off before a "*", "#digits", a space, a colon or a hyphen */
+/**
+ * Phone wallets, and how the money moved: taken off before a "*", "#digits", a space, a colon or a
+ * hyphen. Not "ACH CREDIT" before "UNION": "CREDIT UNION OF ..." is the payee
+ */
 const WALLETS_AND_CHANNELS = [
   String.raw`APL\s*PAY`, String.raw`APPLE\s*PAY`, String.raw`GOOGLE\s*PAY`, 'GPAY', String.raw`SAMSUNG\s*PAY`,
   String.raw`POS\s+DEBIT`, String.raw`POS\s+PURCHASE`, 'POS', String.raw`DEBIT\s+CARD\s+PURCHASE`, 'CHECKCARD',
-  String.raw`ACH\s+DEBIT`, String.raw`ACH\s+CREDIT`, 'ACH', 'EFT', 'DD',
+  String.raw`ACH\s+DEBIT`, String.raw`ACH\s+CREDIT(?!\s+UNION\b)`, 'ACH', 'EFT', 'DD',
 ]
 
 const CHANNEL = `(?:${WALLETS_AND_CHANNELS.join('|')})`
 
-/**
- * A processor's code, wallet or channel word before a "*", "#digits" or a space, as the words came
- * off before a colon or a hyphen could follow them. Tried first at each step, so the name a store
- * was given then is one of its stages now (paymentPrefixStages), and what was kept under it is
- * still found
- */
+/** A processor's code, wallet or channel word before a "*", "#digits" or a space */
 const PREFIX = new RegExp(String.raw`^\s*(?:(?:${PROCESSORS.join('|')})\s*(?:\*|#\d+)|${CHANNEL}(?:\s*(?:\*|#\d+)|\s))\s*`, 'i')
 
-/** A colon, or a hyphen before a space: "POS: ", "ACH DEBIT - " */
+/** A colon, or a hyphen before a space */
 const MARK = String.raw`(?::|-(?=\s))`
 
-/** DEBIT or CREDIT, as a line says which way the money went; not "CREDIT UNION", a payee */
-const DEBIT_OR_CREDIT = String.raw`(?:DEBIT|CREDIT(?!\s+UNION\b))`
-
 /**
- * A wallet or channel word before a colon or a hyphen ("POS: ", "EFT - "), or DEBIT or CREDIT
- * before a colon ("Debit: "). Before a space alone, DEBIT and CREDIT start a payee's name as often
- * ("CREDIT KARMA", "DEBIT QWZX"), and stay
+ * A wallet or channel word, or DEBIT or CREDIT, before a colon or a hyphen: "POS: ", "Debit: ",
+ * "ACH Credit - ". DEBIT or CREDIT before a space alone stay, wherever they are: they start a
+ * payee's name as often ("CREDIT KARMA", "CREDIT ONE BANK", "DEBIT CARD SERVICES")
  */
-const MARKED = new RegExp(String.raw`^\s*(?:${CHANNEL}\s*${MARK}|${DEBIT_OR_CREDIT}\s*:)\s*`, 'i')
+const MARKED = new RegExp(String.raw`^\s*(?:${CHANNEL}|DEBIT|CREDIT)\s*${MARK}\s*`, 'i')
 
-/**
- * After a payment word came off: DEBIT or CREDIT before a space or a hyphen ("EFT CREDIT ", "EFT
- * DEBIT - "), or a mark left on its own (the "- " of "ACH DEBIT - ")
- */
-const AFTER_A_WORD = new RegExp(String.raw`^\s*(?:${DEBIT_OR_CREDIT}(?:\s*${MARK}|\s)|${MARK})\s*`, 'i')
+/** After a payment word came off, a mark left on its own: the "- " of "ACH DEBIT - SOME STORE" */
+const LONE_MARK = new RegExp(String.raw`^\s*${MARK}\s*`)
 
 /** Square's Cash App, which is the payee: kept whole */
 const KEPT = /^\s*SQ\s*\*\s*CASH\b/i
@@ -63,25 +55,30 @@ const KEPT = /^\s*SQ\s*\*\s*CASH\b/i
  * description that is nothing but such words is kept as it is.
  */
 export function stripPaymentPrefix(description: string): string {
-  const stages = paymentPrefixStages(description)
-  return stages[stages.length - 1]
+  return strip(description, true)
 }
 
 /**
- * The description at each step of taking the payment words off it, one at a time: first as it is
- * written, last stripPaymentPrefix's ("ACH Debit: SOME STORE", "Debit: SOME STORE", "SOME STORE").
- * A store's name was once one of the earlier ones, before more words came off, and a correction or
- * a budget line's type may still be kept under it. Only the description itself for one with none.
+ * The description as earlier versions of the app took the payment words off it: first not at all,
+ * as before they came off; then not before a colon or a hyphen ("ACH Debit: SOME STORE" was "Debit:
+ * SOME STORE"). A store's corrections and budget line types made then are kept under the names
+ * these gave it. That version also took "CREDIT" off "ACH CREDIT UNION ...", which stays now: the
+ * name it gave ("UNION ...") is one a store may have now, which would not be looked up anyway
  */
-export function paymentPrefixStages(description: string): string[] {
-  const stages = [description]
+export function earlierStrips(description: string): string[] {
+  return [description, strip(description, false)]
+}
+
+/** The description without the payment words before it; with `marks`, those before a colon or a hyphen too */
+function strip(description: string, marks: boolean): string {
   let rest = description
+  let taken = false
   for (;;) {
     if (KEPT.test(rest)) break
-    const prefix = PREFIX.exec(rest) ?? MARKED.exec(rest) ?? (stages.length > 1 ? AFTER_A_WORD.exec(rest) : null)
+    const prefix = PREFIX.exec(rest) ?? (marks ? MARKED.exec(rest) : null) ?? (marks && taken ? LONE_MARK.exec(rest) : null)
     if (!prefix || prefix[0].length === rest.length) break
     rest = rest.slice(prefix[0].length)
-    stages.push(rest.trim())
+    taken = true
   }
-  return stages
+  return rest === description ? description : rest.trim()
 }

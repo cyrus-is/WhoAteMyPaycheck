@@ -114,18 +114,22 @@ function titleWord(word: string): string {
   return word.length === 1 || (word.length <= 3 && !/[AEIOU]/.test(word)) ? word : word[0] + word.slice(1).toLowerCase()
 }
 
+/** A run of capitals, and the marks inside a word ("JOE'S", "T-MOBILE"): it starts and ends with a letter */
+const CAPITALS = /[A-Z](?:[A-Z'’.&-]*[A-Z])?/g
+
 /**
  * A store's name to show: the vendor name the chart's tooltips and the budget use, which leaves out
  * the payment words before the store's name ("APLPAY", "POS DEBIT"), with words the bank wrote in
  * capitals in title case ("FISH MARKET SAN DIEGO" as "Fish Market San Diego"). A short word with
- * no vowel is taken for initials, and kept ("BBQ", "CVS"); so is a word with a digit in it, a code
- * ("ES12345", "UNIT4B"). Only for showing: a store is found and kept by its merchant (merchantName)
+ * no vowel is taken for initials, and kept ("BBQ", "CVS"); so are letters a digit touches, a code
+ * ("ES12345", "CAFE-2GO" as "Cafe-2GO"). Only for showing: a store is found and kept by its
+ * merchant (merchantName)
  */
 export function storeName(tx: Transaction): string {
   let name = storeNames.get(tx)
   if (name === undefined) {
-    name = normalizeVendorName(tx.description).replace(/\S+/g, (token) =>
-      /\d/.test(token) ? token : token.replace(/[A-Z][A-Z'’.&-]*/g, titleWord))
+    name = normalizeVendorName(tx.description).replace(CAPITALS, (run: string, at: number, all: string) =>
+      /\d/.test(all.charAt(at - 1) + all.charAt(at + run.length)) ? run : titleWord(run))
     storeNames.set(tx, name)
   }
   return name

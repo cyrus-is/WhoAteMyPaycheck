@@ -253,6 +253,34 @@ describe('corrections kept before a colon or a hyphen could follow a payment wor
   })
 })
 
+describe("corrections under names from before that are another store's name now", () => {
+  it('keeps "ACH DEBIT CREDIT ONE BANK PAYMENT" with the plain spelling, as it always was, and apart from another store', () => {
+    const plain = tx('tx-1', 'CREDIT ONE BANK PAYMENT', 60, 'debit', 3)
+    const ach = tx('tx-2', 'ACH DEBIT CREDIT ONE BANK PAYMENT', 60, 'debit', 10)
+    const other = tx('tx-3', 'ONE BANK PAYMENT', 40, 'debit', 12)
+    expect(merchantName(ach)).toBe('CREDIT ONE BANK PAYMENT')
+    const rows = [plain, ach, other]
+    const kept = { rows: {}, merchants: { [merchantHash(plain)]: 'Shopping', [merchantHash(other)]: 'Housing' } }
+    expect(correctedCategories(rows, kept)).toEqual({ 'tx-1': 'Shopping', 'tx-2': 'Shopping', 'tx-3': 'Housing' })
+    // Correcting, or forgetting, the ACH row's store leaves the other store's correction alone
+    const made = withMerchantCorrection(kept, ach, { category: 'Other' }, rows)
+    expect(correctedCategories(rows, made)).toEqual({ 'tx-1': 'Other', 'tx-2': 'Other', 'tx-3': 'Housing' })
+    expect(correctedCategories(rows, withMerchantCorrection(made, ach, undefined, rows))).toEqual({ 'tx-3': 'Housing' })
+  })
+
+  it("neither takes nor drops the correction of a store named as one of its names from before", () => {
+    // "ACH DEBIT - QWZX TOOLS" was "- QWZX TOOLS" before, the name a store written that way has now
+    const ach = tx('tx-1', 'ACH DEBIT - QWZX TOOLS', 30, 'debit', 3)
+    const dash = tx('tx-2', '- QWZX TOOLS', 20, 'debit', 10)
+    expect([merchantName(ach), merchantName(dash)]).toEqual(['QWZX TOOLS', '- QWZX TOOLS'])
+    const kept = { rows: {}, merchants: { [merchantHash(dash)]: 'Housing' } }
+    expect(correctedCategories([ach, dash], kept)).toEqual({ 'tx-2': 'Housing' })
+    const made = withMerchantCorrection(kept, ach, { category: 'Shopping' }, [ach, dash])
+    expect(correctedCategories([ach, dash], made)).toEqual({ 'tx-1': 'Shopping', 'tx-2': 'Housing' })
+    expect(correctedCategories([ach, dash], withMerchantCorrection(made, ach, undefined, [ach, dash]))).toEqual({ 'tx-2': 'Housing' })
+  })
+})
+
 describe('subcategory corrections', () => {
   // A made-up school whose charges are tuition on some rows and a donation on others
   const school = (id: string, amount: number, day: number): Transaction =>

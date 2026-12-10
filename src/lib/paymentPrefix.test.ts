@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { paymentPrefixStages, stripPaymentPrefix } from './paymentPrefix'
+import { earlierStrips, stripPaymentPrefix } from './paymentPrefix'
 
 describe('stripPaymentPrefix', () => {
   it('takes off card processors, wallets and channel codes, as many as stack', () => {
@@ -63,7 +63,7 @@ describe('stripPaymentPrefix', () => {
     for (const description of kept) expect(stripPaymentPrefix(description), description).toBe(description)
   })
 
-  it('takes off a channel word before a colon or a hyphen, and DEBIT or CREDIT that only say which way the money went', () => {
+  it('takes off a channel word, or DEBIT or CREDIT, before a colon or a hyphen', () => {
     const cases: [string, string][] = [
       // A channel word before a colon or a hyphen
       ['ACH Debit: QWZX ACADEMY ES12345 - DONATION', 'QWZX ACADEMY ES12345 - DONATION'],
@@ -77,23 +77,22 @@ describe('stripPaymentPrefix', () => {
       ['DD: QWZX ENERGY', 'QWZX ENERGY'],
       ['GPAY - SOME STORE', 'SOME STORE'],
       ['Debit Card Purchase: CORNER GROCER', 'CORNER GROCER'],
-      // DEBIT or CREDIT at the front, before a colon
+      // DEBIT or CREDIT before a colon or a hyphen, at the front or after another word
       ['Debit: QWZX ACADEMY ES12345 - DONATION', 'QWZX ACADEMY ES12345 - DONATION'],
       ['DEBIT : QWZX ACADEMY', 'QWZX ACADEMY'],
       ['Credit: QWZX REFUND', 'QWZX REFUND'],
+      ['Debit - QWZX STORE', 'QWZX STORE'],
       ['Debit: CREDIT UNION OF QWZX', 'CREDIT UNION OF QWZX'],
-      // DEBIT or CREDIT after another channel word, before a space or a hyphen
-      ['EFT CREDIT QWZX PAYROLL', 'QWZX PAYROLL'],
       ['EFT DEBIT - QWZX ENERGY', 'QWZX ENERGY'],
-      ['APLPAY DEBIT SOME STORE', 'SOME STORE'],
+      ['APLPAY CREDIT: QWZX REFUND', 'QWZX REFUND'],
     ]
     for (const [description, store] of cases) expect(stripPaymentPrefix(description), description).toBe(store)
   })
 
   it('keeps DEBIT or CREDIT before a space, a payee, and the fields in the middle of a line', () => {
     const kept = [
-      // DEBIT or CREDIT at the front before a space, or a hyphen, start the payee's name as often
-      'CREDIT UNION OF QWZX', 'CREDIT KARMA', 'DEBIT QWZX STORE', 'Debit - QWZX STORE', 'CREDIT QWZX REFUND',
+      // DEBIT or CREDIT before a space start the payee's name as often
+      'CREDIT UNION OF QWZX', 'CREDIT KARMA', 'DEBIT QWZX STORE', 'CREDIT QWZX REFUND',
       // A short code that may be a doctor; a hyphen that joins a word
       'DR SOMEONE', 'POS-QWZX',
       // Fields in the middle of the line: DES:, ID:, INDN:
@@ -104,32 +103,36 @@ describe('stripPaymentPrefix', () => {
       'Cash Div: Sample Index Fund',
     ]
     for (const description of kept) expect(stripPaymentPrefix(description), description).toBe(description)
-    // After a channel word: a credit union stays whole, and so does what follows DES:
-    expect(stripPaymentPrefix('POS CREDIT UNION OF QWZX')).toBe('CREDIT UNION OF QWZX')
-    expect(stripPaymentPrefix('ACH DEBIT QWZX UTILITY DES:WEB PMT INDN:JANE SAMPLE')).toBe('QWZX UTILITY DES:WEB PMT INDN:JANE SAMPLE')
+    // After a channel word too: only the channel word comes off
+    const named: [string, string][] = [
+      ['ACH DEBIT CREDIT ONE BANK PAYMENT', 'CREDIT ONE BANK PAYMENT'],
+      ['APLPAY CREDIT KARMA', 'CREDIT KARMA'],
+      ['ACH DEBIT CREDIT ACCEPTANCE', 'CREDIT ACCEPTANCE'],
+      ['EFT DEBIT CARD SERVICES', 'DEBIT CARD SERVICES'],
+      ['EFT CREDIT QWZX PAYROLL', 'CREDIT QWZX PAYROLL'],
+      ['ACH CREDIT UNION OF QWZX', 'CREDIT UNION OF QWZX'],
+      ['POS CREDIT UNION OF QWZX', 'CREDIT UNION OF QWZX'],
+      ['ACH DEBIT QWZX UTILITY DES:WEB PMT INDN:JANE SAMPLE', 'QWZX UTILITY DES:WEB PMT INDN:JANE SAMPLE'],
+    ]
+    for (const [description, store] of named) expect(stripPaymentPrefix(description), description).toBe(store)
   })
 
-  it('gives the name at each step of taking the words off, one at a time', () => {
-    expect(paymentPrefixStages('QWZX ACADEMY')).toEqual(['QWZX ACADEMY'])
-    expect(paymentPrefixStages('POS DEBIT APLPAY SOME STORE ')).toEqual(['POS DEBIT APLPAY SOME STORE ', 'APLPAY SOME STORE', 'SOME STORE'])
-    // The names stripPaymentPrefix gave these before a colon or a hyphen could follow a word, which
-    // corrections and budget types made then were kept under, are among them
+  it('gives the description as earlier versions took the words off: not at all, then not before a colon or a hyphen', () => {
+    // As the version before this one left them: what corrections and budget types made then were kept under
     const before: [string, string][] = [
       ['ACH Debit: QWZX ACADEMY', 'Debit: QWZX ACADEMY'],
       ['ACH DEBIT - QWZX ACADEMY', '- QWZX ACADEMY'],
       ['POS : FUEL STOP', ': FUEL STOP'],
       ['POS DEBIT: FUEL STOP', 'DEBIT: FUEL STOP'],
-      ['EFT CREDIT QWZX PAYROLL', 'CREDIT QWZX PAYROLL'],
+      ['POS: FUEL STOP', 'POS: FUEL STOP'],
       ['EFT DEBIT - QWZX ENERGY', 'DEBIT - QWZX ENERGY'],
       ['GPAY - SOME STORE', '- SOME STORE'],
+      ['POS DEBIT APLPAY SOME STORE ', 'SOME STORE'],
+      ['QWZX ACADEMY', 'QWZX ACADEMY'],
+      // That version took CREDIT off too ("UNION OF QWZX"), wrongly
+      ['ACH CREDIT UNION OF QWZX', 'CREDIT UNION OF QWZX'],
     ]
-    for (const [description, name] of before) {
-      const stages = paymentPrefixStages(description)
-      expect(stages, description).toContain(name)
-      expect(stages[0]).toBe(description)
-      expect(stages[stages.length - 1]).toBe(stripPaymentPrefix(description))
-    }
-    expect(paymentPrefixStages('ACH Debit: QWZX ACADEMY')).toEqual(['ACH Debit: QWZX ACADEMY', 'Debit: QWZX ACADEMY', 'QWZX ACADEMY'])
+    for (const [description, name] of before) expect(earlierStrips(description), description).toEqual([description, name])
   })
 
   it('keeps a description that is nothing but payment words', () => {

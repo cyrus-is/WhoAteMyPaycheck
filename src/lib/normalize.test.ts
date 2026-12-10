@@ -234,9 +234,9 @@ describe('normalizeVendorName — payment words before the store', () => {
     for (const description of ['APLPAY QWZX TOY BARN', 'GPAY QWZX TOY BARN', 'APPLE PAY QWZX TOY BARN', 'QWZX TOY BARN']) {
       expect(normalizeVendorName(description)).toBe('QWZX TOY BARN')
     }
-    // The name before: with the wallet's word, which normalizeMerchant left on; POS DEBIT it took off
+    // The name before: with the wallet's word, which normalizeMerchant left on; POS DEBIT it took off, so none
     expect(earlierVendorNames('APLPAY QWZX TOY BARN')).toEqual(['APLPAY QWZX TOY BARN'])
-    expect(earlierVendorNames('POS DEBIT QWZX TOY BARN')).toEqual(['QWZX TOY BARN'])
+    expect(earlierVendorNames('POS DEBIT QWZX TOY BARN')).toEqual([])
     // Words that are a payee or a store, not how it was paid, stay: no name before
     expect(normalizeVendorName('DR SOMEONE MD OFFICE')).toBe('DR SOMEONE MD OFFICE')
     expect(earlierVendorNames('DR SOMEONE MD OFFICE')).toEqual([])

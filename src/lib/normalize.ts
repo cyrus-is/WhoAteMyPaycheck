@@ -6,7 +6,7 @@
 
 import { classifyAsStore, classifyByMerchant } from './merchantLookup'
 import type { ClassificationResult } from './merchantLookup'
-import { paymentPrefixStages, stripPaymentPrefix } from './paymentPrefix'
+import { earlierStrips, stripPaymentPrefix } from './paymentPrefix'
 import { peerParty } from './transfers'
 import { normalizeMerchant } from './merchant'
 import { decodeEntities } from './htmlEntities'
@@ -54,16 +54,17 @@ export function normalizeVendorName(description: string): string {
 }
 
 /**
- * The names normalizeVendorName gave a store before it took all the payment words off: first with
- * every one on, as before any came off ("APLPAY SOME STORE", "ACH DEBIT: SOME STORE"), then with
- * each taken off in turn (paymentPrefixStages), as before more could come off ("DEBIT: SOME
- * STORE"), where it is now "SOME STORE". None for a description with no such words. Budget line
- * types picked under them are kept by them (storeTypes.ts), so they are still found (budgetStores.ts)
+ * The names earlier versions of normalizeVendorName gave a store, where they aren't its name now
+ * (earlierStrips): with every payment word on ("APLPAY SOME STORE", "ACH DEBIT: SOME STORE"), then
+ * with the ones before a colon or a hyphen still on ("DEBIT: SOME STORE"), where it is now "SOME
+ * STORE". None for a description with no such words. Budget line types picked then are kept by them
+ * (storeTypes.ts), so they are still found (budgetStores.ts)
  */
 export function earlierVendorNames(description: string): string[] {
   const text = decodeEntities(description)
-  const stages = paymentPrefixStages(text)
-  return stages.slice(0, -1).map((store) => vendorName(text, classifyAsStore(description, store), store))
+  const now = normalizeVendorName(description)
+  const names = earlierStrips(text).map((store) => vendorName(text, classifyAsStore(description, store), store))
+  return [...new Set(names)].filter((name) => name !== now)
 }
 
 /** The vendor's name: the merchant matched, else a peer payment's, else the store's name (`store`) as normalizeMerchant has it */

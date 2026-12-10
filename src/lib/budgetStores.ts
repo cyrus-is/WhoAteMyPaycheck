@@ -17,8 +17,8 @@ export interface BudgetStores {
   /**
    * Each store's spellings' keys (storeKey), by its name: the type picked for it is kept by them.
    * After them, the keys of its rows' names from before all the payment words came off them
-   * (earlierVendorNames: "APLPAY SOME STORE", "DEBIT: SOME STORE"), so a type picked then is still
-   * found, and goes with the store's once it is picked again
+   * (earlierVendorNames: "APLPAY SOME STORE"), so a type picked then is still found, and goes with
+   * the store's once it is picked again. Not a key a store has now (isKeyNow)
    */
   keysOf: Map<string, string[]>
 }
@@ -45,10 +45,19 @@ export function budgetStores(transactions: Transaction[]): BudgetStores {
     const keys = keysOf.get(store)!
     for (const name of earlierVendorNames(tx.description)) {
       const key = storeKey(name)
-      if (!keys.includes(key)) keys.push(key)
+      if (!keys.includes(key) && !isKeyNow(key)) keys.push(key)
     }
   }
   return { recurring, storeOf, keysOf }
+}
+
+/**
+ * Whether a store has the key now: the one written as the key does. A name from before can have
+ * one ("DEBIT: SOME STORE" has "DEBIT SOME STORE", as the store "DEBIT SOME STORE" does), and the
+ * type picked for that store is kept by it: it is no other store's key
+ */
+function isKeyNow(key: string): boolean {
+  return storeKey(normalizeVendorName(key)) === key
 }
 
 /**
