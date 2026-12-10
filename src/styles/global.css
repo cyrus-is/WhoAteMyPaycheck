@@ -1181,7 +1181,9 @@ a.app-header__hiw-btn {
   }
 }
 
-.api-key-form__guide {
+/* The small links under the key form and the drop zone, to the guides */
+.api-key-form__guide,
+.drop-zone__guide {
   display: inline-block;
   margin-top: 8px;
   font-size: 0.82rem;

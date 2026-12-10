@@ -1,26 +1,39 @@
 import { StrictMode } from 'react'
+import type { ReactElement } from 'react'
 import { createRoot } from 'react-dom/client'
 import './styles/global.css'
 import { App } from './App'
 import { savedVisits } from './lib/savedVisit'
-import { isApiKeyGuide } from './lib/pages'
+import { pageOf } from './lib/pages'
 
 const rootElement = document.getElementById('root')
 if (!rootElement) throw new Error('Root element not found')
 
-if (isApiKeyGuide(window.location.pathname)) openGuide(rootElement)
-else openApp(rootElement)
+// Each guide is loaded on its own, so the app's first load doesn't carry it
+switch (pageOf(window.location.pathname)) {
+  case 'api-key':
+    openGuide(
+      rootElement,
+      'Get a Claude API key',
+      import('./components/ApiKeyGuide').then(({ ApiKeyGuide }) => <ApiKeyGuide />),
+    )
+    break
+  case 'bank-files':
+    openGuide(
+      rootElement,
+      'How to download your bank and card files',
+      import('./components/BankFilesGuide').then(({ BankFilesGuide }) => <BankFilesGuide />),
+    )
+    break
+  case 'app':
+    openApp(rootElement)
+}
 
-function openGuide(root: HTMLElement): void {
-  document.title = 'Get a Claude API key | WhoAteMyPaycheck'
-  // Loaded on its own, so the app's first load doesn't carry it
-  import('./components/ApiKeyGuide').then(
-    ({ ApiKeyGuide }) => {
-      createRoot(root).render(
-        <StrictMode>
-          <ApiKeyGuide />
-        </StrictMode>,
-      )
+function openGuide(root: HTMLElement, title: string, guide: Promise<ReactElement>): void {
+  document.title = `${title} | WhoAteMyPaycheck`
+  guide.then(
+    (page) => {
+      createRoot(root).render(<StrictMode>{page}</StrictMode>)
     },
     () => {
       root.textContent = "This page didn't load. Reload to try again."

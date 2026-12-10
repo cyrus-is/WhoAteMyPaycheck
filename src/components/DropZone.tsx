@@ -1,5 +1,6 @@
 import { useCallback, useRef, useState } from 'react'
 import type { DragEvent, ChangeEvent } from 'react'
+import { BANK_FILES_GUIDE_PATH } from '../lib/pages'
 
 interface DropZoneProps {
   onFiles: (files: File[]) => void
@@ -59,33 +60,39 @@ export function DropZone({ onFiles, onRejected, disabled }: DropZoneProps) {
   }
 
   return (
-    <div
-      className={`drop-zone ${dragging ? 'drop-zone--dragging' : ''} ${disabled ? 'drop-zone--disabled' : ''}`}
-      onDrop={handleDrop}
-      onDragOver={handleDragOver}
-      onDragLeave={handleDragLeave}
-      onClick={() => !disabled && inputRef.current?.click()}
-      role="button"
-      tabIndex={0}
-      onKeyDown={(e) => e.key === 'Enter' && !disabled && inputRef.current?.click()}
-      aria-label="Drop CSV files here or click to browse"
-    >
-      <input
-        ref={inputRef}
-        type="file"
-        accept=".csv,.tsv,.txt,text/*"
-        multiple
-        style={{ display: 'none' }}
-        onChange={handleInputChange}
-      />
-      <div className="drop-zone__icon">📂</div>
-      <p className="drop-zone__title">Drop your bank CSVs here</p>
-      <p className="drop-zone__subtitle">
-        Chase, BofA, Amex, Ally — any bank CSV works. Multiple files at once.
-      </p>
-      <button className="drop-zone__btn" tabIndex={-1} disabled={disabled}>
-        Browse files
-      </button>
+    <div>
+      <div
+        className={`drop-zone ${dragging ? 'drop-zone--dragging' : ''} ${disabled ? 'drop-zone--disabled' : ''}`}
+        onDrop={handleDrop}
+        onDragOver={handleDragOver}
+        onDragLeave={handleDragLeave}
+        onClick={() => !disabled && inputRef.current?.click()}
+        role="button"
+        tabIndex={0}
+        onKeyDown={(e) => e.key === 'Enter' && !disabled && inputRef.current?.click()}
+        aria-label="Drop CSV files here or click to browse"
+      >
+        <input
+          ref={inputRef}
+          type="file"
+          accept=".csv,.tsv,.txt,text/*"
+          multiple
+          style={{ display: 'none' }}
+          onChange={handleInputChange}
+        />
+        <div className="drop-zone__icon">📂</div>
+        <p className="drop-zone__title">Drop your bank CSVs here</p>
+        <p className="drop-zone__subtitle">
+          Chase, BofA, Amex, Ally — any bank CSV works. Multiple files at once.
+        </p>
+        <button className="drop-zone__btn" tabIndex={-1} disabled={disabled}>
+          Browse files
+        </button>
+      </div>
+      {/* Under the zone, not in it: a link inside its button would open the file picker too */}
+      <a className="hiw-link drop-zone__guide" href={BANK_FILES_GUIDE_PATH} target="_blank" rel="noopener">
+        How to download these files from your bank
+      </a>
     </div>
   )
 }
