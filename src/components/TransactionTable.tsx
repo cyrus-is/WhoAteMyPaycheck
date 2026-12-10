@@ -10,18 +10,18 @@ import { CategoryPick } from './CategoryPick'
 import { CorrectionActions } from './CorrectionActions'
 import { TransactionRow } from './TransactionRow'
 import { TransactionItem } from './TransactionItem'
-import { SortHeader } from './SortHeader'
 
 interface TransactionTableProps {
   /** The rows to list: those the filters leave */
   transactions: Transaction[]
   /** How many rows there are before the filters */
   total: number
-  /** The order to list them in, which the column headers set */
+  /** The order to list them in */
   sort: TableSort
-  onSort: (sort: TableSort) => void
-  /** What's listed, and in what order: while it's unchanged, each row keeps its place (useSortedRows) */
+  /** What's listed, and in what order: while it's unchanged, a row changed here keeps its place (useSortedRows) */
   listing: string
+  /** The table's header row (SortHeaders), which sets the order */
+  head: ReactNode
   /** Controls that narrow the rows, shown above them */
   filters?: ReactNode
   overrides: Record<string, string>
@@ -42,12 +42,15 @@ interface TransactionTableProps {
  * narrow as the chart draws itself compact, a list with the store over its category and date
  */
 export function TransactionTable({
-  transactions, total, sort, onSort, listing, filters, overrides, correctionInfo, correctionCount, correctionsKept,
-  onOverride, onRemember, onUndo, onForget, onForgetAll,
+  transactions, total, sort, listing, head, filters, overrides, correctionInfo, correctionCount, correctionsKept,
+  onOverride: override, onRemember, onUndo: undo, onForget, onForgetAll,
 }: TransactionTableProps) {
   const [body, setBody] = useState<HTMLDivElement | null>(null)
   const compact = useCompact(body)
-  const listed = useSortedRows(tableRows(transactions, overrides), sort, listing)
+  const { rows: listed, hold } = useSortedRows(tableRows(transactions, overrides), sort, listing)
+  // A row's category picked or undone here: it stays where it's listed until the order or a filter changes
+  const onOverride = (id: string, category: string) => { hold(id); override(id, category) }
+  const onUndo = (id: string) => { hold(id); undo(id) }
   const corrections = `${correctionCount} ${correctionCount === 1 ? 'correction' : 'corrections'}`
   const forgetAll = () => {
     if (window.confirm(`Forget all ${corrections}? Every corrected transaction goes back to the app's category.`)) onForgetAll()
@@ -89,14 +92,7 @@ export function TransactionTable({
         ) : (
           <div className="tx-table-scroll">
             <table className="tx-table">
-              <thead>
-                <tr>
-                  <SortHeader column="date" label="Date" sort={sort} onSort={onSort} />
-                  <SortHeader column="store" label="Store" sort={sort} onSort={onSort} />
-                  <SortHeader column="category" label="Category" sort={sort} onSort={onSort} />
-                  <SortHeader column="amount" label="Amount" sort={sort} onSort={onSort} className="tx-amount" />
-                </tr>
-              </thead>
+              <thead>{head}</thead>
               <tbody>{rows}</tbody>
             </table>
           </div>

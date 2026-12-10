@@ -43,8 +43,8 @@ export function TransactionFilters({
         <option value="">All categories</option>
         {categories.map((c) => <option key={c} value={c}>{categoryLabel(c)}</option>)}
       </select>
-      {/* A column header's second click can set an order the menu doesn't offer, as Store Z–A: it shows it */}
-      <select className="tx-filters__field" aria-label="Sort" value={sort} onChange={(e) => onSort(e.target.value as TableSort)}>
+      {/* The order: a column header's second click can set one the menu doesn't offer, as Store Z–A, and it shows it */}
+      <select className="tx-filters__field" aria-label="Order" value={sort} onChange={(e) => onSort(e.target.value as TableSort)}>
         {(SORT_MENU.includes(sort) ? SORT_MENU : [...SORT_MENU, sort]).map((s) => <option key={s} value={s}>{SORT_LABELS[s]}</option>)}
       </select>
       {/* Kept while it's on, so it can be turned off once everything is sorted */}

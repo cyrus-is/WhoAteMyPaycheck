@@ -24,7 +24,7 @@ export const SORT_LABELS: Record<TableSort, string> = {
   'category-za': 'Category Z–A',
 }
 
-/** The orders the Sort menu offers, in its order. The others are a column header's second click */
+/** The orders the Order menu offers. The others are a column header's second click */
 export const SORT_MENU: TableSort[] = ['newest', 'oldest', 'largest', 'smallest', 'store-az', 'category-az']
 
 /** A column of the table whose header sets the order */

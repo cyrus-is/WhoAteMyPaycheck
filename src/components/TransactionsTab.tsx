@@ -2,6 +2,7 @@ import type { CategorizationState } from '../hooks/useCategorization'
 import type { useTableFilters } from '../hooks/useTableFilters'
 import { TransactionFilters } from './TransactionFilters'
 import { TransactionTable } from './TransactionTable'
+import { SortHeaders } from './SortHeaders'
 
 interface TransactionsTabProps {
   cat: CategorizationState
@@ -18,8 +19,8 @@ export function TransactionsTab({ cat, filters, total }: TransactionsTabProps) {
       transactions={filters.shown}
       total={total}
       sort={filters.sort}
-      onSort={filters.setSort}
       listing={filters.listing}
+      head={<SortHeaders sort={filters.sort} onSort={filters.setSort} />}
       filters={
         <TransactionFilters
           search={filters.search}

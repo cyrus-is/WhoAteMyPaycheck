@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, render, screen, within } from '@testing-librar
 import '@testing-library/jest-dom/vitest'
 import type { Transaction } from '../lib/types'
 import { TransactionTable } from './TransactionTable'
+import { SortHeaders } from './SortHeaders'
 
 function tx(id: string, description: string, amount: number, day: number): Transaction {
   return { id, date: new Date(2024, 0, day), description, amount, type: 'debit', category: 'Other', subcategory: 'Misc', sourceFile: 'a.csv' }
@@ -11,9 +12,10 @@ function tx(id: string, description: string, amount: number, day: number): Trans
 type TableProps = Parameters<typeof TransactionTable>[0]
 
 function renderTable(props: Partial<TableProps> & Pick<TableProps, 'transactions'>) {
-  const handlers = { onOverride: vi.fn(), onRemember: vi.fn(), onUndo: vi.fn(), onForget: vi.fn(), onForgetAll: vi.fn(), onSort: vi.fn() }
+  const handlers = { onOverride: vi.fn(), onRemember: vi.fn(), onUndo: vi.fn(), onForget: vi.fn(), onForgetAll: vi.fn() }
   const all: TableProps = {
-    total: props.transactions.length, sort: 'newest', listing: '', overrides: {}, correctionInfo: {}, correctionCount: 0, correctionsKept: true,
+    total: props.transactions.length, sort: 'newest', listing: '', head: <SortHeaders sort="newest" onSort={vi.fn()} />,
+    overrides: {}, correctionInfo: {}, correctionCount: 0, correctionsKept: true,
     ...handlers, ...props,
   }
   const view = render(<TransactionTable {...all} />)
