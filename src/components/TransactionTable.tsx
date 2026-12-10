@@ -1,4 +1,4 @@
-import type { ReactNode, Ref } from 'react'
+import type { ReactNode } from 'react'
 import type { Transaction } from '../lib/types'
 import type { CorrectionInfo } from '../lib/corrections'
 import { formatMoney } from '../lib/money'
@@ -6,7 +6,6 @@ import { CategoryCell } from './CategoryCell'
 import { decodeEntities } from '../lib/htmlEntities'
 
 interface TransactionTableProps {
-  ref?: Ref<HTMLDivElement>
   /** The rows to list: those the filters leave */
   transactions: Transaction[]
   /** How many rows there are before the filters */
@@ -27,7 +26,7 @@ interface TransactionTableProps {
 }
 
 export function TransactionTable({
-  ref, transactions, total, filters, overrides, correctionInfo, correctionCount, correctionsKept, onOverride, onRemember, onUndo, onForget, onForgetAll,
+  transactions, total, filters, overrides, correctionInfo, correctionCount, correctionsKept, onOverride, onRemember, onUndo, onForget, onForgetAll,
 }: TransactionTableProps) {
   const corrections = `${correctionCount} ${correctionCount === 1 ? 'correction' : 'corrections'}`
   const forgetAll = () => {
@@ -38,9 +37,9 @@ export function TransactionTable({
   const sorted = [...transactions].sort((a, b) => b.date.getTime() - a.date.getTime())
 
   return (
-    <div className="tx-table-wrap" ref={ref}>
+    <div className="tx-table-wrap">
+      {/* Named by the tab it's in */}
       <div className="tx-table-header">
-        <h2>Transactions</h2>
         <span className="tx-table-count" aria-live="polite">
           {transactions.length === total ? total : `${transactions.length} of ${total}`} transactions
         </span>

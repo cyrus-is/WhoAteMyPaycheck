@@ -19,13 +19,13 @@ const SLIDES = [
   },
   {
     src: '/images/us-tax-view.png',
-    title: 'Tax deduction lens',
-    desc: 'Switch to the tax view to spot deductible expenses and export a CPA-ready CSV in one click.',
+    title: 'Tax deductions',
+    desc: 'Switch to Tax deductions to spot deductible expenses and export a CPA-ready CSV in one click.',
   },
   {
     src: '/images/essentials-view.png',
-    title: 'Needs vs. wants',
-    desc: 'The essentials lens separates fixed commitments from variable and discretionary spending.',
+    title: 'Needs and wants',
+    desc: 'Needs and wants separates fixed commitments from variable and discretionary spending.',
   },
 ]
 
@@ -120,7 +120,7 @@ export function HowItWorksModal({ open, onClose }: HowItWorksModalProps) {
                 Make one in Anthropic&apos;s console. <a className="hiw-link" href={API_KEY_GUIDE_PATH} target="_blank" rel="noopener">The step-by-step
                 guide</a> also shows how to set a spend limit and check your data isn&apos;t used for training.
               </li>
-              <li>Paste the key (it starts with <code>sk-ant-</code>) after <strong>I have a key</strong>: on the Sort screen, which <strong>Sort them</strong> opens, or in the tax view.</li>
+              <li>Paste the key (it starts with <code>sk-ant-</code>) after <strong>I have a key</strong>: on the Sort screen, which <strong>Sort them</strong> opens, or in <strong>Tax deductions</strong>.</li>
               <li>The key is stored only in your browser: in session memory that disappears when you close the tab, or — if you check <strong>Remember my key</strong> — in this browser's local storage until you clear it.</li>
               <li>Save it somewhere you can find it later.</li>
             </ol>

@@ -987,6 +987,420 @@ body {
   }
 }
 
+/* ── The results: one row of controls (ControlsRow.tsx), the money totals, and the tabs under
+   the chart (ResultTabs.tsx) ── */
+.controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+
+/* Where it went / Needs and wants / Tax deductions (ViewSwitch.tsx) */
+.view-switch {
+  display: flex;
+  gap: 4px;
+  padding: 4px;
+  background: var(--gray-900);
+  border: 1px solid var(--gray-800);
+  border-radius: 10px;
+}
+
+.view-switch__btn {
+  min-height: 36px;
+  padding: 8px 16px;
+  font: inherit;
+  font-size: 0.9375rem;
+  color: var(--gray-500);
+  background: transparent;
+  border: 0;
+  border-radius: 7px;
+  cursor: pointer;
+  transition: background 0.15s, color 0.15s;
+}
+
+.view-switch__btn:hover {
+  color: var(--gray-300);
+}
+
+.view-switch__btn[aria-pressed='true'] {
+  font-weight: 600;
+  color: var(--gray-100);
+  background: var(--gray-800);
+}
+
+/* The period, whose spending and the categories, at the row's end */
+.controls__more {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  margin-left: auto;
+}
+
+.controls__pop {
+  position: relative;
+}
+
+.controls__btn {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 8px 12px;
+  font: inherit;
+  font-size: 0.9375rem;
+  color: var(--gray-300);
+  background: var(--gray-900);
+  border: 1px solid var(--gray-800);
+  border-radius: 8px;
+  cursor: pointer;
+  transition: background 0.15s, border-color 0.15s;
+}
+
+.controls__btn:hover,
+.controls__btn[aria-expanded='true'] {
+  border-color: var(--gray-700);
+  background: var(--gray-800);
+}
+
+.controls__icon {
+  flex: none;
+  color: var(--gray-500);
+}
+
+.controls .controls__narrow {
+  display: none;
+}
+
+/* "2 hidden" on the Categories button */
+.controls__badge {
+  padding: 1px 8px;
+  font-size: 0.8125rem;
+  color: var(--orange-400);
+  border: 1px solid var(--yellow-900);
+  border-radius: 999px;
+  white-space: nowrap;
+}
+
+/* Whose spending: a select inside, over the whole of the button, between its two icons */
+.controls__select {
+  position: relative;
+  padding: 0;
+}
+
+.controls__select .controls__icon {
+  position: absolute;
+  left: 12px;
+  pointer-events: none;
+}
+
+.controls__select .controls__icon:last-child {
+  left: auto;
+  right: 12px;
+}
+
+.controls__select select {
+  /* The whole of the button, however tall it is */
+  align-self: stretch;
+  width: 100%;
+  min-height: 38px;
+  padding: 8px 34px 8px 36px;
+  font: inherit;
+  color: inherit;
+  background: transparent;
+  border: 0;
+  border-radius: 8px;
+  appearance: none;
+  cursor: pointer;
+}
+
+.controls__select select:focus-visible {
+  outline: 2px solid var(--blue-400);
+  outline-offset: 1px;
+}
+
+.controls__select option {
+  color: var(--gray-300);
+  background: var(--gray-900);
+}
+
+/* Under its button, over the page, its right edge on the button's; under the files menu */
+.controls__panel {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  z-index: 150;
+  max-width: calc(100vw - 32px);
+  padding: 16px;
+  background: var(--gray-900);
+  border: 1px solid var(--gray-700);
+  border-radius: 12px;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+}
+
+.period-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  width: 20rem;
+}
+
+.period-picker__presets {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.period-picker__preset {
+  min-height: 40px;
+  padding: 8px 10px;
+  font: inherit;
+  font-size: 0.875rem;
+  color: var(--gray-300);
+  background: var(--gray-800);
+  border: 1px solid var(--gray-700);
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.period-picker__preset:hover {
+  border-color: var(--blue-400);
+}
+
+.period-picker__preset[aria-pressed='true'] {
+  font-weight: 600;
+  color: var(--white);
+  background: var(--blue-700);
+  border-color: var(--blue-600);
+}
+
+.period-picker__days {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.period-picker__days .date-filter__input {
+  width: 100%;
+  min-width: 0;
+  min-height: 40px;
+}
+
+/* Came in / Went out / Left over (MoneyTotals.tsx) */
+.money-totals {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.money-totals__item {
+  padding: 16px 20px;
+  background: var(--gray-900);
+  border: 1px solid var(--gray-800);
+  border-radius: 10px;
+}
+
+.money-totals__item dt {
+  font-size: 0.875rem;
+  color: var(--gray-500);
+}
+
+.money-totals__value {
+  margin-top: 4px;
+  font-size: 1.75rem;
+  font-weight: 700;
+  color: var(--gray-100);
+  font-variant-numeric: tabular-nums;
+}
+
+.money-totals__value--in {
+  color: var(--green-400);
+}
+
+.money-totals__value--short {
+  color: var(--red-400);
+}
+
+.money-totals__note {
+  margin-top: 2px;
+  font-size: 0.8125rem;
+  color: var(--gray-500);
+}
+
+/* Transactions / Bills and subscriptions / Budget, the panels each a card of its own */
+.result-tabs__list {
+  display: flex;
+  gap: 4px;
+  padding: 0 16px;
+  margin-bottom: 16px;
+  border-bottom: 1px solid var(--gray-800);
+}
+
+.result-tabs__tab {
+  min-height: 48px;
+  margin-bottom: -1px;
+  padding: 14px 12px;
+  font: inherit;
+  font-size: 0.9375rem;
+  color: var(--gray-500);
+  background: transparent;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  cursor: pointer;
+}
+
+.result-tabs__tab:hover {
+  color: var(--gray-300);
+}
+
+.result-tabs__tab[aria-selected='true'] {
+  font-weight: 600;
+  color: var(--gray-100);
+  border-bottom-color: var(--blue-300);
+}
+
+.result-tabs .result-tabs__short {
+  display: none;
+}
+
+.result-tabs__panel:focus-visible {
+  outline: 2px solid var(--blue-400);
+  outline-offset: 2px;
+}
+
+/* The panels' own cards sit flush under the tabs */
+.result-tabs__panel .recurring-panel,
+.result-tabs__panel .budget-panel {
+  margin: 0;
+}
+
+.budget-tab {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.budget-tab__overlay {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+}
+
+.budget-tab__note {
+  font-size: 0.875rem;
+  color: var(--gray-500);
+}
+
+@media (max-width: 600px) {
+  .controls {
+    gap: 10px;
+  }
+
+  /* The views across the width, and the rest two to a line under them */
+  .view-switch {
+    flex: 1 1 100%;
+  }
+
+  .view-switch__btn {
+    flex: 1 1 auto;
+    padding: 8px 6px;
+    font-size: 0.8125rem;
+  }
+
+  .controls__more {
+    flex: 1 1 100%;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+    margin-left: 0;
+  }
+
+  .controls__btn {
+    width: 100%;
+    font-size: 0.875rem;
+    text-align: left;
+  }
+
+  .controls__btn > span:not(.controls__badge) {
+    flex: 1;
+  }
+
+  .controls .controls__wide {
+    display: none;
+  }
+
+  .controls .controls__narrow {
+    display: revert;
+  }
+
+  /* The panels open across the page, under the row, rather than under their button */
+  .controls__more,
+  .controls__pop {
+    position: static;
+  }
+
+  .controls {
+    position: relative;
+  }
+
+  /* Over the width each panel has under its button */
+  .controls .controls__panel {
+    left: 0;
+    right: 0;
+    width: auto;
+    max-width: none;
+  }
+
+  /* Half the width is room for the count, not "2 hidden" */
+  .controls__badge-word {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .money-totals {
+    gap: 8px;
+  }
+
+  .money-totals__item {
+    padding: 10px 12px;
+  }
+
+  .money-totals__item dt {
+    font-size: 0.8125rem;
+  }
+
+  .money-totals__value {
+    margin-top: 2px;
+    font-size: 1.1875rem;
+  }
+
+  .money-totals__note {
+    font-size: 0.75rem;
+  }
+
+  .result-tabs__list {
+    padding: 0 8px;
+  }
+
+  .result-tabs__tab {
+    padding: 12px 10px;
+  }
+
+  .result-tabs .result-tabs__long {
+    display: none;
+  }
+
+  .result-tabs .result-tabs__short {
+    display: revert;
+  }
+}
+
 /* The drop box lit while files are dragged over the page: the welcome's, and the one over the page */
 .welcome__box--dragging,
 .page-drop__box {
@@ -1604,12 +2018,6 @@ body {
   background: var(--gray-800);
 }
 
-.tx-table-header h2 {
-  font-size: 1rem;
-  font-weight: 600;
-  color: var(--gray-100);
-}
-
 .tx-table-count {
   color: var(--gray-500);
   font-size: 0.8rem;
@@ -1748,24 +2156,7 @@ body {
   white-space: nowrap;
 }
 
-/* DateFilter */
-.date-filter {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 16px;
-  background: var(--gray-900);
-  border: 1px solid var(--gray-800);
-  border-radius: 8px;
-  padding: 12px 16px;
-}
-
-.date-filter__inputs {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
+/* Labels, fields and buttons of the period picker and the table's filters */
 .date-filter__label {
   font-size: 0.75rem;
   color: var(--gray-600);
@@ -1786,17 +2177,6 @@ body {
 .date-filter__input:focus {
   outline: none;
   border-color: var(--blue-400);
-}
-
-.date-filter__sep {
-  color: var(--gray-700);
-  padding: 0 4px;
-}
-
-.date-filter__shortcuts {
-  display: flex;
-  gap: 8px;
-  flex-wrap: wrap;
 }
 
 .date-filter__btn {
@@ -1835,11 +2215,6 @@ body {
   text-underline-offset: 2px;
   transition: color 0.15s;
   white-space: nowrap;
-}
-
-.people-panel__note {
-  font-size: 0.875rem;
-  opacity: 0.75;
 }
 
 .date-filter__how-btn:hover {
@@ -2176,47 +2551,6 @@ a.app-header__hiw-btn {
   padding: 16px;
 }
 
-.sankey-summary {
-  display: flex;
-  gap: 24px;
-  margin-bottom: 16px;
-  flex-wrap: wrap;
-}
-
-.sankey-summary__item {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.sankey-summary__label {
-  font-size: 0.75rem;
-  color: var(--gray-600);
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-}
-
-.sankey-summary__value {
-  font-size: 1.25rem;
-  font-weight: 700;
-}
-
-.sankey-summary__item--income .sankey-summary__value {
-  color: var(--green-400);
-}
-
-.sankey-summary__item--expense .sankey-summary__value {
-  color: var(--red-400);
-}
-
-.sankey-summary__item--positive .sankey-summary__value {
-  color: var(--green-400);
-}
-
-.sankey-summary__item--negative .sankey-summary__value {
-  color: var(--red-400);
-}
-
 .sankey-svg-wrap {
   width: 100%;
   overflow-x: auto;
@@ -2284,37 +2618,6 @@ a.app-header__hiw-btn {
   color: var(--blue-300);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
-}
-
-/* ── Lens switcher ─────────────────────────────────────────── */
-.lens-switcher {
-  display: flex;
-  gap: 6px;
-  margin-bottom: 12px;
-}
-
-.lens-switcher__btn {
-  padding: 6px 16px;
-  border-radius: 999px;
-  border: 1px solid var(--gray-700);
-  background: transparent;
-  color: var(--gray-500);
-  font-size: 13px;
-  cursor: pointer;
-  transition: background 0.15s, color 0.15s, border-color 0.15s;
-}
-
-.lens-switcher__btn:hover:not(:disabled) {
-  background: var(--gray-800);
-  color: var(--gray-300);
-  border-color: var(--gray-600);
-}
-
-.lens-switcher__btn--active {
-  background: var(--blue-600);
-  border-color: var(--blue-600);
-  color: var(--white);
-  font-weight: 600;
 }
 
 /* ── Tax Flag Panel ────────────────────────────────────────── */
@@ -2432,12 +2735,53 @@ a.app-header__hiw-btn {
   background: var(--yellow-600);
 }
 
-/* ── CPA Export ────────────────────────────────────────────── */
-.tax-export-wrap {
+/* ── Tax panel: the deductible total, the export and the rows to review (TaxPanel.tsx) ── */
+.tax-panel {
   display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.tax-panel__head {
+  display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 12px;
-  margin-bottom: 12px;
+  justify-content: space-between;
+  gap: 16px;
+  background: var(--gray-900);
+  border: 1px solid var(--gray-800);
+  border-radius: 10px;
+  padding: 16px 20px;
+}
+
+.tax-panel__totals {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 32px;
+}
+
+.tax-panel__total dt {
+  font-size: 0.875rem;
+  color: var(--gray-500);
+}
+
+.tax-panel__value {
+  margin-top: 2px;
+  font-size: 1.375rem;
+  font-weight: 700;
+  color: var(--gray-100);
+  font-variant-numeric: tabular-nums;
+}
+
+.tax-panel__value--deductible {
+  color: var(--green-400);
+}
+
+.tax-panel__export {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
 }
 
 .tax-export-btn {
@@ -2537,65 +2881,35 @@ a.app-header__hiw-btn {
   font-style: italic;
 }
 
-/* ── Category Visibility Toggle ───────────────────────────────────────────── */
+/* ── Categories: the popover that hides some from the chart (CategoryVisibilityToggle.tsx) ── */
 
 .cat-visibility {
-  background: var(--gray-900);
-  border: 1px solid var(--gray-800);
-  border-radius: 8px;
-  overflow: hidden;
+  width: 22rem;
 }
 
-.cat-visibility__toggle {
-  width: 100%;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  background: transparent;
-  border: none;
+.cat-visibility__hint {
+  margin-bottom: 10px;
+  font-size: 0.8125rem;
+  line-height: 1.45;
   color: var(--gray-500);
-  cursor: pointer;
-  font-size: 0.82rem;
-  padding: 8px 16px;
-  text-align: left;
-  transition: color 0.15s;
 }
 
-.cat-visibility__toggle:hover {
-  color: var(--gray-300);
-}
-
-.cat-visibility__badge {
-  background: var(--gray-800);
-  border-radius: 10px;
-  color: var(--orange-400);
-  font-size: 0.72rem;
-  font-weight: 600;
-  padding: 1px 7px;
-}
-
-.cat-visibility__chevron {
-  margin-left: auto;
-  font-size: 0.65rem;
-}
-
-.cat-visibility__panel {
-  border-top: 1px solid var(--gray-800);
+.cat-visibility__list {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px;
-  padding: 10px 16px 12px;
+  gap: 6px;
 }
 
 .cat-visibility__item {
   display: flex;
   align-items: center;
-  gap: 5px;
+  gap: 6px;
+  min-height: 36px;
   background: var(--gray-800);
   border-radius: 6px;
   cursor: pointer;
-  font-size: 0.78rem;
-  padding: 4px 9px;
+  font-size: 0.875rem;
+  padding: 6px 10px;
   transition: background 0.15s;
   user-select: none;
 }
@@ -2618,6 +2932,7 @@ a.app-header__hiw-btn {
 }
 
 .cat-visibility__show-all {
+  margin-top: 12px;
   background: transparent;
   border: 1px solid var(--gray-700);
   border-radius: 6px;
@@ -3094,12 +3409,6 @@ a.app-header__hiw-btn {
 
 /* ── Budget Overlay Toggle ───────────────────────────────────────────────── */
 
-.budget-overlay-toggle {
-  display: flex;
-  align-items: center;
-  margin: 8px 0 4px;
-}
-
 .budget-overlay-label {
   display: flex;
   align-items: center;
@@ -3128,19 +3437,28 @@ a.app-header__hiw-btn {
 }
 
 .recurring-panel__header {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 12px;
-  flex-wrap: wrap;
   margin-bottom: 16px;
+  color: var(--gray-500);
 }
 
-.recurring-panel__title {
-  font-size: 18px;
-  font-weight: 700;
-  color: var(--gray-300);
-  margin: 0;
+.recurring-panel__empty {
+  padding: 20px 24px;
+  color: var(--gray-500);
+}
+
+/* Sort them, as a link in the line said before anything is sorted */
+.recurring-panel__sort {
+  padding: 0;
+  font: inherit;
+  color: var(--blue-300);
+  text-decoration: underline;
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+
+.recurring-panel__sort:hover {
+  color: var(--blue-400);
 }
 
 .recurring-panel__total {
@@ -3236,22 +3554,6 @@ a.app-header__hiw-btn {
     padding: 16px;
   }
 
-  /* The two dates side by side, sharing the width */
-  .date-filter__inputs {
-    width: 100%;
-    min-width: 0;
-  }
-
-  .date-filter__inputs > label {
-    flex: 1 1 0;
-    min-width: 0;
-  }
-
-  .date-filter__inputs .date-filter__input {
-    width: 100%;
-    min-width: 0;
-  }
-
   /* The checkbox and its label on one line, the note under them */
   .api-key-form__remember {
     flex-wrap: wrap;
@@ -3311,18 +3613,6 @@ a.app-header__hiw-btn {
   }
 }
 
-@media (max-width: 420px) {
-  /* Too narrow for both dates on one line at a size that's easy to read */
-  .date-filter__inputs {
-    flex-direction: column;
-    align-items: stretch;
-  }
-
-  .date-filter__sep {
-    display: none;
-  }
-}
-
 /* ── Touch screens ─────────────────────────────────────────── */
 @media (pointer: coarse) {
   /* Under 16px, iPhone Safari zooms the page in when a field is tapped */
@@ -3343,12 +3633,16 @@ a.app-header__hiw-btn {
   .sort-screen__done,
   .ai-card__run,
   .ai-card__quiet,
-  .lens-switcher__btn,
+  .view-switch__btn,
+  .controls__btn,
+  .period-picker__preset,
+  .period-picker__days .date-filter__input,
+  .cat-visibility__item,
   .date-filter__btn,
-  .cat-visibility__toggle,
   .cat-visibility__show-all,
   .tx-filters__clear,
   .budget-action-btn,
+  .budget-overlay-label,
   .welcome__guide,
   .top-bar__files-btn,
   .top-bar__add,

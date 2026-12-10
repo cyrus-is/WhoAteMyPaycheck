@@ -31,8 +31,18 @@ export function dataBounds(rows: Transaction[]): DateBounds {
   return { minDate: localIso(first), maxDate: localIso(last) }
 }
 
-/** The rows on the range's days, both ends included, or all of them while it isn't set. Each row
- *  is compared by its day, named as dataBounds names it */
+/** The range with its first day first: From and To can be typed the wrong way round */
+export function inOrder(range: DateRange): DateRange {
+  return range.start && range.end && range.start > range.end ? { start: range.end, end: range.start } : range
+}
+
+/** The days a range shows, as inRange reads it once in order: all of the data's while either end is empty */
+export function shownDays(range: DateRange, minDate: string, maxDate: string): DateRange {
+  return range.start && range.end ? inOrder(range) : { start: minDate, end: maxDate }
+}
+
+/** The rows on the range's days, both ends included, or all of them while either end is empty.
+ *  Each row is compared by its day, named as dataBounds names it */
 export function inRange(rows: Transaction[], range: DateRange): Transaction[] {
   if (!range.start || !range.end) return rows
   return rows.filter((tx) => {
@@ -53,6 +63,45 @@ export function followAllTime(range: DateRange, before: DateBounds, after: DateB
     (range.start === before.minDate && range.end === before.maxDate)
   if (!wasAllTime || (range.start === after.minDate && range.end === after.maxDate)) return range
   return { start: after.minDate, end: after.maxDate }
+}
+
+/** The period picker's quick picks: all the data, or its last 12, 3 or 1 whole months */
+export type Preset = 'all' | 'year' | '3mo' | '1mo'
+
+/** In the order they're offered. All time comes first, so it's the one named when two give the same days */
+export const PRESETS: Preset[] = ['all', 'year', '3mo', '1mo']
+
+const PRESET_MONTHS: Record<Exclude<Preset, 'all'>, number> = { year: 12, '3mo': 3, '1mo': 1 }
+
+/**
+ * The last day of the data's last whole month: the month of its last day (maxDate) when that day
+ * ends the month, else the month before. Presets count back from it, not from today, so a file
+ * from years ago still gets useful ranges rather than an empty chart.
+ */
+function lastWholeMonthEnd(maxDate: string): Date {
+  const [year, month, day] = maxDate.split('-').map(Number)
+  // Day 0 of the next month is this month's last day
+  const monthEnd = new Date(year, month, 0)
+  return day >= monthEnd.getDate() ? monthEnd : new Date(year, month - 1, 0)
+}
+
+/**
+ * A preset's days: all of the data's (minDate to maxDate), or the last 12, 3 or 1 whole months
+ * up to the data's last whole month (lastWholeMonthEnd)
+ */
+export function presetRange(preset: Preset, minDate: string, maxDate: string): DateRange {
+  if (preset === 'all') return { start: minDate, end: maxDate }
+  const end = lastWholeMonthEnd(maxDate)
+  const start = new Date(end.getFullYear(), end.getMonth() - PRESET_MONTHS[preset] + 1, 1)
+  return { start: localIso(start), end: localIso(end) }
+}
+
+/** The preset whose days the range is, if one is */
+export function activePreset(range: DateRange, minDate: string, maxDate: string): Preset | null {
+  return PRESETS.find((preset) => {
+    const days = presetRange(preset, minDate, maxDate)
+    return days.start === range.start && days.end === range.end
+  }) ?? null
 }
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']

@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi, afterEach } from 'vitest'
 import { useRef } from 'react'
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import '@testing-library/jest-dom/vitest'
@@ -13,6 +13,7 @@ function Page({ ownRef = false }: { ownRef?: boolean }) {
       {popover.open && (
         <div {...popover.panel}>
           <button>Remove</button>
+          <button onClick={popover.close}>Choose</button>
         </div>
       )}
       <button>Elsewhere</button>
@@ -25,7 +26,47 @@ function Page({ ownRef = false }: { ownRef?: boolean }) {
 const files = () => screen.getByRole('button', { name: 'Files' })
 const panelOpen = () => screen.queryByRole('button', { name: 'Remove' }) !== null
 
+/** Lays the panel out across the given part of a 700px window, as a browser would */
+function layOut(left: number, width: number) {
+  vi.stubGlobal('innerWidth', 700)
+  vi.spyOn(HTMLDivElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLDivElement) {
+    // Where it's drawn once moved, as the transform moves it
+    const moved = Number(this.style.transform.match(/translateX\((-?[\d.]+)px\)/)?.[1] ?? 0)
+    return DOMRect.fromRect({ x: left + moved, y: 0, width, height: 200 })
+  })
+}
+
+const panel = () => screen.getByRole('button', { name: 'Remove' }).parentElement!
+
 describe('usePopover', () => {
+  afterEach(() => {
+    vi.restoreAllMocks()
+    vi.unstubAllGlobals()
+  })
+
+  it.each([
+    ['past the left side, as under a button near it', -34, 'translateX(42px)'],
+    ['past the right side', 450, 'translateX(-58px)'],
+    ['inside the window', 100, ''],
+  ])('keeps an open panel inside the window: %s', (_, left, transform) => {
+    layOut(left, 300)
+    render(<Page />)
+    fireEvent.click(files())
+    expect(panel().style.transform).toBe(transform)
+  })
+
+  it('moves the panel back inside when the window narrows while it is open', () => {
+    layOut(300, 300)
+    render(<Page />)
+    fireEvent.click(files())
+    expect(panel().style.transform).toBe('')
+    vi.stubGlobal('innerWidth', 560)
+    act(() => {
+      window.dispatchEvent(new Event('resize'))
+    })
+    expect(panel().style.transform).toBe('translateX(-48px)')
+  })
+
   it('opens and closes from its button, saying so, and naming the panel it opens', () => {
     render(<Page />)
     expect(files()).toHaveAttribute('aria-expanded', 'false')
@@ -81,6 +122,16 @@ describe('usePopover', () => {
     act(() => screen.getByRole('button', { name: 'Elsewhere' }).focus())
     expect(panelOpen()).toBe(false)
     expect(screen.getByRole('button', { name: 'Elsewhere' })).toHaveFocus()
+  })
+
+  it('closes once a choice in it is made, giving the focus back to its button', () => {
+    render(<Page />)
+    fireEvent.click(files())
+    const choose = screen.getByRole('button', { name: 'Choose' })
+    choose.focus()
+    fireEvent.click(choose)
+    expect(panelOpen()).toBe(false)
+    expect(files()).toHaveFocus()
   })
 
   it('uses the ref it is given for its button, so another hook can hold the button too', () => {

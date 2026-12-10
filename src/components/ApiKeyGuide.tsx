@@ -82,7 +82,7 @@ export function ApiKeyGuide() {
             <li>
               In <a className="hiw-link" href="/">WhoAteMyPaycheck</a>, once your files are added,
               choose <strong>Sort them</strong>, then <strong>I have a key</strong>. Paste the key and
-              choose <strong>Save key</strong>. The tax view asks for it the same way.
+              choose <strong>Save key</strong>. <strong>Tax deductions</strong> asks for it the same way.
               It&apos;s kept in that tab until you close it, or in your browser until you clear it if
               you tick <strong>Remember my key</strong>.
             </li>
@@ -96,7 +96,7 @@ export function ApiKeyGuide() {
           <ol className="hiw-steps">
             <li>
               In WhoAteMyPaycheck, choose <strong>Forget my key</strong> on Claude&apos;s card, on the Sort
-              screen or in the tax view. Clearing this site&apos;s data in your browser removes it too.
+              screen or in <strong>Tax deductions</strong>. Clearing this site&apos;s data in your browser removes it too.
             </li>
             <li>
               On the console&apos;s <a className="hiw-link" href={`${CONSOLE}/keys/api-keys`}>API keys</a>{' '}

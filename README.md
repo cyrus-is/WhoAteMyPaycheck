@@ -23,15 +23,17 @@ The app handles multi-file uploads (checking + credit card + savings in one go),
 
 ## What you can do with it
 
-### Spending breakdown
+### Where it went
 
-The main view maps every dollar from income sources through to spending categories. Click a category to see its subcategories, or, in the Essentials and Tax views, a group to see the categories in it. The category filter bar lets you hide large fixed costs (rent, mortgage) to zoom in on discretionary spending.
+The main view maps every dollar from income sources through to spending categories, under three numbers: what came in, what went out and what's left over. Click a category to see its subcategories, or, in Needs and wants and Tax deductions, a group to see the categories in it. Click a flow, or a category, to list its transactions in the table below the chart.
+
+The period button above the chart picks the days shown: all time, the last year, the last 3 months, the last month, or any days from **From** to **To**. **Categories** lets you take large fixed costs (rent, mortgage) off the chart to zoom in on discretionary spending; the three numbers still count them.
 
 ![Detailed Sankey with category filter and spending insights bar](public/images/auto-categorize.png)
 
 ### Transaction table
 
-Every transaction is listed with its AI-assigned category and subcategory. You can override any category from the dropdown — corrections are reflected immediately in the Sankey.
+Under the chart, the **Transactions** tab lists every transaction with its category and subcategory, next to **Bills and subscriptions**, the payments that repeat, and **Budget**. You can override any category from the dropdown — corrections are reflected immediately in the Sankey.
 
 Corrections are kept in this browser: the same row gets your category again when you load that export (or an overlapping one) on a later visit. After correcting a row, **Apply to N more from *merchant*** gives every transaction from that merchant the same category, now and in later visits, until you forget it. Corrected rows aren't sent to Claude.
 
@@ -39,7 +41,7 @@ Corrections are kept in this browser: the same row gets your category again when
 
 ### Whose spending
 
-In the files menu at the top of the page, each file has a **Whose** choice: a name you've already used, Shared for a joint account, **Someone else…** to type a new name, or Not set. An export that names several cards, such as an authorized user's charges on the primary's card statement, has one for each card, and starts with each card member's name. A second export of an account already listed says **Same account as** that file, since the name is the account's. Once two people are named, **Whose spending** shows one person's rows in every view: the Sankey, the transaction table, insights, recurring subscriptions and the tax lens. The budget covers everyone, so it's hidden while one person is shown. Names are kept with your visit.
+In the files menu at the top of the page, each file has a **Whose** choice: a name you've already used, Shared for a joint account, **Someone else…** to type a new name, or Not set. An export that names several cards, such as an authorized user's charges on the primary's card statement, has one for each card, and starts with each card member's name. A second export of an account already listed says **Same account as** that file, since the name is the account's. Once two people are named, **Whose spending**, in the row above the chart, shows one person's rows in every view: the Sankey, the three numbers, the transaction table, insights, bills and subscriptions, and Tax deductions. The budget covers everyone, so it's hidden while one person is shown. Names are kept with your visit.
 
 ### What's missing from your files
 
@@ -47,25 +49,25 @@ The files menu also says what to look at, counted on the files button as "N to c
 
 ### Budget vs actual
 
-Generate a budget from your actual spending history — the app detects fixed recurring items (rent, Netflix), variable predictable bills (utilities), and discretionary categories (dining, shopping). Compare against actuals with per-month averages and ↑↓ sentiment indicators.
+In the **Budget** tab, under any categories whose spending stands out from your usual, generate a budget from your actual spending history — the app detects fixed recurring items (rent, Netflix), variable predictable bills (utilities), and discretionary categories (dining, shopping). Compare against actuals with per-month averages and ↑↓ sentiment indicators.
 
 ![Budget vs actual comparison table with avg/month column](public/images/auto-budget.png)
 
-### US Tax lens
+### Tax deductions (US)
 
-Switch to the Tax (US) lens to see your spending organized by IRS area: Schedule A itemized deductions, Schedule C business expenses, Form 2441 dependent care, HSA-eligible medical, and non-deductible. Export a CSV sorted by tax area to share with your accountant.
+Switch to Tax deductions to see your spending organized by IRS area: Schedule A itemized deductions, Schedule C business expenses, Form 2441 dependent care, HSA-eligible medical, and non-deductible. Under the chart are the deductible total and **Export for CPA**, which saves a CSV sorted by tax area to share with your accountant.
 
-![US tax lens Sankey with deductible vs non-deductible breakdown](public/images/us-tax-view.png)
+![Tax deductions Sankey with deductible vs non-deductible breakdown](public/images/us-tax-view.png)
 
-### Essentials lens
+### Needs and wants
 
 See your spending bucketed into fixed essentials (housing, healthcare), variable essentials (groceries, transport), easy cuts (subscriptions, dining), and discretionary — a quick read on where the flexibility is.
 
-![Essentials lens showing fixed vs discretionary spending](public/images/essentials-view.png)
+![Needs and wants showing fixed vs discretionary spending](public/images/essentials-view.png)
 
 ### Tax transaction review
 
-The tax lens flags transactions that could fit multiple IRS categories for your review. Pick the right classification for each — the Sankey and export update immediately.
+Tax deductions flags transactions that could fit multiple IRS categories for your review. Pick the right classification for each — the Sankey and export update immediately.
 
 ![Tax transaction review panel with flagged items](public/images/transaction-editing.png)
 
@@ -76,11 +78,11 @@ The tax lens flags transactions that could fit multiple IRS categories for your 
 **Your bank data never leaves your browser.**
 
 - All CSV parsing and processing runs locally in the page
-- The only outbound network call, made only when you ask for it, is to the Claude API: to sort what the app couldn't, or for the tax view
+- The only outbound network call, made only when you ask for it, is to the Claude API: to sort what the app couldn't, or for Tax deductions
 - That call sends each store's name, the amount, and whether money went in or out — **account numbers and cardholder names are never sent**
 - Your Claude API key is stored only in your browser — in `sessionStorage` by default (cleared when you close the tab), or in `localStorage` if you check "Remember my key" (kept on this device until you clear it). It is never sent anywhere except Anthropic's API. **Forget my key**, in the files menu at the top of the page, forgets it, and nothing else
 - Your category corrections are kept in this browser's `localStorage` under hashed keys, so no description, amount or date is stored readable. **Forget all** in the transaction table clears them
-- Your visit is kept in this browser's IndexedDB, on this device, so the page opens on it next time: the files you loaded, their transactions as read, their categories, the names you gave accounts and cards, and the tax lens's answers. The transactions include any balances, account or card numbers and card member names the export has, which the app uses to recognize the same rows in a later export. None of it is sent anywhere. Raw CSV rows, files that couldn't be read and the sample data aren't kept. **Forget this visit**, in the files menu at the top of the page, clears it, along with the answers Claude gave in that tab, as does clearing this site's data in your browser; your corrections and budget stay. Another tab still open on a visit you forgot, or one another tab has since saved over, doesn't save it again: it says so until you reload it. **Delete my data**, beside it, deletes everything the app keeps in this browser: the visit, your corrections, your budget, the categories you hid, the answers Claude gave and your API key, remembered or not. Any other tab open on the app reloads empty. After you forget a visit, the welcome screen offers it too, while anything else is kept. On a shared computer, delete your data before you leave
+- Your visit is kept in this browser's IndexedDB, on this device, so the page opens on it next time: the files you loaded, their transactions as read, their categories, the names you gave accounts and cards, and Claude's answers for Tax deductions. The transactions include any balances, account or card numbers and card member names the export has, which the app uses to recognize the same rows in a later export. None of it is sent anywhere. Raw CSV rows, files that couldn't be read and the sample data aren't kept. **Forget this visit**, in the files menu at the top of the page, clears it, along with the answers Claude gave in that tab, as does clearing this site's data in your browser; your corrections and budget stay. Another tab still open on a visit you forgot, or one another tab has since saved over, doesn't save it again: it says so until you reload it. **Delete my data**, beside it, deletes everything the app keeps in this browser: the visit, your corrections, your budget, the categories you hid, the answers Claude gave and your API key, remembered or not. Any other tab open on the app reloads empty. After you forget a visit, the welcome screen offers it too, while anything else is kept. On a shared computer, delete your data before you leave
 - No analytics, no telemetry, no server of any kind
 
 This is the core design constraint, not an afterthought. The reason the app exists is that connecting real bank credentials to a third party is a significant trust ask. CSV export sidesteps that entirely.
@@ -96,13 +98,13 @@ When you choose **Sort the N with Claude**, the app sends batches of transaction
 ]
 ```
 
-No dates. No account numbers. Claude reads the store's name, the amount, and whether money went out (`debit`) or came in (`credit`), and returns a category. The tax view sends the same, for every transaction.
+No dates. No account numbers. Claude reads the store's name, the amount, and whether money went out (`debit`) or came in (`credit`), and returns a category. Tax deductions sends the same, for every transaction.
 
 ---
 
 ## Getting started
 
-You don't need an API key. The app sorts most transactions on its own, and you can pick a category for each store it doesn't know. A Claude API key is optional: with one, Claude sorts only what's left, and finds tax deductions in the tax view. You add it on the Sort screen, or in the tax view. Make one in Anthropic's console at [platform.claude.com](https://platform.claude.com); [whoatemypaycheck.com/api-key](https://whoatemypaycheck.com/api-key) walks through making one, setting a spend limit, and checking that your data isn't used for training. Claude Sonnet 5.5 sorts them, at about 45¢ per 1,000 transactions it sees. That figure is the same rough estimate the app shows before anything is sent (about 70 tokens in and 30 out per transaction), not a measured bill. Merchants the app recognizes offline, and rows Claude has already sorted this session, never reach Claude. The tax view sends every transaction once, at about the same rate.
+You don't need an API key. The app sorts most transactions on its own, and you can pick a category for each store it doesn't know. A Claude API key is optional: with one, Claude sorts only what's left, and finds the deductions in **Tax deductions**. You add it on the Sort screen, or in Tax deductions. Make one in Anthropic's console at [platform.claude.com](https://platform.claude.com); [whoatemypaycheck.com/api-key](https://whoatemypaycheck.com/api-key) walks through making one, setting a spend limit, and checking that your data isn't used for training. Claude Sonnet 5.5 sorts them, at about 45¢ per 1,000 transactions it sees. That figure is the same rough estimate the app shows before anything is sent (about 70 tokens in and 30 out per transaction), not a measured bill. Merchants the app recognizes offline, and rows Claude has already sorted this session, never reach Claude. Tax deductions sends every transaction once, at about the same rate.
 
 1. Open the app and drop your bank and card CSV files onto the page, or choose them. You can add several at once. The app sorts most transactions on its own, with no key
 2. What the app couldn't sort shows as **Not sorted yet**. Choose **Sort them**, and pick a category for each store: it applies to every purchase there, now and next time. Or let Claude sort them with your own API key: choose **I have a key**, paste it, then **Sort the N with Claude**. The key is kept for that tab until you close it, or in your browser if you tick **Remember my key**
