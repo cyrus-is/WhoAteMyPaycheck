@@ -207,6 +207,52 @@ describe('App — offline-first categorization', () => {
     expect(fetchSpy).not.toHaveBeenCalled()
   })
 
+  it("lists each category with the chart's total, net of refunds, and still lists one that is hidden", async () => {
+    // The bank's own categories classify the rows: no merchant rule knows these names
+    for (const description of ['QWZX GADGET HUT 17', 'PLRV KJX 22']) {
+      expect(classifyByMerchant(description, 'debit')).toBeNull()
+      expect(classifyByMerchant(description, 'credit')).toBeNull()
+    }
+    const csv = [
+      'Date,Description,Category,Debit,Credit',
+      '03/02/2024,QWZX GADGET HUT 17,Electronics,120.00,',
+      '03/09/2024,QWZX GADGET HUT 17,Electronics,,45.00',
+      '03/15/2024,PLRV KJX 22,Restaurants,30.00,',
+    ].join('\n')
+    const { container } = render(<App />)
+    await dropFile(container, new File([csv], 'synthetic-refund.csv', { type: 'text/csv' }))
+
+    fireEvent.click(await screen.findByRole('button', { name: /Filter categories/ }))
+    // The $120 purchase less its $45 refund, as the chart draws Shopping
+    const shopping = screen.getByRole('checkbox', { name: /^Shopping\s*\$75$/ })
+    expect(screen.getByRole('checkbox', { name: /^Dining\s*\$30$/ })).toBeChecked()
+
+    // Hidden from the chart, it is still listed with its total, to be shown again
+    fireEvent.click(shopping)
+    await waitFor(() => expect(screen.getByRole('checkbox', { name: /^Shopping\s*\$75$/ })).not.toBeChecked())
+    expect(screen.getByText('1 hidden')).toBeInTheDocument()
+  })
+
+  it('still lists a hidden category whose refunds bring it to $0, so it can be shown again', async () => {
+    localStorage.setItem('whoatemypaycheck:hidden-categories', JSON.stringify(['Shopping']))
+    const csv = [
+      'Date,Description,Category,Debit,Credit',
+      '03/02/2024,QWZX GADGET HUT 17,Electronics,120.00,',
+      '03/09/2024,QWZX GADGET HUT 17,Electronics,,120.00',
+      '03/15/2024,PLRV KJX 22,Restaurants,30.00,',
+    ].join('\n')
+    const { container } = render(<App />)
+    await dropFile(container, new File([csv], 'synthetic-refund.csv', { type: 'text/csv' }))
+
+    fireEvent.click(await screen.findByRole('button', { name: /Filter categories/ }))
+    expect(screen.getByRole('checkbox', { name: /^Shopping\s*\$0$/ })).not.toBeChecked()
+    expect(screen.getByText('1 hidden')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Show all' }))
+    // Shown again, its refunds cancel it: not drawn, so not listed
+    await waitFor(() => expect(screen.queryByRole('checkbox', { name: /^Shopping/ })).toBeNull())
+    expect(screen.getByRole('checkbox', { name: /^Dining\s*\$30$/ })).toBeChecked()
+  })
+
   it("says why a file couldn't be read", async () => {
     const file = new File(['Date,Description,Notes\n01/02/2024,CORNER GROCER,weekly\n'], 'notes.csv', { type: 'text/csv' })
     const { container } = render(<App />)
