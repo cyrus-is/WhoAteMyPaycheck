@@ -3446,6 +3446,21 @@ a.app-header__hiw-btn {
   color: var(--gray-500);
 }
 
+/* Sort them, as a link in the line said before anything is sorted */
+.recurring-panel__sort {
+  padding: 0;
+  font: inherit;
+  color: var(--blue-300);
+  text-decoration: underline;
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+
+.recurring-panel__sort:hover {
+  color: var(--blue-400);
+}
+
 .recurring-panel__total {
   font-size: 18px;
   font-weight: 700;

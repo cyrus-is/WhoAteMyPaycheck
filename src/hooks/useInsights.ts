@@ -11,13 +11,14 @@ interface InsightsInput {
   rows: Transaction[]
   range: DateRange
   overrides: Record<string, string>
-  /** Whether any row is categorized yet: until then there are no insights */
+  /** Whether any row is categorized yet: until then nothing is looked for */
   categorized: boolean
 }
 
 /**
- * The categories whose spending in view stands out from their history, and the recurring payments.
- * Both are by spending category, whichever view the chart shows, as the tabs they're in are.
+ * The categories whose spending in view stands out from their history, and the recurring payments:
+ * null until a row is categorized, as none are looked for until then. Both are by spending
+ * category, whichever view the chart shows, as the tabs they're in are.
  */
 export function useInsights({ history, rows, range, overrides, categorized }: InsightsInput) {
   const anomalies = useMemo(
@@ -29,7 +30,7 @@ export function useInsights({ history, rows, range, overrides, categorized }: In
   // patterns aren't broken by a narrowed range — category overrides are applied first so
   // the merchant list reflects the same category labels the user sees elsewhere.
   const recurring = useMemo(() => {
-    if (!categorized) return []
+    if (!categorized) return null
     const withOverrides = history.map((tx) => ({
       ...tx,
       category: overrides[tx.id] ?? tx.category,

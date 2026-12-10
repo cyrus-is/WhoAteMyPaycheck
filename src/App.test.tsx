@@ -299,6 +299,44 @@ describe('App — offline-first categorization', () => {
     expect(moneyTotals()).toEqual(allTotals)
   })
 
+  it('names the days the chart shows with an end of the period cleared, and with days typed backwards', async () => {
+    const { container } = render(<App />)
+    await dropFile(container, loadSampleFile('chase-checking.csv'))
+    await waitFor(() => expect(periodButton()).toHaveAccessibleName('Period: Jan 1 to Dec 31, 2024'))
+    const all = rowsInView()
+    const allTotals = moneyTotals()
+    pickPeriod('Last month')
+    const december = rowsInView()
+    const decemberTotals = moneyTotals()
+
+    // Either end cleared shows every row, so the button names all of the data's days
+    for (const [cleared, kept] of [['To', 'From'], ['From', 'To']] as const) {
+      pickPeriod('Last month')
+      fireEvent.click(periodButton())
+      fireEvent.change(screen.getByLabelText(cleared), { target: { value: '' } })
+      expect(screen.getByLabelText(kept)).not.toHaveValue('')
+      expect(rowsInView()).toBe(all)
+      expect(moneyTotals()).toEqual(allTotals)
+      expect(periodButton()).toHaveAccessibleName('Period: Jan 1 to Dec 31, 2024')
+      expect(screen.getByRole('button', { name: 'All time' })).toHaveAttribute('aria-pressed', 'true')
+      fireEvent.click(periodButton())
+    }
+
+    // From typed after To: the days between, named first to last
+    pickPeriod('Last month')
+    fireEvent.click(periodButton())
+    fireEvent.change(screen.getByLabelText('From'), { target: { value: '2025-01-01' } })
+    fireEvent.change(screen.getByLabelText('To'), { target: { value: '2024-12-01' } })
+    fireEvent.change(screen.getByLabelText('From'), { target: { value: '2024-12-31' } })
+    expect(rowsInView()).toBe(december)
+    expect(moneyTotals()).toEqual(decemberTotals)
+    expect(periodButton()).toHaveAccessibleName('Period: Dec 1 to Dec 31, 2024')
+    expect(screen.getByRole('button', { name: 'Last month' })).toHaveAttribute('aria-pressed', 'true')
+    // And the fields as typed, not traded while one is
+    expect(screen.getByLabelText('From')).toHaveValue('2024-12-31')
+    expect(screen.getByLabelText('To')).toHaveValue('2024-12-01')
+  })
+
   describe('east of UTC', () => {
     beforeAll(() => {
       vi.stubEnv('TZ', 'Asia/Tokyo')
@@ -344,10 +382,18 @@ describe('App — offline-first categorization', () => {
     })
 
     // TransactionTable (not RawTable) renders even though hasCategorized is false
-    expect(screen.getByText('Transactions')).toBeInTheDocument()
+    expect(within(screen.getByRole('tabpanel', { name: 'Transactions' })).getByRole('table')).toBeInTheDocument()
 
     // 0% offline coverage — every transaction routes through the Uncategorized sink
     expect(sortLine()).toHaveTextContent('Not sorted yet: $124 in 3 purchases. 0% of your spending is sorted.')
+
+    // Bills aren't looked for until a row is sorted: the tab says so, not that none were found
+    openTab('Bills and subscriptions')
+    const bills = screen.getByRole('tabpanel', { name: 'Bills and subscriptions' })
+    expect(bills).toHaveTextContent('Bills and subscriptions show here once your rows are sorted.')
+    expect(bills).not.toHaveTextContent(/No bills or subscriptions found/)
+    fireEvent.click(within(bills).getByRole('button', { name: 'Sort them' }))
+    expect(await screen.findByRole('heading', { name: "Sort what's left" })).toBeInTheDocument()
 
     expect(fetchSpy).not.toHaveBeenCalled()
   })

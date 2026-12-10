@@ -81,7 +81,7 @@ export function App({ saved = NOTHING_KEPT }: AppProps) {
   const keeping = useSaveVisit(visit, saved.canSave)
   const deleteData = useDeleteData(keeping.end, cat.handleCancel)
 
-  const { range: dateRange, setRange: setDateRange, minDate, maxDate, clear: clearDateRange } = useDateRange(cat.allTransactions)
+  const { range: dateRange, typed: typedRange, setRange: setDateRange, minDate, maxDate, clear: clearDateRange } = useDateRange(cat.allTransactions)
 
   // The chosen person's rows in the date range, or everyone's. The budget is the household's: it's
   // hidden while one person's rows are shown
@@ -196,7 +196,7 @@ export function App({ saved = NOTHING_KEPT }: AppProps) {
         <ControlsRow
           view={activeLens}
           onView={actions.handleLensChange}
-          period={minDate ? { range: dateRange, minDate, maxDate, onChange: setDateRange } : null}
+          period={minDate ? { range: typedRange, minDate, maxDate, onChange: setDateRange } : null}
           person={{ people: people.people, unnamed: people.unnamed, person: people.person, onChoose: people.choose }}
           categories={{ categories: spendingCategories, hidden: hiddenCategories, onChange: setHiddenCategories }}
         />
@@ -246,7 +246,7 @@ export function App({ saved = NOTHING_KEPT }: AppProps) {
         <ResultTabs ref={listRef} active={tab} onChange={setTab} tabs={[
           { id: 'transactions', label: 'Transactions', panel: <TransactionsTab cat={cat} filters={tableFilters} total={filteredTransactions.length} /> },
           // Whichever view the chart shows: bills and the budget are by spending category
-          { id: 'bills', label: 'Bills and subscriptions', short: 'Bills', panel: <ErrorBoundary><RecurringPanel merchants={recurringMerchants} /></ErrorBoundary> },
+          { id: 'bills', label: 'Bills and subscriptions', short: 'Bills', panel: <ErrorBoundary><RecurringPanel merchants={recurringMerchants} onSort={sorting.open} /></ErrorBoundary> },
           {
             id: 'budget',
             label: 'Budget',

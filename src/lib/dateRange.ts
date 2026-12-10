@@ -31,8 +31,18 @@ export function dataBounds(rows: Transaction[]): DateBounds {
   return { minDate: localIso(first), maxDate: localIso(last) }
 }
 
-/** The rows on the range's days, both ends included, or all of them while it isn't set. Each row
- *  is compared by its day, named as dataBounds names it */
+/** The range with its first day first: From and To can be typed the wrong way round */
+export function inOrder(range: DateRange): DateRange {
+  return range.start && range.end && range.start > range.end ? { start: range.end, end: range.start } : range
+}
+
+/** The days a range shows, as inRange reads it once in order: all of the data's while either end is empty */
+export function shownDays(range: DateRange, minDate: string, maxDate: string): DateRange {
+  return range.start && range.end ? inOrder(range) : { start: minDate, end: maxDate }
+}
+
+/** The rows on the range's days, both ends included, or all of them while either end is empty.
+ *  Each row is compared by its day, named as dataBounds names it */
 export function inRange(rows: Transaction[], range: DateRange): Transaction[] {
   if (!range.start || !range.end) return rows
   return rows.filter((tx) => {

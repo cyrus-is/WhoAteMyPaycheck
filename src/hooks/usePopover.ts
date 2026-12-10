@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from 'react'
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import type { RefObject } from 'react'
 
 export interface Popover {
@@ -16,8 +16,12 @@ export interface Popover {
   panel: { ref: RefObject<HTMLDivElement | null>; id: string }
 }
 
+/** How near an open panel may come to a side of the window */
+const EDGE = 8
+
 /**
- * A panel that a button opens over the page, and closes. Escape closes it and gives the focus back
+ * A panel that a button opens over the page, and closes. It stays inside the window: one that would
+ * cross a side of it, as a panel under a button near that side does, moves in from it. Escape closes it and gives the focus back
  * to the button. A click outside the button and the panel, or the focus moving outside them, closes
  * it and leaves the focus where it went. `buttonRef` is the button's ref when another hook holds it
  * too; without it, the popover makes its own.
@@ -51,6 +55,23 @@ export function usePopover(buttonRef?: RefObject<HTMLButtonElement | null>): Pop
       document.removeEventListener('focusin', onElsewhere)
     }
   }, [open, button])
+
+  useLayoutEffect(() => {
+    const el = panel.current
+    if (!open || !el) return
+    const fit = () => {
+      el.style.transform = ''
+      const { left, right, width } = el.getBoundingClientRect()
+      // Not laid out, so not anywhere yet
+      if (width === 0) return
+      const room = window.innerWidth - EDGE
+      const shift = left < EDGE ? EDGE - left : right > room ? room - right : 0
+      if (shift !== 0) el.style.transform = `translateX(${shift}px)`
+    }
+    fit()
+    window.addEventListener('resize', fit)
+    return () => window.removeEventListener('resize', fit)
+  }, [open])
 
   return {
     open,

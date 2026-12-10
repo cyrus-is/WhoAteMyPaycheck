@@ -49,7 +49,7 @@ The files menu also says what to look at, counted on the files button as "N to c
 
 ### Budget vs actual
 
-In the **Budget** tab, under any months that stand out from your usual spending, generate a budget from your actual spending history — the app detects fixed recurring items (rent, Netflix), variable predictable bills (utilities), and discretionary categories (dining, shopping). Compare against actuals with per-month averages and ↑↓ sentiment indicators.
+In the **Budget** tab, under any categories whose spending stands out from your usual, generate a budget from your actual spending history — the app detects fixed recurring items (rent, Netflix), variable predictable bills (utilities), and discretionary categories (dining, shopping). Compare against actuals with per-month averages and ↑↓ sentiment indicators.
 
 ![Budget vs actual comparison table with avg/month column](public/images/auto-budget.png)
 
@@ -78,7 +78,7 @@ Tax deductions flags transactions that could fit multiple IRS categories for you
 **Your bank data never leaves your browser.**
 
 - All CSV parsing and processing runs locally in the page
-- The only outbound network call, made only when you ask for it, is to the Claude API: to sort what the app couldn't, or for the tax view
+- The only outbound network call, made only when you ask for it, is to the Claude API: to sort what the app couldn't, or for Tax deductions
 - That call sends each store's name, the amount, and whether money went in or out — **account numbers and cardholder names are never sent**
 - Your Claude API key is stored only in your browser — in `sessionStorage` by default (cleared when you close the tab), or in `localStorage` if you check "Remember my key" (kept on this device until you clear it). It is never sent anywhere except Anthropic's API. **Forget my key**, in the files menu at the top of the page, forgets it, and nothing else
 - Your category corrections are kept in this browser's `localStorage` under hashed keys, so no description, amount or date is stored readable. **Forget all** in the transaction table clears them
@@ -98,13 +98,13 @@ When you choose **Sort the N with Claude**, the app sends batches of transaction
 ]
 ```
 
-No dates. No account numbers. Claude reads the store's name, the amount, and whether money went out (`debit`) or came in (`credit`), and returns a category. The tax view sends the same, for every transaction.
+No dates. No account numbers. Claude reads the store's name, the amount, and whether money went out (`debit`) or came in (`credit`), and returns a category. Tax deductions sends the same, for every transaction.
 
 ---
 
 ## Getting started
 
-You don't need an API key. The app sorts most transactions on its own, and you can pick a category for each store it doesn't know. A Claude API key is optional: with one, Claude sorts only what's left, and finds tax deductions in the tax view. You add it on the Sort screen, or in the tax view. Make one in Anthropic's console at [platform.claude.com](https://platform.claude.com); [whoatemypaycheck.com/api-key](https://whoatemypaycheck.com/api-key) walks through making one, setting a spend limit, and checking that your data isn't used for training. Claude Sonnet 5.5 sorts them, at about 45¢ per 1,000 transactions it sees. That figure is the same rough estimate the app shows before anything is sent (about 70 tokens in and 30 out per transaction), not a measured bill. Merchants the app recognizes offline, and rows Claude has already sorted this session, never reach Claude. The tax view sends every transaction once, at about the same rate.
+You don't need an API key. The app sorts most transactions on its own, and you can pick a category for each store it doesn't know. A Claude API key is optional: with one, Claude sorts only what's left, and finds the deductions in **Tax deductions**. You add it on the Sort screen, or in Tax deductions. Make one in Anthropic's console at [platform.claude.com](https://platform.claude.com); [whoatemypaycheck.com/api-key](https://whoatemypaycheck.com/api-key) walks through making one, setting a spend limit, and checking that your data isn't used for training. Claude Sonnet 5.5 sorts them, at about 45¢ per 1,000 transactions it sees. That figure is the same rough estimate the app shows before anything is sent (about 70 tokens in and 30 out per transaction), not a measured bill. Merchants the app recognizes offline, and rows Claude has already sorted this session, never reach Claude. Tax deductions sends every transaction once, at about the same rate.
 
 1. Open the app and drop your bank and card CSV files onto the page, or choose them. You can add several at once. The app sorts most transactions on its own, with no key
 2. What the app couldn't sort shows as **Not sorted yet**. Choose **Sort them**, and pick a category for each store: it applies to every purchase there, now and next time. Or let Claude sort them with your own API key: choose **I have a key**, paste it, then **Sort the N with Claude**. The key is kept for that tab until you close it, or in your browser if you tick **Remember my key**

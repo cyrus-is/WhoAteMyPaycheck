@@ -27,15 +27,15 @@ describe('useInsights', () => {
   it("flags spending in view that stands out from its history, and lists what recurs over all of it", () => {
     const { anomalies, recurring } = renderInsights(true)
     expect(anomalies.map((a) => [a.category, a.direction])).toEqual([['Shopping', 'above']])
-    expect(recurring.map((r) => [r.category, r.cadence, r.transactionCount])).toEqual([['Subscriptions', 'monthly', 4]])
+    expect(recurring!.map((r) => [r.category, r.cadence, r.transactionCount])).toEqual([['Subscriptions', 'monthly', 4]])
   })
 
   it('lists recurring payments under the categories the user gave them', () => {
     const overrides = Object.fromEntries(stream.map((t) => [t.id, 'Entertainment']))
-    expect(renderInsights(true, overrides).recurring.map((r) => r.category)).toEqual(['Entertainment'])
+    expect(renderInsights(true, overrides).recurring!.map((r) => r.category)).toEqual(['Entertainment'])
   })
 
   it('has nothing to say before any row is categorized', () => {
-    expect(renderInsights(false)).toEqual({ anomalies: [], recurring: [] })
+    expect(renderInsights(false)).toEqual({ anomalies: [], recurring: null })
   })
 })

@@ -29,6 +29,27 @@ describe('PeriodPicker', () => {
     expect(periodButton()).toHaveAccessibleName('Period: Jan 4 to Dec 27, 2024')
   })
 
+  it.each([
+    ['To', { start: '2024-03-01', end: '' }],
+    ['From', { start: '', end: '2024-03-31' }],
+  ])("names all the data's days, as the chart shows them, with %s cleared", (_, range) => {
+    render(<Picker first={range} />)
+    expect(periodButton()).toHaveAccessibleName('Period: Jan 4 to Dec 27, 2024')
+    open()
+    expect(screen.getByRole('button', { name: 'All time' })).toHaveAttribute('aria-pressed', 'true')
+  })
+
+  it('names days typed the wrong way round first to last, leaving them in the fields as typed', () => {
+    const onChange = vi.fn()
+    render(<Picker first={{ start: '2024-03-01', end: '2024-03-31' }} onChange={onChange} />)
+    open()
+    fireEvent.change(screen.getByLabelText('To'), { target: { value: '2024-02-10' } })
+    expect(onChange).toHaveBeenLastCalledWith({ start: '2024-03-01', end: '2024-02-10' })
+    expect(periodButton()).toHaveAccessibleName('Period: Feb 10 to Mar 1, 2024')
+    expect(screen.getByLabelText('From')).toHaveValue('2024-03-01')
+    expect(screen.getByLabelText('To')).toHaveValue('2024-02-10')
+  })
+
   it('opens on the quick picks, the one in view pressed, and the From and To days', () => {
     render(<Picker />)
     open()
@@ -71,8 +92,11 @@ describe('PeriodPicker', () => {
     expect(onChange).toHaveBeenLastCalledWith({ start: '2024-02-03', end: '2024-12-27' })
     fireEvent.change(screen.getByLabelText('To'), { target: { value: '2024-03-31' } })
     expect(onChange).toHaveBeenLastCalledWith({ start: '2024-02-03', end: '2024-03-31' })
-    expect(screen.getByLabelText('To')).toHaveAttribute('min', '2024-02-03')
-    expect(screen.getByLabelText('From')).toHaveAttribute('max', '2024-03-31')
+    // Each picks from all of the data's days: picked past the other end, the two are put in order
+    for (const field of [screen.getByLabelText('From'), screen.getByLabelText('To')]) {
+      expect(field).toHaveAttribute('min', '2024-01-04')
+      expect(field).toHaveAttribute('max', '2024-12-27')
+    }
     expect(periodButton()).toHaveAccessibleName('Period: Feb 3 to Mar 31, 2024')
     expect(screen.queryAllByRole('button', { pressed: true })).toEqual([])
   })

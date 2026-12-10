@@ -11,7 +11,7 @@ describe('MoneyTotals', () => {
     render(<MoneyTotals cameIn={95640.4} wentOut={71447.25} />)
     expect(amount('Came in')).toHaveTextContent('$95,640')
     expect(amount('Went out')).toHaveTextContent('$71,447')
-    // 24,193.15, to the cent before it's rounded
+    // $95,640 less $71,447
     expect(amount('Left over')).toHaveTextContent('$24,193')
     expect(amount('Left over')).toHaveClass('money-totals__value--in')
     expect(screen.queryByText('Spent more than came in')).not.toBeInTheDocument()
@@ -23,6 +23,23 @@ describe('MoneyTotals', () => {
     expect(amount('Went out')).toHaveTextContent('$105')
     expect(amount('Left over')).toHaveTextContent('−$105')
     expect(amount('Left over')).toHaveClass('money-totals__value--short')
+    expect(screen.getByText('Spent more than came in')).toBeInTheDocument()
+  })
+
+  it("adds up on screen: what's left over is the difference of the two whole dollars shown", () => {
+    // 100.10 left over, which would show as $100 under $101 in and $0 out
+    render(<MoneyTotals cameIn={100.5} wentOut={0.4} />)
+    expect(amount('Came in')).toHaveTextContent('$101')
+    expect(amount('Went out')).toHaveTextContent('$0')
+    expect(amount('Left over')).toHaveTextContent('$101')
+  })
+
+  it("is short by the shown dollar when the two round apart, though under a dollar went out over what came in", () => {
+    // 0.10 short to the cent: $0 in and $1 out show $1 short
+    render(<MoneyTotals cameIn={0.4} wentOut={0.5} />)
+    expect(amount('Came in')).toHaveTextContent('$0')
+    expect(amount('Went out')).toHaveTextContent('$1')
+    expect(amount('Left over')).toHaveTextContent('−$1')
     expect(screen.getByText('Spent more than came in')).toBeInTheDocument()
   })
 

@@ -1,8 +1,9 @@
 import type { DateRange, Preset } from '../lib/dateRange'
-import { PRESETS, activePreset, presetRange, rangeLabel } from '../lib/dateRange'
+import { PRESETS, activePreset, presetRange, rangeLabel, shownDays } from '../lib/dateRange'
 import { usePopover } from '../hooks/usePopover'
 
 export interface PeriodPickerProps {
+  /** The days as typed, in either order */
   range: DateRange
   /** The data's first and last days */
   minDate: string
@@ -18,10 +19,9 @@ const PRESET_NAMES: Record<Preset, string> = { all: 'All time', year: 'Last year
  */
 export function PeriodPicker({ range, minDate, maxDate, onChange }: PeriodPickerProps) {
   const popover = usePopover()
-  const active = activePreset(range, minDate, maxDate)
-  // A range not set, or with an end cleared, shows the data's own days, as inRange does
-  const first = range.start || minDate
-  const last = range.end || maxDate
+  // What's shown, as inRange shows it: the data's own days while either end is empty
+  const { start: first, end: last } = shownDays(range, minDate, maxDate)
+  const active = activePreset({ start: first, end: last }, minDate, maxDate)
   const label = rangeLabel(first, last)
   const pick = (preset: Preset) => {
     onChange(presetRange(preset, minDate, maxDate))
@@ -55,12 +55,12 @@ export function PeriodPicker({ range, minDate, maxDate, onChange }: PeriodPicker
           <div className="period-picker__days">
             <label>
               <span className="date-filter__label">From</span>
-              <input type="date" className="date-filter__input" value={range.start} min={minDate} max={range.end || maxDate}
+              <input type="date" className="date-filter__input" value={range.start} min={minDate} max={maxDate}
                 onChange={(e) => onChange({ ...range, start: e.target.value })} />
             </label>
             <label>
               <span className="date-filter__label">To</span>
-              <input type="date" className="date-filter__input" value={range.end} min={range.start || minDate} max={maxDate}
+              <input type="date" className="date-filter__input" value={range.end} min={minDate} max={maxDate}
                 onChange={(e) => onChange({ ...range, end: e.target.value })} />
             </label>
           </div>

@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, it, expect, vi } from 'vitest'
 import { IDBFactory } from 'fake-indexeddb'
 import type { LoadedFile, Transaction } from './types'
-import { NO_RANGE, PRESETS, activePreset, dataBounds, followAllTime, inRange, presetRange, rangeLabel } from './dateRange'
+import { NO_RANGE, PRESETS, activePreset, dataBounds, followAllTime, inOrder, inRange, presetRange, rangeLabel, shownDays } from './dateRange'
 import { detectFormat, parseTransactions } from './parser'
 import { parseCsvText } from './readCsv'
 import { visitStore } from './savedVisit'
@@ -93,6 +93,35 @@ describe('inRange', () => {
     expect(inRange(rows, NO_RANGE)).toBe(rows)
     expect(inRange(rows, { start: '2024-02-01', end: '' })).toBe(rows)
     expect(inRange(rows, { start: '', end: '2024-02-01' })).toBe(rows)
+  })
+})
+
+describe('inOrder', () => {
+  it('swaps ends typed the wrong way round, and leaves the rest as it is', () => {
+    expect(inOrder({ start: '2024-02-29', end: '2024-02-01' })).toEqual({ start: '2024-02-01', end: '2024-02-29' })
+    const range = { start: '2024-02-01', end: '2024-02-29' }
+    expect(inOrder(range)).toBe(range)
+    expect(inOrder({ start: '2024-02-29', end: '' })).toEqual({ start: '2024-02-29', end: '' })
+  })
+})
+
+describe('shownDays', () => {
+  const rows = [tx('first', new Date(2024, 0, 31)), tx('mid', new Date(2024, 1, 14)), tx('last', new Date(2024, 2, 1))]
+  const { minDate, maxDate } = dataBounds(rows)
+
+  it.each([
+    ['no range', NO_RANGE],
+    ['no end', { start: '2024-02-01', end: '' }],
+    ['no start', { start: '', end: '2024-02-01' }],
+  ])('is all of the data, as inRange shows it, with %s', (_, range) => {
+    expect(shownDays(range, minDate, maxDate)).toEqual({ start: '2024-01-31', end: '2024-03-01' })
+    expect(inRange(rows, inOrder(range))).toBe(rows)
+  })
+
+  it('is the days typed, first to last, as inRange shows them once in order', () => {
+    const typed = { start: '2024-02-29', end: '2024-02-01' }
+    expect(shownDays(typed, minDate, maxDate)).toEqual({ start: '2024-02-01', end: '2024-02-29' })
+    expect(ids(inRange(rows, inOrder(typed)))).toEqual(['mid'])
   })
 })
 
