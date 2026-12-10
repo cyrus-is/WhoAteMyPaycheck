@@ -1,6 +1,7 @@
 import type { ReactNode, Ref } from 'react'
 import type { Transaction } from '../lib/types'
 import type { CorrectionInfo } from '../lib/corrections'
+import { formatMoney } from '../lib/money'
 import { CategoryCell } from './CategoryCell'
 
 interface TransactionTableProps {
@@ -71,7 +72,7 @@ export function TransactionTable({
                 <td className="tx-date">{tx.date.toLocaleDateString()}</td>
                 <td className="tx-desc">{tx.description}</td>
                 <td className={`tx-amount tx-amount--${tx.type}`}>
-                  {tx.type === 'credit' ? '+' : '-'}${tx.amount.toFixed(2)}
+                  {formatMoney(tx.type === 'credit' ? tx.amount : -tx.amount, { cents: true, signed: true })}
                 </td>
                 <td>{tx.type}</td>
                 <CategoryCell

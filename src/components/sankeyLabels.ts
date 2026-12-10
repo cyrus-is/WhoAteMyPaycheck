@@ -1,4 +1,5 @@
 import { select } from 'd3-selection'
+import { formatMoney } from '../lib/money'
 
 /** What a chart label needs of its node, once d3-sankey has laid it out */
 export interface LabelNode {
@@ -11,7 +12,7 @@ export interface LabelNode {
 }
 
 function dollars(value: number): string {
-  return value.toLocaleString('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 })
+  return formatMoney(value, { cents: false })
 }
 
 export function labelText(d: LabelNode): string {

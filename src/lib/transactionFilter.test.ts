@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest'
 import { categoriesIn, filterTransactions } from './transactionFilter'
 import type { TransactionQuery } from './transactionFilter'
 import type { Transaction } from './types'
+import { formatMoney } from './money'
 
 function tx(id: string, fields: Partial<Transaction>): Transaction {
   return {
@@ -28,7 +29,8 @@ describe('filterTransactions', () => {
     expect(ids(filterTransactions(rows, { ...none, search: 'coffee bakery' }, {}))).toEqual(['a'])
     expect(ids(filterTransactions(rows, { ...none, search: 'checking TRANSPORT' }, {}))).toEqual(['b'])
     expect(ids(filterTransactions(rows, { ...none, search: '$321.68' }, {}))).toEqual(['c'])
-    // As the table shows amounts
+    // As the table shows amounts, with a minus sign, or a hyphen as typed
+    expect(ids(filterTransactions(rows, { ...none, search: formatMoney(-321.68, { cents: true, signed: true }) }, {}))).toEqual(['c'])
     expect(ids(filterTransactions(rows, { ...none, search: '-$321.68' }, {}))).toEqual(['c'])
     expect(ids(filterTransactions(rows, { ...none, search: '+35.59' }, {}))).toEqual(['a'])
     expect(ids(filterTransactions(rows, { ...none, search: 'corner fuel' }, {}))).toEqual([])

@@ -1,4 +1,5 @@
 import type { AnomalyResult } from '../lib/anomaly'
+import { formatMoney } from '../lib/money'
 
 interface AnomalyInsightsProps {
   anomalies: AnomalyResult[]
@@ -19,7 +20,7 @@ export function AnomalyInsights({ anomalies }: AnomalyInsightsProps) {
             <span className="anomaly-item__context">
               {a.direction === 'above' ? 'above' : 'below'} avg
               <span className="anomaly-item__detail">
-                (${a.currentPerMonth.toFixed(0)}/mo vs avg ${a.historicalAvg.toFixed(0)}/mo)
+                ({formatMoney(a.currentPerMonth, { cents: false })}/mo vs avg {formatMoney(a.historicalAvg, { cents: false })}/mo)
               </span>
             </span>
           </li>

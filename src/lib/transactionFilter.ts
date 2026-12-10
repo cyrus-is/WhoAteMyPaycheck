@@ -20,8 +20,8 @@ export function filterTransactions(
   const words = query.search
     .toLowerCase()
     .split(/\s+/)
-    // An amount as the table shows it, -$1,234.50, is found as 1234.50
-    .map((w) => w.replace(/^[+-](?=\$?\d)/, '').replace(/[$,]/g, ''))
+    // An amount as the table shows it, −$1,234.50 (a minus sign, or a typed hyphen), is found as 1234.50
+    .map((w) => w.replace(/^[+\-−](?=\$?\d)/, '').replace(/[$,]/g, ''))
     .filter(Boolean)
   if (words.length === 0 && query.category === '' && query.ids === null) return rows
   return rows.filter((tx) => {
