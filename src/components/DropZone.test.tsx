@@ -34,14 +34,42 @@ describe('DropZone', () => {
     expect(onFiles.mock.invocationCallOrder[0]).toBeLessThan(onRejected.mock.invocationCallOrder[0])
   })
 
-  it('names a file chosen with Browse that is not a CSV file, as a drop does', () => {
-    const { onFiles, onRejected } = renderZone()
+  it('loads a text export named .txt from a drop and from Browse alike, and still names a PDF', () => {
+    const statement = new File(['Date\tDescription\tAmount\n'], 'Statement.txt', { type: 'text/plain' })
+    const { onFiles, onRejected, zone } = renderZone()
+    fireEvent.drop(zone, { dataTransfer: { files: [statement, pdf] } })
+    expect(onFiles).toHaveBeenLastCalledWith([statement])
+    expect(onRejected).toHaveBeenLastCalledWith(expect.stringMatching(/^statement\.pdf isn't a CSV file\./))
+
     const input = document.querySelector('input[type="file"]') as HTMLInputElement
-    const checking = csv('checking.csv')
-    Object.defineProperty(input, 'files', { value: [checking, pdf], configurable: true })
+    Object.defineProperty(input, 'files', { value: [statement, pdf], configurable: true })
     fireEvent.change(input)
-    expect(onFiles).toHaveBeenCalledWith([checking])
-    expect(onRejected).toHaveBeenCalledWith(expect.stringContaining('statement.pdf'))
+    expect(onFiles).toHaveBeenCalledTimes(2)
+    expect(onFiles).toHaveBeenLastCalledWith([statement])
+    expect(onRejected).toHaveBeenCalledTimes(2)
+    expect(onRejected).toHaveBeenLastCalledWith(expect.stringMatching(/^statement\.pdf isn't a CSV file\./))
+  })
+
+  it('loads a .tsv export, or a text file of any name, by its type', () => {
+    const tsv = new File([''], 'activity.tsv', { type: '' })
+    const plain = new File([''], 'download', { type: 'text/plain' })
+    const { onFiles, onRejected, zone } = renderZone()
+    fireEvent.drop(zone, { dataTransfer: { files: [tsv, plain] } })
+    expect(onFiles).toHaveBeenCalledWith([tsv, plain])
+    expect(onRejected).not.toHaveBeenCalled()
+  })
+
+  it('names each file once, and at most three before saying how many others', () => {
+    const named = (name: string) => new File([''], name, { type: 'application/pdf' })
+    const { onRejected, zone } = renderZone()
+    fireEvent.drop(zone, { dataTransfer: { files: ['a.pdf', 'b.pdf', 'a.pdf', 'c.pdf', 'd.pdf'].map(named) } })
+    expect(onRejected).toHaveBeenLastCalledWith(expect.stringMatching(/^a\.pdf, b\.pdf, c\.pdf and 1 other aren't CSV files\./))
+    fireEvent.drop(zone, { dataTransfer: { files: Array.from({ length: 50 }, (_, i) => named(`page-${i + 1}.pdf`)) } })
+    expect(onRejected).toHaveBeenLastCalledWith(
+      "page-1.pdf, page-2.pdf, page-3.pdf and 47 others aren't CSV files. On your bank's website, look for Download or Export and choose CSV.",
+    )
+    fireEvent.drop(zone, { dataTransfer: { files: ['x.pdf', 'x.pdf'].map(named) } })
+    expect(onRejected).toHaveBeenLastCalledWith(expect.stringMatching(/^x\.pdf isn't a CSV file\./))
   })
 
   it('says nothing when every file is a CSV file', () => {
