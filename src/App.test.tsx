@@ -13,16 +13,22 @@ import { detectFormat, parseTransactions } from './lib/parser'
 import { detectTransfers } from './lib/transfers'
 import { classifyByMerchant } from './lib/merchantLookup'
 import { classifyByDictionary, loadMerchantDict } from './lib/merchantDict'
+import { getStoredApiKey, storeApiKey } from './lib/apiKey'
+import { loadBudget, saveBudget } from './lib/budgetStorage'
+import { getCached, setCached } from './lib/categorizationCache'
 import { DEMO_ANSWERS_PATH, DEMO_SAMPLE_PATH } from './lib/demoData'
 import { unsortedSummary } from './lib/unsorted'
 import { classifyOffline } from './lib/classifyOffline'
 import { formatMoney } from './lib/money'
-import { storeApiKey } from './lib/apiKey'
 import { StrictMode } from 'react'
 import type { VisitOnLoad } from './lib/savedVisit'
 import 'fake-indexeddb/auto'
 import { savedVisits } from './lib/savedVisit'
 import { TAX_AREAS } from './lib/lenses/types'
+import { reloadPage } from './lib/deleteData'
+
+// Delete my data reloads the page, which jsdom can't: what's deleted is what's checked
+vi.mock('./lib/deleteData', async (importOriginal) => ({ ...(await importOriginal<typeof import('./lib/deleteData')>()), reloadPage: vi.fn() }))
 
 // These tests render the whole app (the demo dataset, the Sankey), which can take seconds on a
 // busy machine: the 1 s default wait made them fail on timing alone.
@@ -106,8 +112,18 @@ const filesName = (files: number) => new RegExp(`^${files} files?, \\d+ transact
 const filesButton = (files: number) => screen.getByRole('button', { name: filesName(files) })
 const findFilesButton = (files: number) => screen.findByRole('button', { name: filesName(files) })
 const anyFilesButton = () => screen.queryByRole('button', { name: /^\d+ files?, / })
-/** Opens the files menu from the top bar */
+/** The files menu the top bar's files button opens */
+const menu = () => document.getElementById(anyFilesButton()!.getAttribute('aria-controls')!)!
 const openFilesMenu = () => fireEvent.click(screen.getByRole('button', { name: /^\d+ files?, / }))
+/** Names whose a file is in the files menu: Whose, Someone else…, the name typed and Enter. The menu closes after */
+function nameInMenu(file: string, name: string) {
+  openFilesMenu()
+  fireEvent.change(screen.getByRole('combobox', { name: `Whose: ${file}` }), { target: { value: 'someone-else' } })
+  const field = screen.getByRole('textbox', { name: `Whose: ${file}` })
+  fireEvent.change(field, { target: { value: name } })
+  fireEvent.keyDown(field, { key: 'Enter' })
+  fireEvent.keyDown(document.body, { key: 'Escape' })
+}
 /** The transaction table's count of the rows in view */
 const rowsInView = () => Number(screen.getByText(/^\d+ transactions$/).textContent!.split(' ')[0])
 /** How it works at the top of the page: the welcome has it in its privacy line too */
@@ -157,13 +173,13 @@ describe('App — offline-first categorization', () => {
     const { container } = render(<App />)
     await dropFile(container, loadSampleFile('amex-gold.csv'))
     await dropFile(container, loadSampleFile('chase-checking.csv'))
-    await waitFor(() => expect(screen.getByText('Whose accounts are these?')).toBeInTheDocument())
+    await findFilesButton(2)
     // One person named so far, the card member: nothing to choose between
     expect(screen.queryByRole('combobox', { name: 'Whose spending' })).not.toBeInTheDocument()
 
-    const checking = screen.getByText(/^chase-checking\.csv · /).closest('label')!.querySelector('input')!
-    fireEvent.change(checking, { target: { value: 'John Doe' } })
-    fireEvent.blur(checking)
+    // Named in the files menu: the old panel of names is gone
+    nameInMenu('chase-checking.csv', 'John Doe')
+    expect(screen.queryByText('Whose accounts are these?')).not.toBeInTheDocument()
     const whose = screen.getByRole('combobox', { name: 'Whose spending' })
     expect(screen.getByRole('button', { name: /generate budget/i })).toBeInTheDocument()
     const recurring = () => container.querySelector('.recurring-panel')?.textContent ?? ''
@@ -685,7 +701,6 @@ describe('App — the welcome screen', () => {
 
 describe('App — the top bar and the files menu', () => {
   const demoCsv = readFileSync(resolve(__dirname, '../public/samples/sfbay-mid-career-tech-couple/checking.csv'), 'utf8')
-  const menu = () => document.getElementById(anyFilesButton()!.getAttribute('aria-controls')!)!
 
   beforeEach(async () => {
     vi.stubGlobal('localStorage', createMemoryStorage())
@@ -781,6 +796,25 @@ describe('App — the top bar and the files menu', () => {
     choose(loadSampleFile('bofa-credit-card.csv'))
     expect(await findFilesButton(3)).toBeInTheDocument()
     expect(within(menu()).getByText('bofa-credit-card.csv')).toBeInTheDocument()
+  })
+
+  it('counts a missing month and a card paid that is not loaded as things to check, and says them in the menu', async () => {
+    const [header, ...lines] = readFileSync(resolve(__dirname, '../sample-data/chase-checking.csv'), 'utf8').trim().split('\n')
+    const noMarch = [header, ...lines.filter((line) => !line.startsWith('03/')), '04/20/2024,04/21/2024,AMEX EPAYMENT ACH PMT,,Sale,1210.00,']
+    const { container } = render(<App />)
+    await dropFile(container, new File([noMarch.join('\n')], 'chase-checking.csv', { type: 'text/csv' }))
+    expect(await findFilesButton(1)).toHaveTextContent('2 to check')
+    openFilesMenu()
+    expect(within(menu()).getByText('March is missing from this file.')).toBeInTheDocument()
+    const gap = "chase-checking.csv paid $1,210 to an American Express card that isn't here. Add its file to see what was bought with it."
+    expect(within(menu()).getByText(gap)).toBeInTheDocument()
+    fireEvent.keyDown(document.body, { key: 'Escape' })
+
+    // A card statement with payment lines over that day: it may be that card's, so it isn't counted
+    await dropFile(container, loadSampleFile('amex-gold.csv'))
+    expect(await findFilesButton(2)).toHaveTextContent('1 to check')
+    openFilesMenu()
+    expect(within(menu()).queryByText(gap)).not.toBeInTheDocument()
   })
 
   it("says the example isn't saved, and puts it away from the menu, which has no Remove or Forget for it", async () => {
@@ -989,7 +1023,6 @@ describe('App — saving between visits', () => {
   /** The top bar's files button's words, "2 files, 300 transactions", or null with none loaded */
   const summary = () => anyFilesButton()?.textContent ?? null
   const kept = async () => (await savedVisits.load()).visit
-  const nameField = (file: string) => screen.getByText(new RegExp(`^${file.replace('.', '\\.')} · `)).closest('label')!.querySelector('input')!
 
   /** A visit kept by a page that loaded these files, as the next page loads it */
   async function keptVisitOf(files: string[]): Promise<VisitOnLoad> {
@@ -1022,10 +1055,8 @@ describe('App — saving between visits', () => {
     const first = render(<App saved={await savedVisits.load()} />)
     await dropFile(first.container, loadSampleFile('amex-gold.csv'))
     await dropFile(first.container, loadSampleFile('chase-checking.csv'))
-    await waitFor(() => expect(screen.getByText('Whose accounts are these?')).toBeInTheDocument())
-    const checking = nameField('chase-checking.csv')
-    fireEvent.change(checking, { target: { value: 'John Doe' } })
-    fireEvent.blur(checking)
+    await findFilesButton(2)
+    nameInMenu('chase-checking.csv', 'John Doe')
     expect(screen.getByText('Saved in this browser only')).toBeInTheDocument()
     await waitFor(async () => expect(Object.values((await kept())?.names ?? {})).toContain('John Doe'))
     const before = summary()
@@ -1129,11 +1160,114 @@ describe('App — saving between visits', () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
     render(<App saved={{ ...saved, canSave: false }} />)
     expect(screen.getByText("Not saved: this browser can't keep it")).toBeInTheDocument()
-    const checking = nameField('chase-checking.csv')
-    fireEvent.change(checking, { target: { value: 'John Doe' } })
-    fireEvent.blur(checking)
+    nameInMenu('chase-checking.csv', 'John Doe')
     await act(() => vi.advanceTimersByTimeAsync(1000))
     expect(save).not.toHaveBeenCalled()
+  })
+
+  it('shows in the files menu the names kept by the old "Whose accounts are these?" fields', async () => {
+    const saved = await keptVisitOf(['amex-gold.csv', 'chase-checking.csv'])
+    // As those fields kept them, by file and card
+    await savedVisits.save({ ...saved.visit!, names: { 'amex-gold.csv\u0000JANE DOE': 'Jane', 'chase-checking.csv\u0000': 'Shared' } })
+    render(<App saved={await savedVisits.load()} />)
+    expect(screen.getByRole('combobox', { name: 'Whose spending' })).toBeInTheDocument()
+    openFilesMenu()
+    expect(screen.getByRole('combobox', { name: 'Whose: amex-gold.csv' })).toHaveDisplayValue('Jane')
+    expect(screen.getByRole('combobox', { name: 'Whose: chase-checking.csv' })).toHaveDisplayValue('Shared')
+  })
+
+  it.each([true, false])('forgets the Claude key from the files menu, and nothing else (remembered: %s)', async (remember) => {
+    const saved = await keptVisitOf(['amex-gold.csv', 'chase-checking.csv'])
+    storeApiKey('sk-ant-test-key', remember)
+    saveBudget({
+      id: 'budget-1', name: '2024 Budget', generatedAt: '2025-01-01T00:00:00.000Z', sourceRange: { start: '2024-01-01', end: '2024-12-31' },
+      income: [], expenses: [], totalIncome: 0, totalExpenses: 0,
+    })
+    render(<App saved={saved} />)
+    openFilesMenu()
+    expect(within(menu()).getByText(remember ? 'Your Claude key is kept in this browser.' : 'Your Claude key is kept in this browser for this tab.'))
+      .toBeInTheDocument()
+    fireEvent.click(within(menu()).getByRole('button', { name: 'Forget my key' }))
+    expect(getStoredApiKey()).toBe('')
+    expect(within(menu()).getByText('Your Claude key is forgotten.')).toBeInTheDocument()
+    expect(loadBudget()).not.toBeNull()
+    expect(await kept()).not.toBeNull()
+    // Without a key, the menu offers none to forget
+    fireEvent.keyDown(document.body, { key: 'Escape' })
+    openFilesMenu()
+    expect(within(menu()).queryByRole('button', { name: 'Forget my key' })).not.toBeInTheDocument()
+  })
+
+  it('keeps a name typed in Someone else… when a click outside closes the files menu', async () => {
+    render(<App saved={await keptVisitOf(['amex-gold.csv', 'chase-checking.csv'])} />)
+    openFilesMenu()
+    fireEvent.change(screen.getByRole('combobox', { name: 'Whose: chase-checking.csv' }), { target: { value: 'someone-else' } })
+    fireEvent.change(screen.getByRole('textbox', { name: 'Whose: chase-checking.csv' }), { target: { value: 'John Doe' } })
+    // The menu goes before the field hears it's left
+    fireEvent.pointerDown(document.body)
+    expect(screen.queryByRole('heading', { name: 'Your files' })).not.toBeInTheDocument()
+    expect(screen.getByRole('combobox', { name: 'Whose spending' })).toHaveTextContent('John Doe')
+    openFilesMenu()
+    expect(screen.getByRole('combobox', { name: 'Whose: chase-checking.csv' })).toHaveDisplayValue('John Doe')
+  })
+
+  it('offers Delete my data on the welcome screen while something of an earlier visit is kept, and not otherwise', async () => {
+    vi.mocked(reloadPage).mockClear()
+    const nothing = render(<App />)
+    expect(screen.getByRole('heading', { name: 'See where your paycheck went' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Delete my data' })).not.toBeInTheDocument()
+    nothing.unmount()
+
+    // The visit forgotten: its key and budget stay
+    const saved = await keptVisitOf(['amex-gold.csv', 'chase-checking.csv'])
+    storeApiKey('sk-ant-test-key', false)
+    saveBudget({
+      id: 'budget-1', name: '2024 Budget', generatedAt: '2025-01-01T00:00:00.000Z', sourceRange: { start: '2024-01-01', end: '2024-12-31' },
+      income: [], expenses: [], totalIncome: 0, totalExpenses: 0,
+    })
+    render(<App saved={saved} />)
+    openFilesMenu()
+    vi.spyOn(window, 'confirm').mockReturnValueOnce(true)
+    fireEvent.click(screen.getByRole('button', { name: 'Forget this visit' }))
+    await screen.findByRole('heading', { name: 'See where your paycheck went' })
+
+    fireEvent.click(screen.getByRole('button', { name: 'Delete my data' }))
+    expect(screen.getByRole('group', { name: 'Delete my data?' })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Delete everything' }))
+    await waitFor(() => expect(reloadPage).toHaveBeenCalledTimes(1))
+    expect(getStoredApiKey()).toBe('')
+    expect(loadBudget()).toBeNull()
+    expect(localStorage.length).toBe(0)
+    expect(sessionStorage.length).toBe(0)
+  })
+
+  it('deletes everything this browser keeps from the files menu, and reloads, saving nothing more first', async () => {
+    vi.mocked(reloadPage).mockClear()
+    const saved = await keptVisitOf(['amex-gold.csv', 'chase-checking.csv'])
+    storeApiKey('sk-ant-test-key', true)
+    saveBudget({
+      id: 'budget-1', name: '2024 Budget', generatedAt: '2025-01-01T00:00:00.000Z', sourceRange: { start: '2024-01-01', end: '2024-12-31' },
+      income: [], expenses: [], totalIncome: 0, totalExpenses: 0,
+    })
+    setCached('CORNER GROCER', 'debit', { category: 'Groceries', subcategory: 'Supermarket' })
+    render(<App saved={saved} />)
+
+    openFilesMenu()
+    fireEvent.click(screen.getByRole('button', { name: 'Delete my data' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Delete everything' }))
+    await waitFor(() => expect(reloadPage).toHaveBeenCalledTimes(1))
+    expect(await kept()).toBeNull()
+    expect(localStorage.length).toBe(0)
+    expect(sessionStorage.length).toBe(0)
+    expect(getStoredApiKey()).toBe('')
+    expect(loadBudget()).toBeNull()
+    expect(getCached('CORNER GROCER', 'debit')).toBeNull()
+
+    // A change made before the page reloads isn't saved
+    fireEvent.keyDown(document.body, { key: 'Escape' })
+    nameInMenu('chase-checking.csv', 'John Doe')
+    await act(() => new Promise((done) => setTimeout(done, 400)))
+    expect(await kept()).toBeNull()
   })
 
   it('never keeps the sample data, while it loads or once it shows', async () => {

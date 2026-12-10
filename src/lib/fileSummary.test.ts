@@ -50,6 +50,16 @@ describe('summarizeFiles', () => {
     expect(hasProblem(second)).toBe(false)
   })
 
+  it("says which months its account has no rows for, as something to check", () => {
+    const [header, ...lines] = sample('chase-checking.csv')
+    const noMarch = read('chase-checking.csv', [header, ...lines.filter((l) => !l.startsWith('03/'))].join('\n'))
+    const [summary] = summarizeFiles(classifyOffline([noMarch]))
+    expect(summary.missing).toEqual(['2024-03'])
+    expect(fileNotes(summary, '2024')).toEqual([{ text: 'March is missing from this file.', problem: true }])
+    expect(fileNotes(summary)).toEqual([{ text: 'March 2024 is missing from this file.', problem: true }])
+    expect(hasProblem(summary)).toBe(true)
+  })
+
   it('says how many rows were skipped as unreadable', () => {
     const one = read('one-bad.csv', 'Date,Description,Amount\n01/05/2024,CORNER GROCER,-12.00\nsoon,CORNER GROCER,-3.00\n')
     const two = read('two-bad.csv', 'Date,Description,Amount\n01/05/2024,CORNER GROCER,-12.00\nsoon,A,-3.00\n01/06/2024,B,lots\n')

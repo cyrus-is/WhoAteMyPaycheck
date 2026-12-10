@@ -39,7 +39,11 @@ Corrections are kept in this browser: the same row gets your category again when
 
 ### Whose spending
 
-With more than one account or card loaded, **Whose accounts are these?** lets you name the person each one is for, or Shared for a joint account. An export that names its card member, such as an authorized user's charges on the primary's card statement, starts with that name on each card. Once two people are named, **Whose spending** shows one person's rows in every view: the Sankey, the transaction table, insights, recurring subscriptions and the tax lens. The budget covers everyone, so it's hidden while one person is shown. Names are kept with your visit.
+In the files menu at the top of the page, each file has a **Whose** choice: a name you've already used, Shared for a joint account, **Someone else…** to type a new name, or Not set. An export that names several cards, such as an authorized user's charges on the primary's card statement, has one for each card, and starts with each card member's name. A second export of an account already listed says **Same account as** that file, since the name is the account's. Once two people are named, **Whose spending** shows one person's rows in every view: the Sankey, the transaction table, insights, recurring subscriptions and the tax lens. The budget covers everyone, so it's hidden while one person is shown. Names are kept with your visit.
+
+### What's missing from your files
+
+The files menu also says what to look at, counted on the files button as "N to check": rows it couldn't read, a month an account has no transactions for while the other files cover it, and a credit card your checking account pays whose own file isn't loaded ("chase-checking.csv paid $4,210 in 3 payments to an American Express card that isn't here"). Without that card's file, what was bought with it shows only as the payments.
 
 ### Budget vs actual
 
@@ -74,9 +78,9 @@ The tax lens flags transactions that could fit multiple IRS categories for your 
 - All CSV parsing and processing runs locally in the page
 - The only outbound network call, made only when you ask for it, is to the Claude API: to sort what the app couldn't, or for the tax view
 - That call sends each store's name, the amount, and whether money went in or out — **account numbers and cardholder names are never sent**
-- Your Claude API key is stored only in your browser — in `sessionStorage` by default (cleared when you close the tab), or in `localStorage` if you check "Remember my key" (kept on this device until you clear it). It is never sent anywhere except Anthropic's API
+- Your Claude API key is stored only in your browser — in `sessionStorage` by default (cleared when you close the tab), or in `localStorage` if you check "Remember my key" (kept on this device until you clear it). It is never sent anywhere except Anthropic's API. **Forget my key**, in the files menu at the top of the page, forgets it, and nothing else
 - Your category corrections are kept in this browser's `localStorage` under hashed keys, so no description, amount or date is stored readable. **Forget all** in the transaction table clears them
-- Your visit is kept in this browser's IndexedDB, on this device, so the page opens on it next time: the files you loaded, their transactions as read, their categories, the names you gave accounts and cards, and the tax lens's answers. The transactions include any balances, account or card numbers and card member names the export has, which the app uses to recognize the same rows in a later export. None of it is sent anywhere. Raw CSV rows, files that couldn't be read and the sample data aren't kept. **Forget this visit**, in the files menu at the top of the page, clears it, along with the answers Claude gave in that tab, as does clearing this site's data in your browser. Another tab still open on a visit you forgot, or one another tab has since saved over, doesn't save it again: it says so until you reload it. On a shared computer, forget the visit before you leave
+- Your visit is kept in this browser's IndexedDB, on this device, so the page opens on it next time: the files you loaded, their transactions as read, their categories, the names you gave accounts and cards, and the tax lens's answers. The transactions include any balances, account or card numbers and card member names the export has, which the app uses to recognize the same rows in a later export. None of it is sent anywhere. Raw CSV rows, files that couldn't be read and the sample data aren't kept. **Forget this visit**, in the files menu at the top of the page, clears it, along with the answers Claude gave in that tab, as does clearing this site's data in your browser; your corrections and budget stay. Another tab still open on a visit you forgot, or one another tab has since saved over, doesn't save it again: it says so until you reload it. **Delete my data**, beside it, deletes everything the app keeps in this browser: the visit, your corrections, your budget, the categories you hid, the answers Claude gave and your API key, remembered or not. Any other tab open on the app reloads empty. After you forget a visit, the welcome screen offers it too, while anything else is kept. On a shared computer, delete your data before you leave
 - No analytics, no telemetry, no server of any kind
 
 This is the core design constraint, not an afterthought. The reason the app exists is that connecting real bank credentials to a third party is a significant trust ask. CSV export sidesteps that entirely.
@@ -103,7 +107,7 @@ You don't need an API key. The app sorts most transactions on its own, and you c
 1. Open the app and drop your bank and card CSV files onto the page, or choose them. You can add several at once. The app sorts most transactions on its own, with no key
 2. What the app couldn't sort shows as **Not sorted yet**. Choose **Sort them**, and pick a category for each store: it applies to every purchase there, now and next time. Or let Claude sort them with your own API key: choose **I have a key**, paste it, then **Sort the N with Claude**. The key is kept for that tab until you close it, or in your browser if you tick **Remember my key**
 3. Use the date range buttons to filter by period; hover expense nodes for vendor breakdowns
-4. Come back later: the page opens on what you loaded, kept in this browser. **Forget this visit**, in the files menu, clears it
+4. Come back later: the page opens on what you loaded, kept in this browser. **Forget this visit**, in the files menu, clears it and keeps your corrections and budget; **Delete my data** deletes everything the app keeps, your key included
 
 ### Supported CSV formats
 
