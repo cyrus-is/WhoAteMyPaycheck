@@ -3,24 +3,44 @@ import type { DragEvent, ChangeEvent } from 'react'
 
 interface DropZoneProps {
   onFiles: (files: File[]) => void
+  /** Called with a message naming the files that aren't CSV files, after onFiles has the rest */
+  onRejected: (message: string) => void
   disabled?: boolean
 }
 
-export function DropZone({ onFiles, disabled }: DropZoneProps) {
+function isCsv(file: File): boolean {
+  return /\.csv$/i.test(file.name) || file.type === 'text/csv'
+}
+
+function notCsvMessage(names: string[]): string {
+  const list = names.length === 1 ? names[0] : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`
+  const verb = names.length === 1 ? "isn't a CSV file" : "aren't CSV files"
+  return `${list} ${verb}. On your bank's website, look for Download or Export and choose CSV.`
+}
+
+export function DropZone({ onFiles, onRejected, disabled }: DropZoneProps) {
   const [dragging, setDragging] = useState(false)
   const inputRef = useRef<HTMLInputElement>(null)
+
+  // The CSV files load and the rest are named: after the load starts, as it clears the last message
+  const take = useCallback(
+    (all: File[]) => {
+      const files = all.filter(isCsv)
+      const rejected = all.filter((f) => !isCsv(f))
+      if (files.length > 0) onFiles(files)
+      if (rejected.length > 0) onRejected(notCsvMessage(rejected.map((f) => f.name)))
+    },
+    [onFiles, onRejected],
+  )
 
   const handleDrop = useCallback(
     (e: DragEvent<HTMLDivElement>) => {
       e.preventDefault()
       setDragging(false)
       if (disabled) return
-      const files = Array.from(e.dataTransfer.files).filter(
-        (f) => /\.csv$/i.test(f.name) || f.type === 'text/csv',
-      )
-      if (files.length > 0) onFiles(files)
+      take(Array.from(e.dataTransfer.files))
     },
-    [onFiles, disabled],
+    [take, disabled],
   )
 
   const handleDragOver = useCallback((e: DragEvent<HTMLDivElement>) => {
@@ -34,12 +54,11 @@ export function DropZone({ onFiles, disabled }: DropZoneProps) {
 
   const handleInputChange = useCallback(
     (e: ChangeEvent<HTMLInputElement>) => {
-      const files = Array.from(e.target.files ?? [])
-      if (files.length > 0) onFiles(files)
+      take(Array.from(e.target.files ?? []))
       // reset so same file can be re-added
       if (inputRef.current) inputRef.current.value = ''
     },
-    [onFiles],
+    [take],
   )
 
   return (
