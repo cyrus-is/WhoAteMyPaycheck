@@ -2,6 +2,7 @@ import { useRef } from 'react'
 import type { FileSummary } from '../lib/fileSummary'
 import { filesSpan } from '../lib/fileSummary'
 import { rangeLabel } from '../lib/dateRange'
+import { BANK_FILES_GUIDE_PATH } from '../lib/pages'
 import { FilePickerButton } from './FilePickerButton'
 import { FileRow } from './FileRow'
 import type { BarStatus } from './saveStatus'
@@ -21,9 +22,8 @@ interface FilesMenuProps {
 
 /**
  * The files loaded, opened from the top bar's files button: each with its rows, days and what
- * there is to check, and Remove. Then Add more files, and Forget this visit; or, for the example,
- * Put the example away. Some words come in a computer's and a phone's version, and the stylesheet
- * shows one
+ * there is to say of it, and Remove. Then Add more files and the guide to downloading them, and
+ * Forget this visit; or, for the example, Put the example away
  */
 export function FilesMenu({ files, status, busy, onRemove, onAdd, onForget, onPutAway }: FilesMenuProps) {
   const heading = useRef<HTMLHeadingElement>(null)
@@ -66,6 +66,9 @@ export function FilesMenu({ files, status, busy, onRemove, onAdd, onForget, onPu
         <p className="files-menu__hint">
           {example && <>They take the example&apos;s place. </>}Or drop them anywhere on the page.
         </p>
+        <a className="hiw-link files-menu__guide" href={BANK_FILES_GUIDE_PATH} target="_blank" rel="noopener">
+          How to download these files from your bank
+        </a>
       </div>
 
       <div className="files-menu__section">
@@ -77,13 +80,9 @@ export function FilesMenu({ files, status, busy, onRemove, onAdd, onForget, onPu
         ) : (
           <>
             <p className={status === 'saved' ? 'files-menu__keep' : 'files-menu__keep files-menu__keep--warn'}>
-              {status === 'saved' ? (
-                <>
-                  Your files and fixes are saved on this{' '}
-                  <span className="files-menu__computer">computer</span><span className="files-menu__phone">phone</span>{' '}
-                  for next time, and nowhere else.
-                </>
-              ) : `${NOT_SAVED[status]}.`}
+              {status === 'saved' ? 'Your files and fixes are saved in this browser for next time, and nowhere else.' : `${NOT_SAVED[status]}.`}
+              {/* lib/savedVisit.ts keeps only the files read */}
+              {status === 'saved' && files.some((f) => f.failed !== undefined) && " Files that couldn't be read aren't kept."}
             </p>
             <button type="button" className="files-menu__forget" onClick={forget}>Forget this visit</button>
           </>

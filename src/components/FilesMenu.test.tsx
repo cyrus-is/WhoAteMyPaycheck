@@ -39,12 +39,25 @@ describe('FilesMenu', () => {
 
   it("says what there is to check in a file, and why one couldn't be read, with no rows or days for it", () => {
     show([card, unread])
-    expect(within(row('card.csv')).getByText("2 rows skipped: their date or amount couldn't be read.")).toBeInTheDocument()
+    const skipped = within(row('card.csv')).getByText("2 rows skipped: their date or amount couldn't be read.")
+    expect(skipped).toHaveClass('file-row__note--problem')
     const notes = row('notes.csv')
-    expect(within(notes).getByText(/^Couldn't be read: no amount column \(columns: Date, Notes\)\./)).toBeInTheDocument()
+    expect(within(notes).getByText(/^Couldn't be read: no amount column \(columns: Date, Notes\)\./)).toHaveClass('file-row__note--problem')
     expect(within(notes).queryByText(/transactions/)).not.toBeInTheDocument()
     // Its days aren't any: the heading names those of the files read
     expect(screen.getByText('Feb 3 to Mar 31, 2026')).toBeInTheDocument()
+    // It isn't kept for next time with the others
+    expect(screen.getByText(
+      "Your files and fixes are saved in this browser for next time, and nowhere else. Files that couldn't be read aren't kept.",
+    )).toBeInTheDocument()
+  })
+
+  it("gives a file's own rows, and says those another file of the account has are counted once, as no problem", () => {
+    show([checking, { ...card, name: 'checking-feb-mar.csv', skipped: 0, duplicates: 41 }])
+    const shared = row('checking-feb-mar.csv')
+    expect(within(shared).getByText('41 transactions, Feb 3 to Mar 31')).toBeInTheDocument()
+    const note = within(shared).getByText("All 41 were already in another file of this account, so they're counted once.")
+    expect(note).not.toHaveClass('file-row__note--problem')
   })
 
   it('removes a file, keeping the focus in the menu on its heading', () => {
@@ -64,6 +77,9 @@ describe('FilesMenu', () => {
     fireEvent.change(input)
     expect(onAdd).toHaveBeenCalledWith([file])
     expect(screen.getByText('Or drop them anywhere on the page.')).toBeInTheDocument()
+    const guide = screen.getByRole('link', { name: 'How to download these files from your bank' })
+    expect(guide).toHaveAttribute('href', '/bank-files')
+    expect(guide).toHaveAttribute('target', '_blank')
   })
 
   it('adds and removes nothing while files are read or Claude is at work', () => {
@@ -74,7 +90,7 @@ describe('FilesMenu', () => {
 
   it('forgets the visit once the user confirms, saying what stays', () => {
     const { onForget } = show([checking])
-    expect(screen.getByText(/^Your files and fixes are saved on this/)).toBeInTheDocument()
+    expect(screen.getByText('Your files and fixes are saved in this browser for next time, and nowhere else.')).toBeInTheDocument()
     const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true)
     fireEvent.click(screen.getByRole('button', { name: 'Forget this visit' }))
     expect(onForget).not.toHaveBeenCalled()
@@ -86,9 +102,10 @@ describe('FilesMenu', () => {
   })
 
   it("says when the files aren't kept for next time", () => {
-    show([checking], 'failed')
+    show([checking, unread], 'failed')
     expect(screen.getByText("This browser couldn't save the latest changes, so your next visit won't have them.")).toBeInTheDocument()
     expect(screen.queryByText(/^Your files and fixes are saved/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/aren't kept/)).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Forget this visit' })).toBeInTheDocument()
   })
 

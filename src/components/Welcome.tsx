@@ -1,5 +1,5 @@
 import { useRef } from 'react'
-import type { ChangeEvent, ReactNode } from 'react'
+import type { ChangeEvent, ReactNode, RefObject } from 'react'
 import { BANK_FILES_GUIDE_PATH } from '../lib/pages'
 import { WelcomeSteps } from './WelcomeSteps'
 
@@ -16,6 +16,8 @@ interface WelcomeProps {
   /** Files are being read: none can be added until they are */
   busy: boolean
   onHowItWorks: () => void
+  /** Given the Choose button the screen shows, of the two, for the focus to go to (useFocusOnArrival) */
+  chooseRef: RefObject<HTMLButtonElement | null>
   /** What came of the files added, under the box: a message, or a file that couldn't be read */
   children?: ReactNode
 }
@@ -28,10 +30,14 @@ interface WelcomeProps {
  * computer's words
  */
 export function Welcome({
-  onFiles, onExample, offerExample, exampleLoading, dragging, busy, onHowItWorks, children,
+  onFiles, onExample, offerExample, exampleLoading, dragging, busy, onHowItWorks, chooseRef, children,
 }: WelcomeProps) {
   const inputRef = useRef<HTMLInputElement>(null)
   const choose = () => inputRef.current?.click()
+  // The stylesheet hides one of the two by the screen's width
+  const shown = (button: HTMLButtonElement | null) => {
+    if (button && getComputedStyle(button).display !== 'none') chooseRef.current = button
+  }
 
   function handleChosen(e: ChangeEvent<HTMLInputElement>) {
     onFiles(Array.from(e.target.files ?? []))
@@ -69,10 +75,10 @@ export function Welcome({
               <path d="M9.5 13.5 12 11l2.5 2.5" />
             </svg>
             <p className="welcome__box-title welcome__wide">Drop your bank and card files here</p>
-            <button className="welcome__choose welcome__narrow" onClick={choose} disabled={busy}>Choose your bank files</button>
+            <button className="welcome__choose welcome__narrow" ref={shown} onClick={choose} disabled={busy}>Choose your bank files</button>
             <p className="welcome__box-note welcome__wide">The CSV files, not the PDF statements. Any bank or card; add several at once.</p>
             <p className="welcome__box-note welcome__narrow">The CSV files, not the PDF statements. Pick several at once.</p>
-            <button className="welcome__choose welcome__wide" onClick={choose} disabled={busy}>Choose files</button>
+            <button className="welcome__choose welcome__wide" ref={shown} onClick={choose} disabled={busy}>Choose files</button>
             <input ref={inputRef} type="file" accept=".csv,.tsv,.txt,text/*" multiple hidden onChange={handleChosen} />
           </div>
 

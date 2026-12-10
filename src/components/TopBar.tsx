@@ -1,6 +1,6 @@
 import type { ReactNode, RefObject } from 'react'
 import type { FileSummary } from '../lib/fileSummary'
-import { fileNotes } from '../lib/fileSummary'
+import { hasProblem } from '../lib/fileSummary'
 import { usePopover } from '../hooks/usePopover'
 import { FilePickerButton } from './FilePickerButton'
 import type { BarStatus } from './saveStatus'
@@ -19,7 +19,7 @@ interface TopBarProps {
   menu: ReactNode
 }
 
-const SAYS: Record<BarStatus, string> = { saved: 'Saved on this computer only', example: 'Example, not saved', ...NOT_SAVED }
+const SAYS: Record<BarStatus, string> = { saved: 'Saved in this browser only', example: 'Example, not saved', ...NOT_SAVED }
 
 const plural = (n: number, one: string) => `${n} ${n === 1 ? one : `${one}s`}`
 
@@ -30,8 +30,9 @@ const plural = (n: number, one: string) => `${n} ${n === 1 ? one : `${one}s`}`
  */
 export function TopBar({ files, status, busy, onAdd, onHowItWorks, filesButton, menu }: TopBarProps) {
   const popover = usePopover(filesButton)
-  const transactions = files.reduce((n, f) => n + f.count, 0)
-  const toCheck = files.filter((f) => fileNotes(f).length > 0).length
+  // Rows counted once are counted once here too
+  const transactions = files.reduce((n, f) => n + f.count - f.duplicates, 0)
+  const toCheck = files.filter(hasProblem).length
   const warn = status !== 'saved' && status !== 'example'
 
   return (

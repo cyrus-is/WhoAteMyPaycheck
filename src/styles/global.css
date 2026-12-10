@@ -698,14 +698,24 @@ body {
 }
 
 .file-row__meta,
-.files-menu__hint {
+.files-menu__hint,
+.files-menu__guide {
   font-size: 0.8125rem;
+}
+
+.file-row__meta,
+.files-menu__hint {
   color: var(--gray-500);
 }
 
 .file-row__note {
   font-size: 0.8125rem;
   line-height: 1.45;
+  color: var(--gray-500);
+}
+
+/* Something to check: rows skipped, or the file not read */
+.file-row__note--problem {
   color: var(--orange-400);
 }
 
@@ -777,10 +787,6 @@ body {
   background: var(--gray-800);
 }
 
-.files-menu .files-menu__phone {
-  display: none;
-}
-
 /* Tight enough for a 390px phone to fit the bar on one line with "2 to check" in it */
 @media (max-width: 600px) {
   .top-bar {
@@ -843,17 +849,6 @@ body {
   .files-menu__section {
     padding-left: 16px;
     padding-right: 16px;
-  }
-}
-
-/* A phone: narrow, and a touch screen. A narrow window on a computer keeps the computer's words */
-@media (max-width: 600px) and (pointer: coarse) {
-  .files-menu .files-menu__computer {
-    display: none;
-  }
-
-  .files-menu .files-menu__phone {
-    display: revert;
   }
 }
 
@@ -3064,12 +3059,14 @@ a.app-header__hiw-btn {
   .top-bar__hiw,
   .files-menu__add,
   .files-menu__forget,
-  .files-menu__away {
+  .files-menu__away,
+  .files-menu__guide {
     min-height: 44px;
   }
 
   a.app-header__hiw-btn,
-  .welcome__guide {
+  .welcome__guide,
+  .files-menu__guide {
     display: inline-flex;
     align-items: center;
   }

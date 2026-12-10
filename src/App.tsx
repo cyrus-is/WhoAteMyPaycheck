@@ -124,8 +124,10 @@ export function App({ saved = NOTHING_KEPT }: AppProps) {
   })
 
   // Where the focus goes once the files load and the welcome, with the control used, is gone: the
-  // files button, which lists them
+  // files button, which lists them. And back on the welcome, once the files are gone with the menu
+  // used (the last one removed, the example put away, the visit forgotten): its Choose button
   const filesButton = useFocusOnArrival<HTMLButtonElement>(cat.allTransactions.length > 0, showHowItWorks)
+  const chooseButton = useFocusOnArrival<HTMLButtonElement>(cat.allTransactions.length === 0, showHowItWorks)
 
   // What came of the files added, on the welcome screen and once files are loaded. Once they are,
   // the files menu says what there is to check in each
@@ -152,7 +154,8 @@ export function App({ saved = NOTHING_KEPT }: AppProps) {
     return (
       <AppFrame howItWorks={showHowItWorks} onCloseHowItWorks={handleCloseHowItWorks} dragging={dragging}>
         <Welcome onFiles={actions.handleDroppedFiles} onExample={actions.handleTryDemo} offerExample={cat.files.length === 0}
-          exampleLoading={demoLoading} dragging={dragging} busy={busy} onHowItWorks={() => setShowHowItWorks(true)}>
+          exampleLoading={demoLoading} dragging={dragging} busy={busy} onHowItWorks={() => setShowHowItWorks(true)}
+          chooseRef={chooseButton}>
           {notices}
           {cat.parseFailedFiles.length > 0 && (
             <div className="warn-banner">

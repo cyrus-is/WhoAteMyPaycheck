@@ -100,11 +100,10 @@ No dates. No account numbers. Claude reads the merchant name and amount and retu
 
 You'll need a Claude API key from Anthropic's console at [platform.claude.com](https://platform.claude.com). [whoatemypaycheck.com/api-key](https://whoatemypaycheck.com/api-key) walks through making one, setting a spend limit, and checking that your data isn't used for training. Categorization uses Claude Sonnet 5.5, at roughly $0.30–0.40 per 1,000 transactions it sees. That figure is an estimate from the prompt's size, not a measured bill. Merchants the app recognizes offline, and rows it has already categorized this session, never reach Claude. The US tax lens, if you turn it on, makes a second pass at about the same rate.
 
-1. Open the app and paste your API key into the key field. It's kept for that tab until you close it, or in your browser until you clear it if you tick **Remember my key**
-2. Drag your CSV exports onto the page — you can load multiple files at once
-3. Click **Categorize with Claude**
-4. Use the date range buttons to filter by period; hover expense nodes for vendor breakdowns
-5. Come back later: the page opens on what you loaded, kept in this browser. **Forget this visit** clears it
+1. Open the app and drop your bank and card CSV files onto the page, or choose them. You can add several at once. The app sorts most transactions on its own, with no key
+2. Once your files are in, Claude can sort what's left, with your own API key: paste it into the key field and click **Categorize remaining N with Claude**. The key is kept for that tab until you close it, or in your browser if you tick **Remember my key**
+3. Use the date range buttons to filter by period; hover expense nodes for vendor breakdowns
+4. Come back later: the page opens on what you loaded, kept in this browser. **Forget this visit**, in the files menu, clears it
 
 ### Supported CSV formats
 

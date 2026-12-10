@@ -12,7 +12,7 @@ interface FileRowProps {
   busy: boolean
 }
 
-/** One file in the files menu: its name, rows and days, what there is to check, and Remove */
+/** One file in the files menu: its name, rows and days, what there is to say of it, and Remove */
 export function FileRow({ file, knownYear, onRemove, busy }: FileRowProps) {
   const rows = `${file.count} ${file.count === 1 ? 'transaction' : 'transactions'}`
   return (
@@ -24,7 +24,9 @@ export function FileRow({ file, knownYear, onRemove, busy }: FileRowProps) {
             {rows}{file.first && file.last && `, ${rangeLabel(file.first, file.last, knownYear)}`}
           </span>
         )}
-        {fileNotes(file).map((note) => <span key={note} className="file-row__note">{note}</span>)}
+        {fileNotes(file).map((note) => (
+          <span key={note.text} className={note.problem ? 'file-row__note file-row__note--problem' : 'file-row__note'}>{note.text}</span>
+        ))}
       </div>
       {onRemove && (
         <button type="button" className="file-row__remove" onClick={onRemove} disabled={busy} aria-label={`Remove ${file.name}`}>

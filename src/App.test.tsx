@@ -581,15 +581,26 @@ describe('App — the top bar and the files menu', () => {
     expect(within(menu()).getByRole('heading', { name: 'Your files' })).toHaveFocus()
     await waitFor(async () => expect(await kept()).toEqual(['chase-checking.csv']))
 
-    // The last file read taken away, the welcome is back
+    // The last file read taken away, the welcome is back, with the focus on its Choose button
     fireEvent.click(within(menu()).getByRole('button', { name: 'Remove chase-checking.csv' }))
     expect(screen.getByRole('heading', { level: 1, name: 'See where your paycheck went' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Choose files' })).toHaveFocus()
   })
 
   it('counts the files with something to check on the files button, and says what in the menu, not in banners', async () => {
     const { container } = render(<App />)
     await dropFile(container, loadSampleFile('bofa-credit-card.csv'))
     expect(await findFilesButton(1)).not.toHaveTextContent(/to check/)
+
+    // An earlier download of the same card: its rows are counted once, which is nothing to check
+    const [header, ...lines] = readFileSync(resolve(__dirname, '../sample-data/bofa-credit-card.csv'), 'utf8').trim().split('\n')
+    await dropFile(container, new File([[header, ...lines.slice(0, 40)].join('\n')], 'bofa-earlier.csv', { type: 'text/csv' }))
+    expect(await findFilesButton(2)).not.toHaveTextContent(/to check/)
+    openFilesMenu()
+    expect(within(menu()).getByText("All 40 were already in another file of this account, so they're counted once.")).toBeInTheDocument()
+    fireEvent.click(within(menu()).getByRole('button', { name: 'Remove bofa-earlier.csv' }))
+    expect(filesButton(1)).toBeInTheDocument()
+    fireEvent.keyDown(document.body, { key: 'Escape' })
 
     const odd = new File(['Date,Description,Amount\n01/05/2024,CORNER GROCER,-12.00\nsoon,CORNER GROCER,-3.00\n'], 'odd.csv', { type: 'text/csv' })
     const notes = new File(['Date,Description,Notes\n01/02/2024,CORNER GROCER,weekly\n'], 'notes.csv', { type: 'text/csv' })
@@ -635,7 +646,7 @@ describe('App — the top bar and the files menu', () => {
     render(<App />)
     fireEvent.click(screen.getByRole('button', { name: 'Show me an example first' }))
     expect(await screen.findByText('Example, not saved')).toBeInTheDocument()
-    expect(screen.queryByText('Saved on this computer only')).not.toBeInTheDocument()
+    expect(screen.queryByText('Saved in this browser only')).not.toBeInTheDocument()
 
     openFilesMenu()
     expect(within(menu()).getByRole('heading', { name: 'The example' })).toBeInTheDocument()
@@ -644,6 +655,8 @@ describe('App — the top bar and the files menu', () => {
     fireEvent.click(within(menu()).getByRole('button', { name: 'Put the example away' }))
     expect(screen.getByRole('button', { name: 'Show me an example first' })).toBeInTheDocument()
     expect(anyFilesButton()).not.toBeInTheDocument()
+    // The menu used went with the example: the focus goes to the welcome's Choose button
+    expect(screen.getByRole('button', { name: 'Choose files' })).toHaveFocus()
   })
 })
 
@@ -859,7 +872,7 @@ describe('App — saving between visits', () => {
     const checking = nameField('chase-checking.csv')
     fireEvent.change(checking, { target: { value: 'John Doe' } })
     fireEvent.blur(checking)
-    expect(screen.getByText('Saved on this computer only')).toBeInTheDocument()
+    expect(screen.getByText('Saved in this browser only')).toBeInTheDocument()
     await waitFor(async () => expect(Object.values((await kept())?.names ?? {})).toContain('John Doe'))
     const before = summary()
     first.unmount()
@@ -889,6 +902,7 @@ describe('App — saving between visits', () => {
     expect(confirm).toHaveBeenLastCalledWith(expect.stringContaining('Forget this visit?'))
     expect(confirm).toHaveBeenLastCalledWith(expect.stringContaining('Your corrections and budget stay.'))
     expect(summary()).toBeNull()
+    expect(screen.getByRole('button', { name: 'Choose files' })).toHaveFocus()
     expect(screen.queryByRole('combobox', { name: 'Whose spending' })).not.toBeInTheDocument()
     expect(sessionStorage.getItem('whoatemypaycheck:cat-cache')).toBeNull()
     expect(sessionStorage.getItem('whoatemypaycheck:tax-cache')).toBeNull()
@@ -987,7 +1001,7 @@ describe('App — saving between visits', () => {
 
     respond(new Response(demoCsv))
     await waitFor(() => expect(screen.getByText('Example, not saved')).toBeInTheDocument())
-    expect(screen.queryByText('Saved on this computer only')).not.toBeInTheDocument()
+    expect(screen.queryByText('Saved in this browser only')).not.toBeInTheDocument()
     leave()
     expect(save).not.toHaveBeenCalled()
 
