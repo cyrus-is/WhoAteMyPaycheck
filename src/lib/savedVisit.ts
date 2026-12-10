@@ -11,17 +11,20 @@ import { localIso } from './spending'
  */
 export interface SavedVisit {
   files: LoadedFile[]
-  categorizationMode: Mode
-  lastCategorizedMode: Mode | null
   /** As typed, by file and holder (lib/people.ts) */
   names: Names
   taxResults: TaxResult[] | null
   taxOverrides: Record<string, TaxArea>
 }
 
-/** components/CategorizationModeSelector's CategorizationMode, which lib can't import */
-type Mode = 'simple' | 'detailed'
-const MODES: ReadonlySet<unknown> = new Set<Mode>(['simple', 'detailed'])
+/**
+ * What a record says of the Simple and Detailed modes there used to be. A record from then holds
+ * one of each, or none, and reads the same: the mode is gone (decisions/decision-one-categorization-
+ * prompt.md). Each save still writes these, as earlier versions read a record only with them, and
+ * a null last mode keeps their "mode changed" banner away. They can go once no version that
+ * needs them is served.
+ */
+const LEGACY_MODES = { categorizationMode: 'detailed', lastCategorizedMode: null } as const
 
 /** What a page load found: the visit saved, if one was, and whether this browser can keep one */
 export interface VisitOnLoad {
@@ -135,7 +138,7 @@ export function visitStore(factory: () => IDBFactory | undefined = () => globalT
             return
           }
           if (write === null) store.delete(KEY)
-          else store.put({ format: FORMAT, write, ...visit, files: files.map(keptFile) }, KEY)
+          else store.put({ format: FORMAT, write, ...visit, ...LEGACY_MODES, files: files.map(keptFile) }, KEY)
           answer('saved')
         }
       }))
@@ -209,16 +212,16 @@ function keptFile(file: LoadedFile): KeptFile {
 /** The visit a record holds, or null for none or one this version can't read */
 function readVisit(record: unknown): SavedVisit | null {
   if (!isRecord(record) || record.format !== FORMAT) return null
-  const { files, categorizationMode, lastCategorizedMode, names, taxResults, taxOverrides } = record
+  // The modes a record holds, if any, aren't read (LEGACY_MODES)
+  const { files, names, taxResults, taxOverrides } = record
   if (!Array.isArray(files)) return null
   const read = files.map(readFile)
   if (!read.every((f): f is LoadedFile => f !== null)) return null
-  if (!MODES.has(categorizationMode) || (lastCategorizedMode !== null && !MODES.has(lastCategorizedMode))) return null
   if (!isRecord(names) || !Object.values(names).every((n) => typeof n === 'string')) return null
   if (taxResults !== null && !Array.isArray(taxResults)) return null
   if (!isRecord(taxOverrides)) return null
   // Checked as far as a record this module wrote could differ: its own format, by key and type
-  return { files: read, categorizationMode, lastCategorizedMode, names, taxResults, taxOverrides } as SavedVisit
+  return { files: read, names, taxResults, taxOverrides } as SavedVisit
 }
 
 function readFile(value: unknown): LoadedFile | null {

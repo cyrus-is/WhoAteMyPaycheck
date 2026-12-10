@@ -23,8 +23,6 @@ const unread: LoadedFile = {
 function visitOf(files: LoadedFile[]): SavedVisit {
   return {
     files,
-    categorizationMode: 'detailed',
-    lastCategorizedMode: 'simple',
     names: { 'checking.csv\u0000': 'Joint ZQX' },
     taxResults: [{ id: 'tx-1', taxArea: 'non-deductible', ambiguous: false }],
     taxOverrides: { 'tx-2': 'schedule-c' },
@@ -117,7 +115,7 @@ describe('savedVisit', () => {
 
     // A forgets the visit: B's next change doesn't bring it back
     await tabA.forget()
-    expect(await tabB.save({ ...visitOf([read]), categorizationMode: 'simple' })).toBe('overtaken')
+    expect(await tabB.save({ ...visitOf([read]), taxOverrides: {} })).toBe('overtaken')
     expect(await getRecord(factory)).toBeUndefined()
 
     // A, having forgotten it, saves anew; B, having read it, saves over it
@@ -135,7 +133,7 @@ describe('savedVisit', () => {
     const refused = { ...visitOf([read]), names: { 'checking.csv\u0000': (() => 'Joint ZQX') as unknown as string } }
     await expect(store.save(refused)).rejects.toThrow()
     expect((await visitStore(() => factory).load()).visit).toEqual(visitOf([read]))
-    expect(await store.save({ ...visitOf([read]), categorizationMode: 'simple' })).toBe('saved')
+    expect(await store.save({ ...visitOf([read]), taxOverrides: {} })).toBe('saved')
   })
 
   it('opens the database again when the browser closes it, said or unsaid', async () => {
@@ -145,7 +143,7 @@ describe('savedVisit', () => {
 
     // This site's data cleared while the page is open: the browser closes the connection
     forceClose(opened[0])
-    expect(await store.save({ ...visitOf([read]), categorizationMode: 'simple' })).toBe('saved')
+    expect(await store.save({ ...visitOf([read]), taxOverrides: {} })).toBe('saved')
     // A connection lost without a close event
     opened[1].close()
     expect(await store.save(visitOf([read]))).toBe('saved')
@@ -184,9 +182,9 @@ describe('savedVisit', () => {
     const first = store.save(visitOf([read]))
     const second = store.save({ ...visitOf([read]), names: {} })
     const third = store.forget()
-    const fourth = store.save({ ...visitOf([read]), categorizationMode: 'simple' })
+    const fourth = store.save({ ...visitOf([read]), taxOverrides: {} })
     await Promise.all([first, second, third, fourth])
-    expect((await store.load()).visit).toEqual({ ...visitOf([read]), categorizationMode: 'simple' })
+    expect((await store.load()).visit).toEqual({ ...visitOf([read]), taxOverrides: {} })
   })
 
   it("reads nothing from a record of another format or shape, and the next save replaces it", async () => {
@@ -203,8 +201,6 @@ describe('savedVisit', () => {
       withDate('2024-1-5'),
       withDate('2024-01-05T00:00:00Z'),
       { ...kept, files: [{ ...read, transactions: [{ date: '2024-01-05' }] }] },
-      { ...kept, categorizationMode: 'fancy' },
-      { ...kept, lastCategorizedMode: undefined },
       { ...kept, names: { 'checking.csv\u0000': 7 } },
       { ...kept, taxResults: {} },
       { ...kept, taxOverrides: null },
@@ -217,6 +213,31 @@ describe('savedVisit', () => {
 
     await store.save(visitOf([read]))
     expect((await store.load()).visit).toEqual(visitOf([read]))
+  })
+
+  it('opens a visit kept in Simple, in Detailed or with no mode, and keeps writing the modes older versions need', async () => {
+    const factory = new IDBFactory()
+    const store = visitStore(() => factory)
+    await store.save(visitOf([read]))
+    const kept = (await getRecord(factory)) as Record<string, unknown>
+    // What older versions read a record by: a mode each, and no last mode, so no "mode changed" banner
+    expect(kept).toMatchObject({ format: 1, categorizationMode: 'detailed', lastCategorizedMode: null })
+
+    const noModes = { ...kept }
+    delete noModes.categorizationMode
+    delete noModes.lastCategorizedMode
+    for (const record of [
+      { ...kept, categorizationMode: 'simple', lastCategorizedMode: 'simple' },
+      { ...kept, categorizationMode: 'detailed', lastCategorizedMode: 'detailed' },
+      { ...kept, categorizationMode: 'simple', lastCategorizedMode: null },
+      noModes,
+    ]) {
+      await putRecord(factory, record)
+      expect(await store.load()).toEqual({ visit: visitOf([read]), canSave: true })
+    }
+    // Saved again, it carries them once more
+    expect(await store.save(visitOf([read]))).toBe('saved')
+    expect(await getRecord(factory)).toMatchObject({ categorizationMode: 'detailed', lastCategorizedMode: null })
   })
 
   it("says a browser that can't open IndexedDB can't keep a visit", async () => {

@@ -108,7 +108,7 @@ describe('east of UTC', () => {
     const file: LoadedFile = { id: 'file-1', name: 'checking.csv', rawHeaders: ['Date', 'Description', 'Amount'], transactions: parse() }
     const factory = new IDBFactory()
     await visitStore(() => factory).save({
-      files: [file], categorizationMode: 'simple', lastCategorizedMode: null, names: {}, taxResults: null, taxOverrides: {},
+      files: [file], names: {}, taxResults: null, taxOverrides: {},
     })
     const rows = (await visitStore(() => factory).load()).visit!.files[0].transactions
     expect(dataBounds(rows)).toEqual({ minDate: '2024-01-01', maxDate: '2024-12-31' })

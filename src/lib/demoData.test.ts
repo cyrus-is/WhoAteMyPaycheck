@@ -1,19 +1,28 @@
 import { describe, it, expect, vi, afterEach } from 'vitest'
-import { fetchDemoFile, DEMO_SAMPLE_PATH } from './demoData'
+import { fetchExample, DEMO_ANSWERS_PATH, DEMO_SAMPLE_PATH } from './demoData'
 
-describe('fetchDemoFile', () => {
+const csv = 'Date,Description,Amount\n01/01/2026,NVIDIA CORPORATION PAYROLL,7100.00\n'
+const json = '{"format":1,"categories":{},"tax":{}}'
+
+/** The host: each path answered as given, any other refused */
+function serving(answers: Record<string, () => Response>) {
+  return vi.fn((url: string) => (answers[url] ? Promise.resolve(answers[url]()) : Promise.reject(new Error(`unexpected ${url}`))))
+}
+
+describe('fetchExample', () => {
   afterEach(() => {
     vi.unstubAllGlobals()
   })
 
-  it('fetches the shipped sample path and returns it as a CSV File', async () => {
-    const csv = 'Date,Description,Amount\n01/01/2026,NVIDIA CORPORATION PAYROLL,7100.00\n'
-    const fetchSpy = vi.fn(() => Promise.resolve(new Response(csv)))
+  it('fetches the shipped sample and its answers, and returns the sample as a CSV File', async () => {
+    const fetchSpy = serving({ [DEMO_SAMPLE_PATH]: () => new Response(csv), [DEMO_ANSWERS_PATH]: () => new Response(json) })
     vi.stubGlobal('fetch', fetchSpy)
 
-    const file = await fetchDemoFile()
+    const { file, answers } = await fetchExample()
 
     expect(fetchSpy).toHaveBeenCalledWith(DEMO_SAMPLE_PATH)
+    expect(fetchSpy).toHaveBeenCalledWith(DEMO_ANSWERS_PATH)
+    expect(answers).toEqual({ format: 1, categories: {}, tax: {} })
     // Deliberately not "checking.csv", a common real export name
     expect(file.name).not.toBe('checking.csv')
     expect(file.type).toBe('text/csv')
@@ -27,30 +36,34 @@ describe('fetchDemoFile', () => {
     expect(text).toBe(csv)
   })
 
-  it('throws when the response is not ok', async () => {
-    vi.stubGlobal('fetch', vi.fn(() => Promise.resolve(new Response('', { status: 404 }))))
+  it('throws when either response is not ok', async () => {
+    vi.stubGlobal('fetch', serving({ [DEMO_SAMPLE_PATH]: () => new Response('', { status: 404 }), [DEMO_ANSWERS_PATH]: () => new Response(json) }))
+    await expect(fetchExample()).rejects.toThrow('404')
 
-    await expect(fetchDemoFile()).rejects.toThrow('404')
+    vi.stubGlobal('fetch', serving({ [DEMO_SAMPLE_PATH]: () => new Response(csv), [DEMO_ANSWERS_PATH]: () => new Response('', { status: 503 }) }))
+    await expect(fetchExample()).rejects.toThrow('503')
   })
 
   it('propagates a network rejection', async () => {
     vi.stubGlobal('fetch', vi.fn(() => Promise.reject(new Error('offline'))))
 
-    await expect(fetchDemoFile()).rejects.toThrow('offline')
+    await expect(fetchExample()).rejects.toThrow('offline')
   })
 
   it('rejects an HTML response (e.g. an SPA-fallback 200) instead of returning it as a CSV', async () => {
-    vi.stubGlobal('fetch', vi.fn(() => Promise.resolve(new Response(
-      '<!DOCTYPE html><html><body>Not Found</body></html>',
-      { headers: { 'content-type': 'text/html' } },
-    ))))
+    const html = () => new Response('<!DOCTYPE html><html><body>Not Found</body></html>', { headers: { 'content-type': 'text/html' } })
+    vi.stubGlobal('fetch', serving({ [DEMO_SAMPLE_PATH]: html, [DEMO_ANSWERS_PATH]: () => new Response(json) }))
+    await expect(fetchExample()).rejects.toThrow('unexpected response')
 
-    await expect(fetchDemoFile()).rejects.toThrow('unexpected response')
+    vi.stubGlobal('fetch', serving({ [DEMO_SAMPLE_PATH]: () => new Response(csv), [DEMO_ANSWERS_PATH]: html }))
+    await expect(fetchExample()).rejects.toThrow('unexpected response')
   })
 
-  it('rejects a body that looks like HTML even without a content-type header', async () => {
-    vi.stubGlobal('fetch', vi.fn(() => Promise.resolve(new Response('<html><body>fallback</body></html>'))))
+  it('rejects a body that looks like HTML even without a content-type header, and answers that are not JSON', async () => {
+    vi.stubGlobal('fetch', serving({ [DEMO_SAMPLE_PATH]: () => new Response('<html><body>fallback</body></html>'), [DEMO_ANSWERS_PATH]: () => new Response(json) }))
+    await expect(fetchExample()).rejects.toThrow('unexpected response')
 
-    await expect(fetchDemoFile()).rejects.toThrow('unexpected response')
+    vi.stubGlobal('fetch', serving({ [DEMO_SAMPLE_PATH]: () => new Response(csv), [DEMO_ANSWERS_PATH]: () => new Response('format: 1') }))
+    await expect(fetchExample()).rejects.toThrow('unexpected response')
   })
 })

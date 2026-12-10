@@ -1,0 +1,96 @@
+import { describe, it, expect } from 'vitest'
+import { readFileSync } from 'fs'
+import { resolve } from 'path'
+import { storeName, unsortedStores, unsortedSummary } from './unsorted'
+import { buildSankeyData } from './sankey'
+import { merchantName } from './corrections'
+import { decodeCsv, parseCsvText } from './readCsv'
+import { detectFormat, parseTransactions } from './parser'
+import { classifyOffline } from './classifyOffline'
+import type { Transaction } from './types'
+
+let next = 0
+function tx(description: string, amount: number, fields: Partial<Transaction> = {}): Transaction {
+  next += 1
+  return {
+    id: `tx-${next}`, date: new Date(2024, 0, next), description, amount, type: 'debit', category: 'Other', subcategory: '',
+    sourceFile: 'card.csv', ...fields,
+  }
+}
+
+describe('unsortedStores', () => {
+  it('groups the purchases not sorted yet by store, the most spent at first, then by name', () => {
+    const rows = [
+      tx('ZQXV PET SPA #12', 40),
+      tx('QWERTY HOBBIES', 95),
+      tx('ZQXV PET SPA #34', 60),
+      tx('ABCD BAKERY', 95),
+      // Sorted, money in, a transfer, or corrected: none of them is listed
+      tx('CORNER GROCER', 80, { category: 'Groceries', subcategory: 'Supermarket' }),
+      tx('ZQXV PET SPA #12', 500, { type: 'credit', category: 'Income' }),
+      tx('ZQXV MOVE', 300, { category: 'Transfer' }),
+      tx('LMNO LAMPS', 25),
+    ]
+    const corrected = rows.at(-1)!
+    const stores = unsortedStores(rows, { [corrected.id]: 'Shopping' })
+    expect(stores.map((s) => [s.name, s.count, s.amount])).toEqual([
+      ['Zqxv Pet Spa', 2, 100],
+      ['Abcd Bakery', 1, 95],
+      ['Qwerty Hobbies', 1, 95],
+    ])
+    const spa = stores[0]
+    expect(spa.ids).toEqual([rows[0].id, rows[2].id])
+    expect(spa.sampleId).toBe(rows[0].id)
+    // The merchant a pick for the store is kept for, for each of its rows
+    expect(spa.merchant).toBe(merchantName(rows[0]))
+    expect(merchantName(rows[2])).toBe(spa.merchant)
+  })
+
+  it('lists none when everything is sorted', () => {
+    expect(unsortedStores([tx('CORNER GROCER', 80, { category: 'Groceries', subcategory: 'Supermarket' })], {})).toEqual([])
+  })
+})
+
+describe('unsortedSummary', () => {
+  it("counts what the chart's Not sorted yet node draws, and how much of what went out is sorted", () => {
+    const rows = [
+      tx('ZQXV PET SPA', 30),
+      tx('QWERTY HOBBIES', 15),
+      tx('CORNER GROCER', 250, { category: 'Groceries', subcategory: 'Supermarket' }),
+      tx('CORNER GROCER', 50, { type: 'credit', category: 'Groceries', subcategory: 'Supermarket' }),
+      tx('ACME PAYROLL', 1000, { type: 'credit', category: 'Income' }),
+      tx('ZQXV MOVE', 300, { category: 'Transfer' }),
+    ]
+    const summary = unsortedSummary(rows, {})
+    const node = buildSankeyData(rows, {}).nodes.find((n) => n.kind === 'unsorted')!
+    expect(summary).toEqual({ amount: 45, count: 2, sortedPercent: 81 })
+    expect(summary.amount).toBe(node.value)
+    expect(summary.count).toBe(node.transactionIds!.length)
+  })
+
+  it('says 99% at most while anything is not sorted, and 100% once nothing is', () => {
+    const rows = [tx('ZQXV KIOSK', 1), tx('CORNER GROCER', 1000, { category: 'Groceries', subcategory: 'Supermarket' })]
+    expect(unsortedSummary(rows, {}).sortedPercent).toBe(99)
+    expect(unsortedSummary(rows, { [rows[0].id]: 'Shopping' })).toEqual({ amount: 0, count: 0, sortedPercent: 100 })
+    expect(unsortedSummary([], {})).toEqual({ amount: 0, count: 0, sortedPercent: 100 })
+  })
+
+  it("matches the chart's node for a sample file", () => {
+    const { headers, rows } = parseCsvText(decodeCsv(new Uint8Array(readFileSync(resolve(__dirname, '../../sample-data/bofa-credit-card.csv')))))
+    const { transactions } = parseTransactions('bofa-credit-card.csv', rows, detectFormat(headers, rows))
+    const [file] = classifyOffline([{ id: 'f', name: 'bofa-credit-card.csv', rawHeaders: headers, transactions }])
+    const node = buildSankeyData(file.transactions, {}).nodes.find((n) => n.kind === 'unsorted')
+    const summary = unsortedSummary(file.transactions, {})
+    expect(summary.amount).toBe(node?.value ?? 0)
+    expect(summary.count).toBe(node?.transactionIds?.length ?? 0)
+    const stores = unsortedStores(file.transactions, {})
+    expect(stores.reduce((n, s) => n + s.count, 0)).toBe(summary.count)
+  })
+})
+
+describe('storeName', () => {
+  it('writes words in capitals in title case, and keeps initials', () => {
+    expect(storeName(tx('FISH MARKET SAN DIEGO CA', 1))).toBe('Fish Market San Diego')
+    expect(storeName(tx("KANG NAM BBQ SANTA CLARA CA", 1))).toMatch(/^Kang Nam BBQ/)
+  })
+})

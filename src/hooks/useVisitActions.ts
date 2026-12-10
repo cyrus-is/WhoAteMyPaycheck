@@ -1,5 +1,7 @@
-import type { LensId } from '../lib/lenses/types'
-import { fetchDemoFile } from '../lib/demoData'
+import { useRef } from 'react'
+import type { Transaction } from '../lib/types'
+import type { LensId, TaxResult } from '../lib/lenses/types'
+import { fetchExample } from '../lib/demoData'
 import { notCsvMessage, splitDropped } from '../lib/droppedFiles'
 import { clearCache } from '../lib/categorizationCache'
 import { clearTaxCache } from '../lib/lenses/taxCache'
@@ -24,11 +26,17 @@ export interface VisitActions {
   handleDroppedFiles: (files: File[]) => void
   /** Files dropped while others are read or Claude works: they aren't taken, and the user is told so */
   handleDropWhileBusy: () => void
+  /** Loads the example, with its answers: it shows sorted, and its tax view needs no key */
   handleTryDemo: () => Promise<void>
   handleDismissDemo: () => void
   handleForgetVisit: () => void
-  /** Shows a view; the tax lens's first one asks Claude, and the spending view comes back if that fails */
+  /**
+   * Shows a view. The tax view's first showing takes the example's answers, or asks Claude when
+   * there's a key; without one it waits for one (handleTaxRun). It stays shown if Claude fails
+   */
   handleLensChange: (lens: LensId) => Promise<void>
+  /** Asks Claude for the tax view's answers with this key, as one just entered for it */
+  handleTaxRun: (key: string) => Promise<void>
 }
 
 export const STILL_WORKING = "Still working on your files. Drop these again when it's done."
@@ -37,12 +45,17 @@ export const STILL_WORKING = "Still working on your files. Drop these again when
 export function useVisitActions({
   cat, tax, forgetKept, apiKey, isDemoMode, setIsDemoMode, setDemoLoading, setActiveLens, clearDateRange,
 }: VisitActionsInput): VisitActions {
+  // The example's tax answers for its rows, while it shows: taken when its tax view is first shown,
+  // since its rows are only read once it loads
+  const exampleTax = useRef<((rows: Transaction[]) => TaxResult[]) | null>(null)
+
   // Wipes the sample data and everything derived from it (date range, demo flag) so it can never
   // linger mixed into a later real import: used by a drop and by the explicit Dismiss
   function resetDemoState() {
     cat.handleClearAll()
     // The sample rows' tax answers would stand in for the user's own, and be kept with them
     tax.reset()
+    exampleTax.current = null
     setIsDemoMode(false)
     clearDateRange()
   }
@@ -67,8 +80,19 @@ export function useVisitActions({
     setDemoLoading(true)
     cat.setError(null)
     try {
-      const file = await fetchDemoFile()
+      // The answers' code loads with them, not with the page
+      const [{ file, answers: json }, example] = await Promise.all([
+        fetchExample(),
+        import('../lib/exampleAnswers').catch(() => {
+          // A tab opened before a redeploy asks for a chunk the host no longer serves
+          throw new Error("The example couldn't load. Reload the page and try again.")
+        }),
+      ])
+      const answers = example.readExampleAnswers(json)
       await cat.handleFiles([file])
+      // Queued after the rows the load just queued, as Claude's answers would be
+      cat.applyAnswers((rows) => example.exampleCategorization(rows, answers))
+      exampleTax.current = (rows) => example.exampleTaxResults(rows, answers)
       setIsDemoMode(true)
     } catch (e) {
       cat.setError(e instanceof Error ? e.message : 'Failed to load sample data')
@@ -90,6 +114,7 @@ export function useVisitActions({
     cat.handleCancel()
     cat.handleClearAll()
     tax.reset()
+    exampleTax.current = null
     clearCache()
     clearTaxCache()
     clearDateRange()
@@ -97,13 +122,16 @@ export function useVisitActions({
     forgetKept().catch(() => cat.setError("This browser couldn't forget the saved visit. Try again, or clear this site's data."))
   }
 
-  async function handleLensChange(lens: LensId) {
-    setActiveLens(lens)
-    if (lens === 'tax-us') {
-      const ok = await tax.fetchTaxResults(cat.allTransactions, apiKey, cat.abortRef, cat.setError, cat.setAppState)
-      if (!ok) setActiveLens('spending')
-    }
+  async function handleTaxRun(key: string) {
+    await tax.fetchTaxResults(cat.allTransactions, key, cat.abortRef, cat.setError, cat.setAppState)
   }
 
-  return { handleDroppedFiles, handleDropWhileBusy, handleTryDemo, handleDismissDemo, handleForgetVisit, handleLensChange }
+  async function handleLensChange(lens: LensId) {
+    setActiveLens(lens)
+    if (lens !== 'tax-us' || tax.taxResults) return
+    if (exampleTax.current) tax.adopt(exampleTax.current(cat.allTransactions))
+    else if (apiKey) await handleTaxRun(apiKey)
+  }
+
+  return { handleDroppedFiles, handleDropWhileBusy, handleTryDemo, handleDismissDemo, handleForgetVisit, handleLensChange, handleTaxRun }
 }

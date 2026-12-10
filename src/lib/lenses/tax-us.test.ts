@@ -52,7 +52,7 @@ describe('taxCategorize', () => {
     })
 
     await expect(taxCategorize([makeTx({ id: 'tx-1', description: 'ZQXV KIOSK' })], 'test-key', undefined, controller.signal)).rejects.toThrow(/cancelled/)
-    expect(getTaxCached('ZQXV KIOSK', 50)).toBeNull()
+    expect(getTaxCached('ZQXV KIOSK', 50, 'debit')).toBeNull()
   })
 
   it('parses a well-formed tax response', async () => {
@@ -219,5 +219,22 @@ describe('taxCategorize', () => {
     expect(sent).toContain('NORTHWIND RO 27')
     expect(sent).not.toContain('ALEX DOE')
     expect(sent).not.toContain('XXXXX1234')
+  })
+
+  it('sends each row\'s description, amount and which way the money moved, and keeps answers apart by it', async () => {
+    const mockCreate = await getMockCreate()
+    mockCreate.mockImplementation(async (params: { messages: Array<{ content: string }> }) => {
+      const items = JSON.parse(params.messages[0].content) as Array<{ id: string; type: string }>
+      return { content: [{ type: 'text', text: JSON.stringify(items.map(({ id, type }) => ({ id, taxArea: type === 'credit' ? 'schedule-se' : 'schedule-c', ambiguous: false }))) }] }
+    })
+    const paid = makeTx({ id: 'paid', description: 'ZQXV STUDIO', amount: 40, holder: 'Card ending 1234', balanceCents: 99 })
+    const refunded = makeTx({ id: 'refunded', description: 'ZQXV STUDIO', amount: 40, type: 'credit' })
+    expect(await taxCategorize([paid], 'test-key')).toEqual([{ id: 'paid', taxArea: 'schedule-c', ambiguous: false }])
+    expect(JSON.parse(mockCreate.mock.calls[0][0].messages[0].content)).toEqual([
+      { id: 'paid', description: 'ZQXV STUDIO', amount: 40, type: 'debit' },
+    ])
+    // The same store and amount, the other way: not the purchase's cached answer
+    expect(await taxCategorize([refunded], 'test-key')).toEqual([{ id: 'refunded', taxArea: 'schedule-se', ambiguous: false }])
+    expect(mockCreate).toHaveBeenCalledTimes(2)
   })
 })
