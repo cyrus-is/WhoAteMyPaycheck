@@ -3,14 +3,20 @@ import { EXPENSE_CATEGORIES } from './types'
 import type {
   Budget,
   BudgetLine,
+  BudgetLineType,
   BudgetComparison,
   BudgetComparisonResult,
+  RecurringMerchant,
 } from './budget-types'
-import { detectRecurring, monthlyEquivalent } from './recurring'
-import { normalizeVendorName, normalizeSource, isMerchantCredit } from './normalize'
+import { monthlyEquivalent } from './recurring'
+import { normalizeSource, isMerchantCredit } from './normalize'
 import { displayCategory } from './classification'
-import { localIso, monthKey, spendingAmount } from './spending'
+import { localIso, monthKey, spendingAmount, toCents } from './spending'
 import { formatMoney } from './money'
+import { budgetStores } from './budgetStores'
+import type { BudgetStores } from './budgetStores'
+import { categoryKeys, pickedType } from './storeTypes'
+import type { StoreTypes } from './storeTypes'
 
 // ── Helpers ────────────────────────────────────────────────────────────────
 
@@ -82,6 +88,66 @@ function monthlyTotals(transactions: Transaction[]): Map<string, number> {
   return new Map([...byMonth].filter(([key]) => spentIn.has(key)).map(([key, net]) => [key, Math.max(0, net)]))
 }
 
+/**
+ * What rows come to per month they were charged in: their net spending in those months (as
+ * monthlyTotals counts it) over the number of months. A store's monthly figure, made a monthly line.
+ */
+function perMonthCharged(transactions: Transaction[]): number {
+  return mean([...monthlyTotals(transactions).values()])
+}
+
+/** The category most of the rows have; the first one's, of those with as many */
+function mostCommonCategory(transactions: Transaction[]): string {
+  const counts = new Map<string, number>()
+  for (const tx of transactions) counts.set(tx.category, (counts.get(tx.category) ?? 0) + 1)
+  return [...counts].sort((a, b) => b[1] - a[1])[0][0]
+}
+
+/** What rows spent, net: debits, less refunds */
+function netSpending(transactions: Transaction[]): number {
+  return transactions.reduce((s, tx) => s + spendingAmount(tx, tx.category), 0)
+}
+
+const ONE_TIME_NOTE = ' — excluded from monthly budget'
+
+/** The note on a one-time line: what its rows came to, left out of the monthly budget */
+function oneTimeNote(transactions: Transaction[]): string {
+  return `${formatMoney(netSpending(transactions), { cents: false })}${ONE_TIME_NOTE}`
+}
+
+/** A store's one-time line: what its rows came to, in its note, and nothing in the monthly budget */
+function oneTimeLine(category: string, merchant: string, transactions: Transaction[]): BudgetLine {
+  return { category, merchant, type: 'one-time', amount: 0, notes: oneTimeNote(transactions) }
+}
+
+/** Whether a note is the app's own on a one-time line ("$1,250 — excluded from monthly budget"), not one the user wrote */
+export function isOneTimeNote(notes: string): boolean {
+  return notes.endsWith(ONE_TIME_NOTE) && /^\S+$/.test(notes.slice(0, -ONE_TIME_NOTE.length))
+}
+
+/**
+ * A store's own line in `type`: the one way it is worked out, as a budget is made and as a line's
+ * type is changed (retypeLine). In the category most of its rows are in, or a recurring merchant's.
+ * One-time sets it aside. A recurring merchant (`recurring`) is budgeted what it costs a month at
+ * its cadence (monthlyEquivalent), in any monthly type: a $300 quarterly bill is $100. Any other
+ * store: as a Monthly bill, what it came to per month it was charged (perMonthCharged); as Varies
+ * or Flexible, its total over the budget's `months`, so a purchase made once isn't budgeted every
+ * month.
+ */
+function storeLine(store: string, rows: Transaction[], type: BudgetLineType, months: number, recurring?: RecurringMerchant): BudgetLine {
+  const category = recurring?.category ?? mostCommonCategory(rows)
+  if (type === 'one-time') return oneTimeLine(category, store, rows)
+  const amount = recurring ? monthlyEquivalent(recurring)
+    : type === 'fixed' ? perMonthCharged(rows)
+    : netSpending(rows) / months
+  return { category, merchant: store, type, amount: toCents(Math.max(0, amount)), notes: '' }
+}
+
+/** The monthly total of expense lines: one-time lines are left out */
+export function expenseTotal(lines: BudgetLine[]): number {
+  return toCents(lines.filter((l) => l.type !== 'one-time').reduce((s, l) => s + l.amount, 0))
+}
+
 /** Sources normalizeSource gives that aren't income. */
 const NON_INCOME_SOURCES = new Set(['Refunds', 'Peer Transfer'])
 
@@ -132,13 +198,19 @@ export function budgetOverlay(budget: Budget, months: number): Record<string, nu
 /**
  * Generate a monthly budget from a set of categorized transactions.
  *
+ * A line the user picked a type for (`picks`) is in that type. A store picked a type that isn't a
+ * recurring merchant gets a line of its own (storeLine), and its purchases leave their categories'
+ * Flexible lines. A category picked One-time has its Flexible line set aside.
+ *
  * @param transactions  All categorized transactions (should cover ≥1 month)
  * @param sourceRange   The date range represented by the transactions
+ * @param picks         The types the user picked for lines (storeTypes.ts)
  * @returns             A Budget document ready for display, editing, and export
  */
 export function generateBudget(
   transactions: Transaction[],
   sourceRange: { start: string; end: string },
+  picks: StoreTypes = {},
 ): Budget {
   const numMonths = countMonths(sourceRange.start, sourceRange.end)
 
@@ -171,107 +243,9 @@ export function generateBudget(
     return b.amount - a.amount
   })
 
-  // ── Detect recurring merchants ─────────────────────────────────────────────
-  const recurringMerchants = detectRecurring(transactions)
-  const recurringMerchantNames = new Set(recurringMerchants.map((r) => r.merchant))
-
-  // ── Expense lines ─────────────────────────────────────────────────────────
-  // Debits and refunds (expense-category credits), which net against their category
-  const expenseTransactions = transactions.filter((tx) => spendingAmount(tx, tx.category) !== 0)
-
-  // Fixed and variable-predictable lines from recurring detection
-  const expenseLines: BudgetLine[] = []
-
-  for (const recurring of recurringMerchants) {
-    const monthlyAmount = monthlyEquivalent(recurring)
-
-    expenseLines.push({
-      category: recurring.category,
-      merchant: recurring.merchant,
-      type: recurring.type,
-      amount: Math.round(monthlyAmount * 100) / 100,
-      notes: '',
-    })
-  }
-
-  // Category-level variable-discretionary lines:
-  // sum transactions NOT already covered by a recurring merchant, group by category
-  const remainderByCategory = new Map<string, Transaction[]>()
-  for (const tx of expenseTransactions) {
-    const merchant = normalizeVendorName(tx.description)
-    if (recurringMerchantNames.has(merchant)) continue  // already in recurring lines
-    if (!EXPENSE_CATEGORIES.has(tx.category)) continue
-
-    if (!remainderByCategory.has(tx.category)) remainderByCategory.set(tx.category, [])
-    remainderByCategory.get(tx.category)!.push(tx)
-  }
-
-  // One-time detection: merchants with 1–2 occurrences AND amount > 2× category median
-  // We compute the category median first, then flag outliers.
-  for (const [category, categoryTxns] of remainderByCategory) {
-    // Monthly totals for median calculation
-    const monthMap = monthlyTotals(categoryTxns)
-    const monthValues = [...monthMap.values()]
-    const categoryMedian = median(monthValues)
-
-    // Group remaining txns by merchant to find one-timers
-    const byMerchant = new Map<string, Transaction[]>()
-    for (const tx of categoryTxns) {
-      const m = normalizeVendorName(tx.description)
-      if (!byMerchant.has(m)) byMerchant.set(m, [])
-      byMerchant.get(m)!.push(tx)
-    }
-
-    // Merchants with 1–2 purchases AND net total > 2× category median → one-time; refunds aren't purchases
-    const oneTimeMerchants = new Set<string>()
-    for (const [merchant, merchantTxns] of byMerchant) {
-      const total = merchantTxns.reduce((s, tx) => s + spendingAmount(tx, tx.category), 0)
-      const purchases = merchantTxns.filter((tx) => tx.type === 'debit').length
-      if (purchases <= 2 && total > 2 * categoryMedian && categoryMedian > 0) {
-        oneTimeMerchants.add(merchant)
-        expenseLines.push({
-          category,
-          merchant,
-          type: 'one-time',
-          amount: 0,
-          notes: `${formatMoney(total, { cents: false })} — excluded from monthly budget`,
-        })
-      }
-    }
-
-    // Budget amount = median of monthly totals of the non-one-time transactions
-    const regularTxns = categoryTxns.filter(
-      (tx) => !oneTimeMerchants.has(normalizeVendorName(tx.description)),
-    )
-    if (regularTxns.length === 0) continue
-
-    const regularMonthMap = monthlyTotals(regularTxns)
-    const regularMonthValues = [...regularMonthMap.values()]
-    const budgetAmount = median(regularMonthValues)
-    if (budgetAmount <= 0) continue
-
-    expenseLines.push({
-      category,
-      type: 'variable-discretionary',
-      amount: Math.round(budgetAmount * 100) / 100,
-      notes: '',
-    })
-  }
-
-  // Sort expense lines: fixed → variable-predictable → variable-discretionary → one-time, then by amount desc within type
-  const typeOrder: Record<string, number> = {
-    'fixed': 0, 'variable-predictable': 1, 'variable-discretionary': 2, 'one-time': 3,
-  }
-  expenseLines.sort((a, b) => {
-    const typeSort = (typeOrder[a.type] ?? 4) - (typeOrder[b.type] ?? 4)
-    if (typeSort !== 0) return typeSort
-    return b.amount - a.amount
-  })
+  const expenseLines = budgetExpenses(budgetStores(transactions), numMonths, picks)
 
   const totalIncome = incomeLines.reduce((s, l) => s + l.amount, 0)
-  const totalExpenses = expenseLines
-    .filter((l) => l.type !== 'one-time')
-    .reduce((s, l) => s + l.amount, 0)
 
   // Generate a name from the date range
   const startLabel = formatMonthLabel(sourceRange.start)
@@ -286,8 +260,107 @@ export function generateBudget(
     income: incomeLines,
     expenses: expenseLines,
     totalIncome: Math.round(totalIncome * 100) / 100,
-    totalExpenses: Math.round(totalExpenses * 100) / 100,
+    totalExpenses: expenseTotal(expenseLines),
   }
+}
+
+/**
+ * A budget's expense lines, made from its rows' stores (budgetStores) over `months`, in the types
+ * picked for them (`picks`): generateBudget's, and what retypeLine works a changed line out from.
+ */
+export function budgetExpenses(stores: BudgetStores, months: number, picks: StoreTypes): BudgetLine[] {
+  // Each row with spending (debits, and refunds, which net against their category), by its store
+  const { recurring, storeOf, keysOf } = stores
+  const rowsAt = new Map<string, Transaction[]>()
+  for (const [tx, store] of storeOf) {
+    const rows = rowsAt.get(store)
+    if (rows) rows.push(tx)
+    else rowsAt.set(store, [tx])
+  }
+
+  // Lines from recurring detection, in the type found, or the type picked for the store
+  const expenseLines: BudgetLine[] = []
+  for (const r of recurring) {
+    const type = pickedType(picks, keysOf.get(r.merchant)!) ?? r.type
+    expenseLines.push(storeLine(r.merchant, rowsAt.get(r.merchant) ?? [], type, months, r))
+  }
+
+  // The stores with lines of their own: the recurring merchants, and the stores picked a type
+  const ownLine = new Set(recurring.map((r) => r.merchant))
+  for (const [store, rows] of rowsAt) {
+    if (ownLine.has(store)) continue
+    const picked = pickedType(picks, keysOf.get(store)!)
+    const spent = rows.filter((tx) => EXPENSE_CATEGORIES.has(tx.category))
+    // A store with only refunds here has no purchases to budget: they stay with their category
+    if (picked === undefined || !spent.some((tx) => tx.type === 'debit')) continue
+    ownLine.add(store)
+    expenseLines.push(storeLine(store, spent, picked, months))
+  }
+
+  // Category-level variable-discretionary lines:
+  // sum transactions NOT already covered by a store's own line, group by category
+  const remainderByCategory = new Map<string, Transaction[]>()
+  for (const [tx, store] of storeOf) {
+    if (ownLine.has(store)) continue  // already in its store's line
+    if (!EXPENSE_CATEGORIES.has(tx.category)) continue
+
+    if (!remainderByCategory.has(tx.category)) remainderByCategory.set(tx.category, [])
+    remainderByCategory.get(tx.category)!.push(tx)
+  }
+
+  // One-time detection: stores with 1–2 purchases AND amount > 2× category median
+  // We compute the category median first, then flag outliers.
+  for (const [category, categoryTxns] of remainderByCategory) {
+    // Monthly totals for median calculation
+    const monthMap = monthlyTotals(categoryTxns)
+    const monthValues = [...monthMap.values()]
+    const categoryMedian = median(monthValues)
+
+    // Group remaining txns by store (every spelling of one store together) to find one-timers
+    const byMerchant = new Map<string, Transaction[]>()
+    for (const tx of categoryTxns) {
+      const m = storeOf.get(tx)!
+      if (!byMerchant.has(m)) byMerchant.set(m, [])
+      byMerchant.get(m)!.push(tx)
+    }
+
+    // Stores with 1–2 purchases AND net total > 2× category median → one-time; refunds aren't purchases
+    const oneTimeMerchants = new Set<string>()
+    for (const [merchant, merchantTxns] of byMerchant) {
+      const total = netSpending(merchantTxns)
+      const purchases = merchantTxns.filter((tx) => tx.type === 'debit').length
+      if (purchases <= 2 && total > 2 * categoryMedian && categoryMedian > 0) {
+        oneTimeMerchants.add(merchant)
+        expenseLines.push(oneTimeLine(category, merchant, merchantTxns))
+      }
+    }
+
+    // Budget amount = median of monthly totals of the non-one-time transactions
+    const regularTxns = categoryTxns.filter((tx) => !oneTimeMerchants.has(storeOf.get(tx)!))
+    if (regularTxns.length === 0) continue
+
+    const regularMonthMap = monthlyTotals(regularTxns)
+    const regularMonthValues = [...regularMonthMap.values()]
+    const budgetAmount = median(regularMonthValues)
+    if (budgetAmount <= 0) continue
+
+    // In the type picked for the category's line, if one was: One-time sets it aside
+    const picked = pickedType(picks, categoryKeys(category))
+    expenseLines.push(picked === 'one-time'
+      ? { category, type: 'one-time', amount: 0, notes: oneTimeNote(regularTxns) }
+      : { category, type: picked ?? 'variable-discretionary', amount: toCents(budgetAmount), notes: '' })
+  }
+
+  // Sort expense lines: fixed → variable-predictable → variable-discretionary → one-time, then by amount desc within type
+  const typeOrder: Record<string, number> = {
+    'fixed': 0, 'variable-predictable': 1, 'variable-discretionary': 2, 'one-time': 3,
+  }
+  expenseLines.sort((a, b) => {
+    const typeSort = (typeOrder[a.type] ?? 4) - (typeOrder[b.type] ?? 4)
+    if (typeSort !== 0) return typeSort
+    return b.amount - a.amount
+  })
+  return expenseLines
 }
 
 function formatMonthLabel(iso: string): string {
