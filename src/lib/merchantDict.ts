@@ -71,12 +71,12 @@ export function isMerchantDictLoaded(): boolean {
   return dictIndex !== null
 }
 
-// A raw description's trailing/leading "*" (e.g. "UBER* PENDING", "PAYPAL *DUNKIN" already
-// has its processor prefix stripped by normalizeMerchant, but a merchant's *own* asterisk
-// usage — "UBER*", "*TRIP" — is not a recognized processor prefix and survives) would
-// otherwise break exact token equality against a clean dictionary entry.
-function stripAsterisks(token: string): string {
-  return token.replace(/^\*+|\*+$/g, '')
+// A merchant's *own* asterisk usage ("UBER* PENDING", "UBER *TRIP", "UBER EATS*RAMEN NAGI") is
+// not a recognized processor prefix ("PAYPAL *DUNKIN" already has its prefix stripped by
+// normalizeMerchant), so it survives. It separates words as a space does: "EATS*RAMEN" kept
+// whole would never equal the "EATS" of "UBER EATS", and the bare "UBER" fallback would win.
+function splitOnAsterisks(tokens: string[]): string[] {
+  return tokens.flatMap((token) => token.split('*')).filter((token) => token !== '')
 }
 
 function tokensMatchAt(tokens: string[], start: number, entryTokens: string[]): boolean {
@@ -111,7 +111,7 @@ export function classifyByDictionary(
   const { tokens } = normalizeMerchant(rawDescription)
   if (tokens.length === 0) return null
 
-  const cleaned = tokens.map(stripAsterisks)
+  const cleaned = splitOnAsterisks(tokens)
 
   for (let i = 0; i < cleaned.length; i++) {
     const candidates = dictIndex[cleaned[i]]

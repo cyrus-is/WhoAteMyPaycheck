@@ -204,7 +204,8 @@ const DINING: MerchantRule[] = [
   // --- Food Delivery ---
   { name: 'DoorDash',             pattern: /DOORDASH|DOOR\s*DASH/i,                         category: 'Dining', subcategory: 'Food Delivery' },
   { name: 'GrubHub',              pattern: /GRUBHUB|GRUB\s*HUB|SEAMLESS/i,                  category: 'Dining', subcategory: 'Food Delivery' },
-  { name: 'Uber Eats',            pattern: /UBER\s*EAT|UBEREATS/i,                          category: 'Dining', subcategory: 'Food Delivery' },
+  // "UBER EATS", "UBEREATS", and with Uber's own asterisk: "UBER *EATS", "UBER* EATS PENDING"
+  { name: 'Uber Eats',            pattern: /UBER\s*\*?\s*EAT/i,                             category: 'Dining', subcategory: 'Food Delivery' },
   { name: 'Postmates',            pattern: /POSTMATES/i,                                    category: 'Dining', subcategory: 'Food Delivery' },
   { name: 'Deliveroo',            pattern: /\bDELIVEROO\b/i,                               category: 'Dining', subcategory: 'Food Delivery' },
   { name: 'Just Eat',             pattern: /JUST\s*EAT/i,                                  category: 'Dining', subcategory: 'Food Delivery' },
@@ -354,8 +355,10 @@ const SHOPPING: MerchantRule[] = [
   { name: 'Williams-Sonoma',      pattern: /WILLIAMS[\s-]*SONOMA/i,                         category: 'Shopping', subcategory: 'Department Store' },
 
   // --- Pet ---
-  { name: 'Petco',                pattern: /\bPETCO\b/i,                                    category: 'Shopping', subcategory: 'Online Retail' },
-  { name: 'PetSmart',             pattern: /PETSMART/i,                                     category: 'Shopping', subcategory: 'Online Retail' },
+  // Petco and PetSmart are stores (grooming, too), not online retail; no Shopping subcategory
+  // fits, so they take the category's own name, as categorize.ts's taxonomy allows
+  { name: 'Petco',                pattern: /\bPETCO\b/i,                                    category: 'Shopping', subcategory: 'Shopping' },
+  { name: 'PetSmart',             pattern: /PETSMART/i,                                     category: 'Shopping', subcategory: 'Shopping' },
   { name: 'Chewy',                pattern: /\bCHEWY\b/i,                                    category: 'Shopping', subcategory: 'Online Retail' },
 
   // --- Home Improvement ---

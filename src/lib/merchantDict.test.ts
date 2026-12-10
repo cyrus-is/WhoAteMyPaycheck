@@ -51,8 +51,14 @@ describe('merchantDict', () => {
       expect(classifyByDictionary('COSTCO WHSE GAS #0552')).toEqual({ category: 'Transport', subcategory: 'Gas Station' })
     })
 
-    it('strips a merchant-attached leading/trailing asterisk before matching', () => {
+    it("reads a merchant's own asterisk as a space, so an Uber Eats order isn't taken for a ride", () => {
       expect(classifyByDictionary('UBER* TRIP')).toEqual({ category: 'Transport', subcategory: 'Rideshare' })
+      expect(classifyByDictionary('UBER *TRIP')).toEqual({ category: 'Transport', subcategory: 'Rideshare' })
+      // "EATS*PIZZA" was one token, so only the bare "UBER" entry matched
+      expect(classifyByDictionary('UBER EATS*PIZZA DELIVERY')).toEqual({ category: 'Dining', subcategory: 'Food Delivery' })
+      expect(classifyByDictionary('UBER EATS*THAI KITCHEN #12')).toEqual({ category: 'Dining', subcategory: 'Food Delivery' })
+      expect(classifyByDictionary('UBER *EATS')).toEqual({ category: 'Dining', subcategory: 'Food Delivery' })
+      expect(classifyByDictionary('UBER* EATS PENDING')).toEqual({ category: 'Dining', subcategory: 'Food Delivery' })
     })
 
     it('never fires on the §1.4a adversarial probes (bare ambiguous words are excluded)', () => {
