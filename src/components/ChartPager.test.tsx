@@ -60,6 +60,40 @@ describe('ChartPager', () => {
     expect(screen.getByRole('button', { name: 'In and out' })).toHaveAttribute('aria-current', 'true')
   })
 
+  it('keeps to the page a button goes to while the strip scrolls there, through the pages it starts from and passes', () => {
+    const three = [...pages, { name: 'A third', chart: <p>The third chart</p> }]
+    render(<ChartPager pages={three} />)
+    const strip = swipeTo(0)
+    Object.defineProperty(strip, 'scrollTo', { configurable: true, value: vi.fn() })
+    const button = (name: string) => screen.getByRole('button', { name })
+    fireEvent.click(button('A third'))
+    // Still all but resting on the first page, on the second as it passes, then between pages
+    for (const left of [4, 360, 500]) {
+      swipeTo(left)
+      expect(button('A third')).toHaveAttribute('aria-current', 'true')
+    }
+    swipeTo(720)
+    expect(button('A third')).toHaveAttribute('aria-current', 'true')
+    // There, a swipe moves it again
+    swipeTo(360)
+    expect(button("What's in each")).toHaveAttribute('aria-current', 'true')
+    // A button for the page in view doesn't scroll, so a swipe after it moves it at once
+    fireEvent.click(button("What's in each"))
+    swipeTo(0)
+    expect(button('In and out')).toHaveAttribute('aria-current', 'true')
+  })
+
+  it('follows a swipe that takes over from a button on the way', () => {
+    render(<ChartPager pages={pages} />)
+    const strip = swipeTo(0)
+    Object.defineProperty(strip, 'scrollTo', { configurable: true, value: vi.fn() })
+    fireEvent.click(screen.getByRole('button', { name: "What's in each" }))
+    swipeTo(120)
+    fireEvent.touchStart(strip)
+    swipeTo(0)
+    expect(screen.getByRole('button', { name: 'In and out' })).toHaveAttribute('aria-current', 'true')
+  })
+
   it('is as tall as the page in view', () => {
     const observers: (() => void)[] = []
     vi.stubGlobal('ResizeObserver', class {

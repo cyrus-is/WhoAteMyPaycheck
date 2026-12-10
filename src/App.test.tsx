@@ -843,6 +843,26 @@ describe('App — the results: totals, controls and tabs', () => {
     expect(scrolled).toEqual([])
   })
 
+  it("stops listing a part's rows once Expand all is off and the part isn't drawn, and keeps listing a category's", async () => {
+    const { container } = render(<App />)
+    await dropFile(container, loadSampleFile('chase-checking.csv'))
+    await findFilesButton(1)
+    const expandAll = screen.getByRole('button', { name: 'Expand all' })
+    const stop = () => screen.queryByRole('button', { name: /^Stop showing only / })
+    fireEvent.click(expandAll)
+    const part = screen.getAllByRole('button', { name: /^List the \d+ transactions? in [^:]+: / })[0]
+    const category = part.getAttribute('aria-label')!.match(/ in ([^:]+): /)![1]
+    fireEvent.click(part)
+    expect(stop()).toBeInTheDocument()
+    fireEvent.click(expandAll)
+    expect(stop()).toBeNull()
+
+    fireEvent.click(expandAll)
+    fireEvent.click(screen.getByRole('button', { name: new RegExp(`^List the \\d+ transactions? in ${category}$`) }))
+    fireEvent.click(expandAll)
+    expect(screen.getByRole('button', { name: `Stop showing only ${category}` })).toBeInTheDocument()
+  })
+
   it('moves between the tabs from the keyboard, keeping each as it was left', async () => {
     const { container } = render(<App />)
     await dropFile(container, loadSampleFile('chase-checking.csv'))

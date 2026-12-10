@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 
 /** A page of the pager: what its button says, and what it shows */
@@ -30,23 +30,40 @@ export function ChartPager({ pages }: ChartPagerProps) {
     return () => observer.disconnect()
   }, [strip])
 
+  // The page a button went to, while the strip scrolls there: until it comes to rest on it, the
+  // pages it starts from and passes aren't the page in view. A swipe or a key takes over from it
+  const going = useRef<number | null>(null)
+
   // The page in view once the strip rests on it, not each one it passes on the way
   const onScroll = () => {
     if (!strip || strip.clientWidth === 0) return
     const at = strip.scrollLeft / strip.clientWidth
     const page = Math.round(at)
-    if (Math.abs(at - page) < 0.05 && page !== current) setCurrent(page)
+    if (Math.abs(at - page) >= 0.05) return
+    if (going.current !== null) {
+      if (page === going.current) going.current = null
+      return
+    }
+    if (page !== current) setCurrent(page)
   }
 
   const go = (page: number) => {
     setCurrent(page)
+    if (!strip?.scrollTo) return
+    const left = page * strip.clientWidth
+    // Already there, it doesn't scroll, so there's nothing to wait for
+    going.current = Math.abs(strip.scrollLeft - left) < 1 ? null : page
     const still = window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches ?? false
-    strip?.scrollTo?.({ left: page * strip.clientWidth, behavior: still ? 'auto' : 'smooth' })
+    strip.scrollTo({ left, behavior: still ? 'auto' : 'smooth' })
+  }
+  const takeOver = () => {
+    going.current = null
   }
 
   return (
     <div className="chart-pager">
-      <div className="chart-pager__strip" ref={setStrip} onScroll={onScroll} style={{ height: heights[current] || undefined }}>
+      <div className="chart-pager__strip" ref={setStrip} onScroll={onScroll} onTouchStart={takeOver} onWheel={takeOver} onKeyDown={takeOver}
+        style={{ height: heights[current] || undefined }}>
         {pages.map((page) => (
           <div key={page.name} className="chart-pager__page" role="group" aria-label={page.name}>{page.chart}</div>
         ))}

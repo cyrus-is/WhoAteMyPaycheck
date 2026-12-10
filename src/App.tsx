@@ -116,7 +116,7 @@ export function App({ saved = NOTHING_KEPT }: AppProps) {
     () => { setShowHowItWorks(false); actions.handleDropWhileBusy() },
   )
 
-  const { data: sankeyData, split, drawn, empty: sankeyIsEmpty, spendingCategories, expanded, toggle, totals, taxResults } = useChart({
+  const { data: sankeyData, results, drawn, empty: sankeyIsEmpty, spendingCategories, expanded, toggle, totals, taxResults } = useChart({
     loaded: cat.allTransactions.length > 0, rows: filteredTransactions, overrides: cat.overrides, lens: activeLens,
     hidden: hiddenCategories, tax, subcategories: cat.subcategories,
   })
@@ -227,7 +227,7 @@ export function App({ saved = NOTHING_KEPT }: AppProps) {
           // On a phone, Where it went is two pages swiped between
           sankeyData && (
             <ErrorBoundary>
-              <ResultsView data={sankeyData} split={split} {...chartClicks}
+              <ResultsView data={sankeyData} {...results} {...chartClicks}
                 budgetOverlay={people.person === null ? budget.budgetOverlayMap : undefined} />
             </ErrorBoundary>
           )

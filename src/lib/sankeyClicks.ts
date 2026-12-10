@@ -1,5 +1,5 @@
-import type { ChartPick } from '../lib/sankey'
-import { UNSORTED } from '../lib/classification'
+import type { ChartPick } from './sankey'
+import { UNSORTED } from './classification'
 
 /** The node of everything not sorted yet, which onSort sorts */
 const SORTABLE = `cat:${UNSORTED}`

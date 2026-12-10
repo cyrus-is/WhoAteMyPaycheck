@@ -18,8 +18,8 @@ export function useElementWidth(el: HTMLElement | null): number | null {
 
 /**
  * How narrow the page's parts lay themselves out as on a phone below: the chart at its real width
- * (SankeyChart.tsx), the results as a list first (ResultsView.tsx), and the table's rows one under
- * another (TransactionTable.tsx)
+ * (SankeyChart.tsx), Where it went as two pages (ResultsView.tsx, measured by useChart), and the
+ * table's rows one under another (TransactionTable.tsx)
  */
 export const COMPACT_BELOW = 600
 

@@ -1,8 +1,11 @@
 import { afterEach, describe, it, expect, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import '@testing-library/jest-dom/vitest'
+import { useState } from 'react'
+import type { ComponentProps } from 'react'
 import { ResultsView } from './ResultsView'
-import { buildSankeyData } from '../lib/sankey'
+import { buildSankeyData, partsOnly, withoutParts } from '../lib/sankey'
+import type { SankeyData } from '../lib/sankey'
 import { essentialsGroups } from '../lib/lenses/essentials'
 import type { Transaction } from '../lib/types'
 
@@ -26,38 +29,42 @@ const rows = [
   tx('Other', '', 300),
 ]
 
-/** A window as narrow as a phone's, or not, as matchMedia answers for it before anything is measured */
-function windowNarrow(narrow: boolean) {
-  vi.stubGlobal('matchMedia', (query: string) => ({ matches: narrow && query === '(max-width: 599px)', media: query }))
+type Given = Omit<ComponentProps<typeof ResultsView>, 'expandAll' | 'onExpandAll' | 'place'>
+
+/** ResultsView as App gives it what useChart has: Expand all off to start, and turned on and off */
+function Results(props: Given) {
+  const [expandAll, setExpandAll] = useState(false)
+  return <ResultsView {...props} expandAll={expandAll} onExpandAll={() => setExpandAll(!expandAll)} place={() => {}} />
 }
 
-/** Where it went as App gives it: the chart with `expand` opened, and every category opened */
-function renderSpending(expand: string | null = null, chartRows = rows) {
+/** Where it went with every category opened, whole and as a phone's pages, as useChart gives it */
+function splitOf(whole: SankeyData) {
+  return { whole, inAndOut: withoutParts(whole), inEach: partsOnly(whole) }
+}
+
+/** Where it went, as wide as a phone (`compact`) or wider: the chart with `expand` opened */
+function renderSpending(compact: boolean, expand: string | null = null, chartRows = rows) {
   const handlers = { onSelect: vi.fn(), onToggle: vi.fn(), onSort: vi.fn() }
-  render(<ResultsView data={buildSankeyData(chartRows, {}, { expand })} split={buildSankeyData(chartRows, {}, { split: true })} {...handlers} />)
+  render(<Results data={buildSankeyData(chartRows, {}, { expand })} split={splitOf(buildSankeyData(chartRows, {}, { split: true }))} compact={compact} {...handlers} />)
   return handlers
 }
 
 /** Needs and wants, which has no Expand all: Easy Cut opens into Dining and Entertainment */
-function renderGroups() {
+function renderGroups(compact: boolean) {
   const handlers = { onSelect: vi.fn(), onToggle: vi.fn(), onSort: vi.fn() }
   const grouped = [...rows, tx('Entertainment', '', 12)]
-  render(<ResultsView data={buildSankeyData(grouped, {}, { groups: essentialsGroups(grouped, {}) })} split={null} {...handlers} />)
+  render(<Results data={buildSankeyData(grouped, {}, { groups: essentialsGroups(grouped, {}) })} split={null} compact={compact} {...handlers} />)
   return handlers
 }
 
 const node = (name: string, root: HTMLElement = document.body) => within(root).getByRole('button', { name })
 const flowInto = (label: string) => [...document.querySelectorAll('svg path')].find((p) => p.textContent?.startsWith(`Income → ${label}\n`))!
 
-afterEach(() => {
-  cleanup()
-  vi.unstubAllGlobals()
-})
+afterEach(cleanup)
 
 describe('ResultsView on a wide screen', () => {
   it('opens one category at a time from its node or its stream, as on main, with Expand all off', () => {
-    windowNarrow(false)
-    const { onToggle, onSelect } = renderSpending()
+    const { onToggle, onSelect } = renderSpending(false)
     expect(node('Expand all')).toHaveAttribute('aria-pressed', 'false')
     fireEvent.click(node("Show what's in Housing"))
     expect(onToggle).toHaveBeenLastCalledWith('cat:Housing')
@@ -69,8 +76,7 @@ describe('ResultsView on a wide screen', () => {
   })
 
   it('draws every category opened at once with Expand all, where a click lists rows and closes nothing', () => {
-    windowNarrow(false)
-    const { onToggle, onSelect } = renderSpending()
+    const { onToggle, onSelect } = renderSpending(false)
     fireEvent.click(node('Expand all'))
     expect(node('Expand all')).toHaveAttribute('aria-pressed', 'true')
     expect(screen.queryByRole('button', { name: /^(Show|Hide) what's in/ })).toBeNull()
@@ -93,11 +99,10 @@ describe('ResultsView on a wide screen', () => {
   })
 
   it('offers no Expand all where no category has parts, nor in the other views', () => {
-    windowNarrow(false)
-    renderSpending(null, rows.filter((row) => !['Housing', 'Dining'].includes(row.category)))
+    renderSpending(false, null, rows.filter((row) => !['Housing', 'Dining'].includes(row.category)))
     expect(screen.queryByRole('button', { name: 'Expand all' })).toBeNull()
     cleanup()
-    renderGroups()
+    renderGroups(false)
     expect(screen.queryByRole('button', { name: 'Expand all' })).toBeNull()
     expect(document.body.textContent).toContain("A category also opens to show what's in it.")
   })
@@ -105,8 +110,7 @@ describe('ResultsView on a wide screen', () => {
 
 describe('ResultsView on a phone', () => {
   it('shows what came in and went out first, then what is in each category a page over', () => {
-    windowNarrow(true)
-    renderSpending()
+    renderSpending(true)
     const [first, second] = screen.getAllByRole('button', { name: /^(In and out|What's in each)$/ })
     expect(first).toHaveTextContent('In and out')
     expect(first).toHaveAttribute('aria-current', 'true')
@@ -124,8 +128,7 @@ describe('ResultsView on a phone', () => {
   })
 
   it("lists a category's rows from a tap rather than opening it, a part's from the second page, and sorts what's not sorted yet", () => {
-    windowNarrow(true)
-    const { onSelect, onToggle, onSort } = renderSpending()
+    const { onSelect, onToggle, onSort } = renderSpending(true)
     const inAndOut = screen.getByRole('group', { name: 'In and out' })
     fireEvent.click(node('List the 2 transactions in Housing', inAndOut))
     expect(onSelect).toHaveBeenLastCalledWith({ source: 'cat:Housing' })
@@ -139,17 +142,15 @@ describe('ResultsView on a phone', () => {
   })
 
   it('draws a category opened on a wider screen closed, on the first page', () => {
-    windowNarrow(true)
-    renderSpending('cat:Housing')
+    renderSpending(true, 'cat:Housing')
     expect(screen.getByRole('group', { name: 'In and out' }).textContent).not.toMatch(/Rent\/Mortgage/)
   })
 
   it('has no pages where no category has parts, nor in the other views, where a tap opens a group', () => {
-    windowNarrow(true)
-    renderSpending(null, rows.filter((row) => !['Housing', 'Dining'].includes(row.category)))
+    renderSpending(true, null, rows.filter((row) => !['Housing', 'Dining'].includes(row.category)))
     expect(screen.queryByRole('button', { name: 'In and out' })).toBeNull()
     cleanup()
-    const { onToggle } = renderGroups()
+    const { onToggle } = renderGroups(true)
     expect(screen.queryByRole('button', { name: 'In and out' })).toBeNull()
     fireEvent.click(node("Show what's in Easy Cut"))
     expect(onToggle).toHaveBeenLastCalledWith('cat:Easy Cut')
