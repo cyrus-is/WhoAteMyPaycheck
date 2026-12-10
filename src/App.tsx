@@ -14,7 +14,7 @@ import { TaxFlagPanel } from './components/TaxFlagPanel'
 import { BudgetPanel } from './components/BudgetPanel'
 import type { LensId } from './lib/lenses/types'
 import { ESSENTIALS_BUCKETS } from './lib/lenses/types'
-import { mapToEssentialsBucket } from './lib/lenses/essentials'
+import { essentialsGroupName } from './lib/lenses/essentials'
 import { exportTaxCSV } from './lib/lenses/export'
 import { getStoredApiKey } from './lib/apiKey'
 import { fetchDemoFile } from './lib/demoData'
@@ -228,9 +228,9 @@ export function App({ saved = NOTHING_KEPT }: AppProps) {
     }
   }, [tax, cat.allTransactions, apiKey, cat.abortRef, cat.setError, cat.setAppState])
 
-  // Essentials lens: remap each tx to its bucket
+  // Essentials lens: remap each tx to its group, by the name the chart shows
   const essentialsColors = useMemo(
-    () => Object.fromEntries(ESSENTIALS_BUCKETS.map((b) => [b.id, b.color])),
+    () => Object.fromEntries(ESSENTIALS_BUCKETS.map((b) => [b.label, b.color])),
     [],
   )
 
@@ -244,7 +244,7 @@ export function App({ saved = NOTHING_KEPT }: AppProps) {
       // isUnclassifiedDefault check routes them to the Uncategorized sink instead of
       // Other silently inflating the discretionary bucket.
       if (cat.overrides[tx.id] === undefined && isUnclassifiedDefault(tx)) continue
-      result[tx.id] = mapToEssentialsBucket(spendingCategory)
+      result[tx.id] = essentialsGroupName(spendingCategory)
     }
     return result
   }, [activeLens, filteredTransactions, cat.overrides])

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { mapToEssentialsBucket } from './essentials'
+import { essentialsGroupName, mapToEssentialsBucket } from './essentials'
 import { CATEGORIES } from '../types'
 
 describe('mapToEssentialsBucket', () => {
@@ -52,5 +52,15 @@ describe('mapToEssentialsBucket', () => {
 
   it('falls back to discretionary for unknown categories', () => {
     expect(mapToEssentialsBucket('SomeNewCategory')).toBe('discretionary')
+  })
+})
+
+describe('essentialsGroupName', () => {
+  it("names a category's group as the chart shows it, not by its id", () => {
+    expect(essentialsGroupName('Housing')).toBe('Fixed Essential')
+    expect(essentialsGroupName('Groceries')).toBe('Variable Essential')
+    expect(essentialsGroupName('Dining')).toBe('Easy Cut')
+    expect(essentialsGroupName('Travel')).toBe('Discretionary')
+    expect(essentialsGroupName('Not a category')).toBe('Discretionary')
   })
 })
