@@ -1,6 +1,6 @@
 import type { Transaction } from './types'
 import { EXPENSE_CATEGORIES } from './types'
-import { displayCategory } from './classification'
+import { displayCategory, UNSORTED } from './classification'
 
 /**
  * What a transaction adds to spending in `category`, the category it shows as (displayCategory):
@@ -17,9 +17,9 @@ export function spendingAmount(tx: Transaction, category: string): number {
  * Each category's spending as the Sankey draws it: its debits less its refunds, by the category
  * each transaction shows as (displayCategory under `overrides`). Every category with a debit or a
  * refund is listed, whatever its total; the Sankey draws those above zero. Debits' categories come
- * first, in the order of their first debit, then categories with refunds only: the order the
- * Sankey lists its category nodes in. Each total is rounded to the cent, so refunds that cancel a
- * purchase leave exactly 0, not float noise a hair above it.
+ * first, in the order of their first debit, then categories with refunds only. Each total is
+ * rounded to the cent, so refunds that cancel a purchase leave exactly 0, not float noise a hair
+ * above it.
  */
 export function spendingByCategory(transactions: Transaction[], overrides: Record<string, string>): Map<string, number> {
   const totals = new Map<string, number>()
@@ -32,9 +32,71 @@ export function spendingByCategory(transactions: Transaction[], overrides: Recor
       totals.set(category, (totals.get(category) ?? 0) + spendingAmount(tx, category))
     }
   }
-  // `|| 0` turns a rounded -0 into 0
-  for (const [category, total] of totals) totals.set(category, Math.round(total * 100) / 100 || 0)
+  for (const [category, total] of totals) totals.set(category, toCents(total))
   return totals
+}
+
+/** An amount rounded to the cent, so float noise can't leave a hair above or below it */
+export function toCents(amount: number): number {
+  // `|| 0` turns a rounded -0 into 0
+  return Math.round(amount * 100) / 100 || 0
+}
+
+/**
+ * Whether a transaction is money coming in, given the category it shows as (displayCategory): a
+ * credit that is neither a transfer nor a refund. A credit not sorted yet counts as money in.
+ */
+export function isIncome(tx: Transaction, category: string): boolean {
+  return tx.type === 'credit' && category !== 'Transfer' && !EXPENSE_CATEGORIES.has(category)
+}
+
+/** What came in and what went out over some rows, whichever way the chart groups them */
+export interface FlowTotals {
+  /** Credits that are neither transfers nor refunds */
+  cameIn: number
+  /** Each spending category's purchases less its refunds, counted where that is above $0 */
+  wentOut: number
+  /** The spending categories that make up wentOut, with their totals, as spendingByCategory gives them */
+  byCategory: Map<string, number>
+}
+
+/**
+ * What came in and what went out, by the category each row shows as (displayCategory under
+ * `overrides`). Transfers count in neither. A refund takes its amount from its category, and a
+ * category its refunds bring to $0 or less counts for nothing, as the chart leaves it out: the
+ * refund past $0 isn't money in. What's left over is cameIn less wentOut.
+ */
+export function flowTotals(transactions: Transaction[], overrides: Record<string, string>): FlowTotals {
+  const byCategory = new Map([...spendingByCategory(transactions, overrides)].filter(([, total]) => total > 0))
+  let cameIn = 0
+  for (const tx of transactions) if (isIncome(tx, displayCategory(tx, overrides))) cameIn += tx.amount
+  let wentOut = 0
+  for (const total of byCategory.values()) wentOut += total
+  return { cameIn: toCents(cameIn), wentOut: toCents(wentOut), byCategory }
+}
+
+/**
+ * Spending categories in the order the chart draws them, top to bottom: biggest first, then the
+ * rows not sorted yet. Equal ones keep their order.
+ */
+export function inChartOrder<T>(items: T[], name: (item: T) => string, amount: (item: T) => number): T[] {
+  return [...items].sort((a, b) => Number(name(a) === UNSORTED) - Number(name(b) === UNSORTED) || amount(b) - amount(a))
+}
+
+/**
+ * The categories the category filter lists, with the totals the spending chart draws them with,
+ * in its order: each spending category it draws, and a hidden one whatever its total, so it can be
+ * shown again. A shown one its refunds bring to $0 or less isn't drawn, so isn't listed.
+ */
+export function categoryChips(
+  transactions: Transaction[],
+  overrides: Record<string, string>,
+  hidden: ReadonlySet<string>,
+): { name: string; amount: number }[] {
+  const listed = [...spendingByCategory(transactions, overrides)]
+    .filter(([name, amount]) => (amount > 0 || hidden.has(name)) && (name === UNSORTED || EXPENSE_CATEGORIES.has(name)))
+    .map(([name, amount]) => ({ name, amount }))
+  return inChartOrder(listed, (c) => c.name, (c) => c.amount)
 }
 
 /** "YYYY-MM" for a date, in local time. */

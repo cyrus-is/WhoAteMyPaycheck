@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { isUnclassifiedDefault, displayCategory, defaultCategory } from './classification'
+import { isUnclassifiedDefault, displayCategory, defaultCategory, categoryLabel, UNSORTED } from './classification'
 import type { Transaction } from './types'
 
 function makeTx(overrides: Partial<Transaction>): Transaction {
@@ -59,5 +59,14 @@ describe('defaultCategory', () => {
   it('starts credits as Income and debits as Other', () => {
     expect(defaultCategory('credit')).toBe('Income')
     expect(defaultCategory('debit')).toBe('Other')
+  })
+})
+
+describe('categoryLabel', () => {
+  it('names the rows not sorted yet as such on screen, and any other category as it is', () => {
+    expect(categoryLabel(UNSORTED)).toBe('Not sorted yet')
+    expect(categoryLabel('Uncategorized')).toBe('Not sorted yet')
+    expect(categoryLabel('Other')).toBe('Other')
+    expect(categoryLabel('Business Expenses')).toBe('Business Expenses')
   })
 })

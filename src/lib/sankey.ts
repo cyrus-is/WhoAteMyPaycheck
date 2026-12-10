@@ -1,19 +1,26 @@
 import type { Transaction } from './types'
-import { EXPENSE_CATEGORIES } from './types'
 import { normalizeVendorName, normalizeSource } from './normalize'
-import { isUnclassifiedDefault } from './classification'
-import { spendingByCategory } from './spending'
+import { categoryLabel, displayCategory, UNSORTED } from './classification'
+import { inChartOrder, isIncome, spendingAmount, spendingByCategory, toCents } from './spending'
 
 export interface VendorTotal {
   name: string
   amount: number
 }
 
+/**
+ * What a node stands for: a source of income; the middle node every flow passes through; a
+ * spending category or group, or the rows not sorted yet; what's left over; or, when more went
+ * out than came in, the difference
+ */
+export type NodeKind = 'source' | 'hub' | 'category' | 'unsorted' | 'leftover' | 'shortfall'
+
 export interface SankeyNode {
   id: string
   label: string
   value: number
   color: string
+  kind?: NodeKind
   /** Top vendors by spend — populated for expense category nodes only */
   topVendors?: VendorTotal[]
   /** The transactions the node is made of, so clicking it can list them */
@@ -31,13 +38,45 @@ export interface SankeyLink {
 export interface SankeyData {
   nodes: SankeyNode[]
   links: SankeyLink[]
+  /** What came in, as flowTotals counts it */
   totalIncome: number
+  /** The spending drawn: what went out, as flowTotals counts it, in every view but one (see buildSankeyData) */
   totalExpenses: number
   /** Set when rendering a Tax lens — sum of deductible nodes (Schedule A, C, 2441, HSA) */
   totalDeductible?: number
   /** Set when rendering a Tax lens — sum of Non-Deductible node */
   totalNonDeductible?: number
 }
+
+export interface SankeyOptions {
+  /**
+   * The node each row's spending is drawn under, by row id, in place of its category: a view's
+   * groups, such as the Essentials groups or the tax areas. Its other rows are drawn under their
+   * categories. It never decides whether a credit is income or a refund: the category does.
+   */
+  groups?: Record<string, string>
+  /** Node colors by node name, over the categories' own: a view's colors for its groups */
+  colors?: Record<string, string>
+  /** 'detailed' adds a column of subcategories after the categories */
+  mode?: 'simple' | 'detailed'
+}
+
+/** Income sources under this share of what came in fold into "Other Income", when there are more than 3 */
+export const INCOME_MERGE_SHARE = 0.02
+
+/**
+ * The middle node every flow passes through, by what it's named for: what came in, or, when more
+ * went out than came in, what went out. Its two meanings have their own ids, so a pick of one is
+ * dropped when the chart turns into the other, as a pick of a node the chart no longer has is
+ */
+const HUB_IN = 'hub:income'
+const HUB_OUT = 'hub:out'
+/** The sources folded into "Other Income": an id no source's own (`income:<name>`) can be */
+const OTHER_INCOME = 'income-other'
+/** What came in and didn't go out, after the categories */
+const LEFT_OVER = 'leftover'
+/** When more went out than came in, the difference, beside the sources of income */
+const SHORTFALL = 'shortfall'
 
 const CATEGORY_COLORS: Record<string, string> = {
   Income: '#68d391',
@@ -55,287 +94,196 @@ const CATEGORY_COLORS: Record<string, string> = {
   Other: '#a0aec0',
   // Distinct from Other — this is the offline-classification remainder, not a real category
   // (docs/product-review-fable.md §5 PR-2's "Uncategorized" sink node).
-  Uncategorized: '#718096',
+  [UNSORTED]: '#718096',
 }
 
 const INCOME_COLOR = '#68d391'
+const HUB_COLOR = '#4a5568'
+const SHORTFALL_COLOR = '#fc8181'
 
+/**
+ * The chart of the rows: what came in, by source, on the left; the middle node; and what went out
+ * on the right, by category or by the view's groups, biggest first, then the rows not sorted yet,
+ * then what's left over. When more went out than came in, the difference joins the left side as
+ * "More than came in" and the middle node reads "Went out"; otherwise it reads "Income".
+ *
+ * Rows count as flowTotals counts them, by the category each shows as (displayCategory): a refund
+ * nets against its category, in whatever group the view puts it. Each category's refunds are
+ * netted within its group, and a category its refunds bring to $0 or less there isn't drawn. So
+ * the spending drawn equals flowTotals' wentOut when the view groups each category's refunds with
+ * its purchases (as taxGroups does): a group's refunds past its purchases of that category can't
+ * net against the category's purchases in another group.
+ */
 export function buildSankeyData(
   transactions: Transaction[],
   overrides: Record<string, string>,
-  /** Income sources below this fraction of total are merged into "Other Income". Default 0.02 (2%). */
-  mergeThreshold = 0.02,
-  /** Extra node colors — merged with CATEGORY_COLORS. Use for lens-specific bucket colors. */
-  extraNodeColors: Record<string, string> = {},
-  /** 'simple' = 3-column layout (income → spending → categories).
-   *  'detailed' = 4-column layout adding subcategory nodes on the right. */
-  mode: 'simple' | 'detailed' = 'simple',
+  { groups = {}, colors = {}, mode = 'simple' }: SankeyOptions = {},
 ): SankeyData {
-  const nodeColors = { ...CATEGORY_COLORS, ...extraNodeColors }
+  const nodeColors = { ...CATEGORY_COLORS, ...colors }
 
-  // Apply overrides. isUnclassifiedDefault (shared with the visibility toggle and
-  // TransactionTable so all surfaces agree — see lib/classification.ts) routes transactions
-  // that haven't been touched by any classification layer to a distinct "Uncategorized" sink
-  // rather than silently blending them into a real category (docs/product-review-fable.md §5
-  // PR-2). A transaction genuinely classified as Other with a blank subcategory (e.g. an LLM
-  // response that omitted one) is the one rare case this can't distinguish — same ambiguity
-  // the pre-existing `tx.subcategory || tx.category` detailed-mode fallback had.
-  const txns = transactions.map((tx) => {
-    const overrideCategory = overrides[tx.id]
-    // A subcategory belongs to the app's category (as in CategoryCell): a corrected row no longer has it
-    if (overrideCategory !== undefined) return { ...tx, category: overrideCategory, subcategory: overrideCategory === tx.category ? tx.subcategory : '' }
-    if (isUnclassifiedDefault(tx)) return { ...tx, category: 'Uncategorized' }
-    return tx
-  })
+  // Money in, by its source; spending, by the node it's drawn under. Transfers are neither
+  const income: Transaction[] = []
+  const byNode = new Map<string, Transaction[]>()
+  for (const tx of transactions) {
+    const category = displayCategory(tx, overrides)
+    if (category === 'Transfer') continue
+    if (isIncome(tx, category)) income.push(tx)
+    else push(byNode, groups[tx.id] ?? category, tx)
+  }
 
-  // Filter out transfers
-  const nonTransfer = txns.filter((tx) => tx.category !== 'Transfer')
-
-  // EXPENSE_CATEGORIES imported from types.ts — credits with an expense category are refunds
-
-  // Separate income and expenses; credits with an expense category are refunds
-  const refundTransactions = nonTransfer.filter(
-    (tx) => tx.type === 'credit' && EXPENSE_CATEGORIES.has(tx.category),
+  const cameIn = toCents(income.reduce((sum, tx) => sum + tx.amount, 0))
+  const spending = inChartOrder(
+    [...byNode].map(([name, rows]) => drawnSpending(name, rows, overrides)).filter((node) => node.amount > 0),
+    (node) => node.name,
+    (node) => node.amount,
   )
-  const incomeTransactions = nonTransfer.filter(
-    (tx) => tx.type === 'credit' && !EXPENSE_CATEGORIES.has(tx.category),
-  )
-  const expenseTransactions = nonTransfer.filter((tx) => tx.type === 'debit')
+  const wentOut = toCents(spending.reduce((sum, node) => sum + node.amount, 0))
+  const short = wentOut > cameIn
 
-  const totalIncome = incomeTransactions.reduce((s, tx) => s + tx.amount, 0)
-
-  // Group income by source label, merging small ones into "Other Income"
-  const incomeBySource = new Map<string, number>()
-  const idsBySource = new Map<string, string[]>()
-  for (const tx of incomeTransactions) {
-    const source = normalizeSource(tx.description)
-    incomeBySource.set(source, (incomeBySource.get(source) ?? 0) + tx.amount)
-    pushId(idsBySource, source, tx.id)
-  }
-
-  // Merge income sources below mergeThreshold into "Other Income"
-  const threshold = totalIncome * mergeThreshold
-  const mergedIncome = new Map<string, number>()
-  const mergedIds = new Map<string, string[]>()
-  let otherIncome = 0
-  const otherIncomeIds: string[] = []
-  for (const [source, amount] of incomeBySource) {
-    if (amount < threshold && incomeBySource.size > 3) {
-      otherIncome += amount
-      otherIncomeIds.push(...(idsBySource.get(source) ?? []))
-    } else {
-      mergedIncome.set(source, amount)
-      mergedIds.set(source, idsBySource.get(source) ?? [])
-    }
-  }
-  if (otherIncome > 0) {
-    mergedIncome.set('Other Income', otherIncome)
-    mergedIds.set('Other Income', otherIncomeIds)
-  }
-
-  // Each category's rows: its expenses and the refunds netted against them
-  const idsByCategory = new Map<string, string[]>()
-  for (const tx of [...expenseTransactions, ...refundTransactions]) pushId(idsByCategory, tx.category, tx.id)
-
-  // Each category's expenses, net of its refunds: the same totals the category filter lists
-  const expenseByCategory = spendingByCategory(transactions, overrides)
-
-  // Track vendor totals within each category
-  const vendorsByCategory = new Map<string, Map<string, number>>()
-  for (const tx of expenseTransactions) {
-    if (!vendorsByCategory.has(tx.category)) vendorsByCategory.set(tx.category, new Map())
-    const vendorName = normalizeVendorName(tx.description)
-    const vendors = vendorsByCategory.get(tx.category)!
-    vendors.set(vendorName, (vendors.get(vendorName) ?? 0) + tx.amount)
-  }
-
-  // Net refunds against their vendor totals
-  for (const tx of refundTransactions) {
-    const cat = tx.category
-    if (!vendorsByCategory.has(cat)) vendorsByCategory.set(cat, new Map())
-    const vendorName = normalizeVendorName(tx.description)
-    const vendors = vendorsByCategory.get(cat)!
-    vendors.set(vendorName, (vendors.get(vendorName) ?? 0) - tx.amount)
-  }
-
-  const totalExpenses = [...expenseByCategory.values()]
-    .filter((v) => v > 0)
-    .reduce((s, v) => s + v, 0)
-
-  // Build nodes
   const nodes: SankeyNode[] = []
   const links: SankeyLink[] = []
 
-  // Central "Spending" node that all income flows through
+  // The middle node, named for its bigger side. Clicked, it lists that side's rows
+  const hub = short ? HUB_OUT : HUB_IN
   nodes.push({
-    id: 'spending',
-    label: 'Spending',
-    value: Math.min(totalIncome, totalExpenses),
-    color: '#4a5568',
-    // The rows of the categories drawn: one refunds bring to $0 or less isn't
-    transactionIds: [...expenseByCategory]
-      .filter(([, amount]) => amount > 0)
-      .flatMap(([category]) => idsByCategory.get(category) ?? []),
+    id: hub,
+    label: short ? 'Went out' : 'Income',
+    value: Math.max(cameIn, wentOut),
+    color: HUB_COLOR,
+    kind: 'hub',
+    transactionIds: short ? spending.flatMap((node) => node.ids) : income.map((tx) => tx.id),
   })
 
-  // Income source nodes (left side)
-  for (const [source, amount] of mergedIncome) {
-    const nodeId = `income:${source}`
-    const transactionIds = mergedIds.get(source) ?? []
+  for (const source of incomeSources(income, cameIn)) {
+    nodes.push({ id: source.id, label: source.name, value: source.amount, color: INCOME_COLOR, kind: 'source', transactionIds: source.ids })
+    links.push({ source: source.id, target: hub, value: source.amount, transactionIds: source.ids })
+  }
+  if (short) {
+    const value = toCents(wentOut - cameIn)
+    nodes.push({ id: SHORTFALL, label: 'More than came in', value, color: SHORTFALL_COLOR, kind: 'shortfall' })
+    links.push({ source: SHORTFALL, target: hub, value })
+  }
+
+  for (const node of spending) {
+    const id = `cat:${node.name}`
+    const kind = node.name === UNSORTED ? 'unsorted' : 'category'
+    const color = nodeColors[node.name] ?? '#a0aec0'
     nodes.push({
-      id: nodeId,
-      label: source,
-      value: amount,
-      color: INCOME_COLOR,
-      transactionIds,
+      id, label: categoryLabel(node.name), value: node.amount, color, kind,
+      topVendors: topVendors(node.rows, overrides), transactionIds: node.ids,
     })
-    links.push({
-      source: nodeId,
-      target: 'spending',
-      value: amount,
-      transactionIds,
-    })
-  }
-
-  if (mode === 'detailed') {
-    // ── Detailed mode: 4-column layout ─────────────────────────────────────────
-    // Group expense transactions by (category, subcategory) for sub: nodes.
-    // subcategory '' (unset) is treated as same as the category name itself.
-    const expenseBySubcategory = new Map<string, Map<string, number>>()
-    const vendorsBySubcategory = new Map<string, Map<string, number>>()
-    const idsBySubcategory = new Map<string, string[]>()
-    for (const tx of [...expenseTransactions, ...refundTransactions]) {
-      pushId(idsBySubcategory, `${tx.category}/${tx.subcategory || tx.category}`, tx.id)
-    }
-
-    for (const tx of expenseTransactions) {
-      const sub = tx.subcategory || tx.category   // fallback: use category name
-      if (!expenseBySubcategory.has(tx.category)) expenseBySubcategory.set(tx.category, new Map())
-      const subMap = expenseBySubcategory.get(tx.category)!
-      subMap.set(sub, (subMap.get(sub) ?? 0) + tx.amount)
-
-      const subKey = `${tx.category}/${sub}`
-      if (!vendorsBySubcategory.has(subKey)) vendorsBySubcategory.set(subKey, new Map())
-      const vendorName = normalizeVendorName(tx.description)
-      const vendors = vendorsBySubcategory.get(subKey)!
-      vendors.set(vendorName, (vendors.get(vendorName) ?? 0) + tx.amount)
-    }
-
-    // Net refunds against their (category, subcategory) bucket
-    for (const tx of refundTransactions) {
-      const sub = tx.subcategory || tx.category
-      if (!expenseBySubcategory.has(tx.category)) expenseBySubcategory.set(tx.category, new Map())
-      const subMap = expenseBySubcategory.get(tx.category)!
-      subMap.set(sub, (subMap.get(sub) ?? 0) - tx.amount)
-
-      const subKey = `${tx.category}/${sub}`
-      if (!vendorsBySubcategory.has(subKey)) vendorsBySubcategory.set(subKey, new Map())
-      const vendorName = normalizeVendorName(tx.description)
-      const vendors = vendorsBySubcategory.get(subKey)!
-      vendors.set(vendorName, (vendors.get(vendorName) ?? 0) - tx.amount)
-    }
-
-    // Emit cat: + sub: nodes and links
-    for (const [category, amount] of expenseByCategory) {
-      if (amount <= 0) continue
-      const catNodeId = `cat:${category}`
+    links.push({ source: hub, target: id, value: node.amount, transactionIds: node.ids })
+    if (mode !== 'detailed') continue
+    // A column of the category's subcategories; a row with none is under the category's own name
+    for (const sub of subcategories(node.rows, overrides)) {
+      const subId = `sub:${node.name}/${sub.name}`
+      const transactionIds = sub.rows.map((tx) => tx.id)
       nodes.push({
-        id: catNodeId,
-        label: category,
-        value: amount,
-        color: nodeColors[category] ?? '#a0aec0',
-        // topVendors on cat node aggregated across all subcategories
-        topVendors: (() => {
-          const vendorMap = vendorsByCategory.get(category)
-          return vendorMap
-            ? [...vendorMap.entries()]
-                .filter(([, amt]) => amt > 0)
-                .sort((a, b) => b[1] - a[1])
-                .slice(0, 5)
-                .map(([name, amt]) => ({ name, amount: amt }))
-            : []
-        })(),
-        transactionIds: idsByCategory.get(category) ?? [],
+        id: subId, label: sub.name === node.name ? categoryLabel(node.name) : sub.name, value: sub.amount, color, kind,
+        topVendors: topVendors(sub.rows, overrides), transactionIds,
       })
-      links.push({ source: 'spending', target: catNodeId, value: amount, transactionIds: idsByCategory.get(category) ?? [] })
-
-      // Subcategory nodes for this category
-      const subMap = expenseBySubcategory.get(category)
-      if (subMap) {
-        for (const [sub, subAmt] of subMap) {
-          if (subAmt <= 0) continue
-          const subNodeId = `sub:${category}/${sub}`
-          const subKey = `${category}/${sub}`
-          const vendorMap = vendorsBySubcategory.get(subKey)
-          const topVendors = vendorMap
-            ? [...vendorMap.entries()]
-                .filter(([, amt]) => amt > 0)
-                .sort((a, b) => b[1] - a[1])
-                .slice(0, 5)
-                .map(([name, amt]) => ({ name, amount: amt }))
-            : []
-          const transactionIds = idsBySubcategory.get(subKey) ?? []
-          nodes.push({
-            id: subNodeId,
-            label: sub,
-            value: subAmt,
-            color: nodeColors[category] ?? '#a0aec0',
-            topVendors,
-            transactionIds,
-          })
-          links.push({ source: catNodeId, target: subNodeId, value: subAmt, transactionIds })
-        }
-      }
-    }
-  } else {
-    // ── Simple mode: 3-column layout (existing logic) ───────────────────────────
-    // Expense category nodes (right side); skip categories fully neutralized by refunds
-    for (const [category, amount] of expenseByCategory) {
-      if (amount <= 0) continue
-      const nodeId = `cat:${category}`
-      const vendorMap = vendorsByCategory.get(category)
-      const topVendors = vendorMap
-        ? [...vendorMap.entries()]
-            .filter(([, amt]) => amt > 0)
-            .sort((a, b) => b[1] - a[1])
-            .slice(0, 5)
-            .map(([name, amt]) => ({ name, amount: amt }))
-        : []
-      const transactionIds = idsByCategory.get(category) ?? []
-      nodes.push({
-        id: nodeId,
-        label: category,
-        value: amount,
-        color: nodeColors[category] ?? '#a0aec0',
-        topVendors,
-        transactionIds,
-      })
-      links.push({
-        source: 'spending',
-        target: nodeId,
-        value: amount,
-        transactionIds,
-      })
+      links.push({ source: id, target: subId, value: sub.amount, transactionIds })
     }
   }
 
-  // If income > expenses, add "Savings" node
-  if (totalIncome > totalExpenses && totalIncome > 0) {
-    const savings = totalIncome - totalExpenses
-    nodes.push({
-      id: 'cat:Savings',
-      label: 'Savings',
-      value: savings,
-      color: '#68d391',
-    })
-    links.push({
-      source: 'spending',
-      target: 'cat:Savings',
-      value: savings,
-    })
+  if (cameIn > wentOut) {
+    const value = toCents(cameIn - wentOut)
+    nodes.push({ id: LEFT_OVER, label: 'Left over', value, color: INCOME_COLOR, kind: 'leftover' })
+    links.push({ source: hub, target: LEFT_OVER, value })
   }
 
-  return { nodes, links, totalIncome, totalExpenses }
+  return { nodes, links, totalIncome: cameIn, totalExpenses: wentOut }
+}
+
+/** A node of spending: its total, and the rows it's drawn from */
+interface DrawnSpending {
+  name: string
+  amount: number
+  rows: Transaction[]
+  ids: string[]
+}
+
+/**
+ * The spending drawn under one node: each of its categories' purchases less their refunds, where
+ * that is above $0, as spendingByCategory nets them, and the rows of those categories
+ */
+function drawnSpending(name: string, rows: Transaction[], overrides: Record<string, string>): DrawnSpending {
+  const totals = spendingByCategory(rows, overrides)
+  const drawn = rows.filter((tx) => (totals.get(displayCategory(tx, overrides)) ?? 0) > 0)
+  let amount = 0
+  for (const total of totals.values()) if (total > 0) amount += total
+  return { name, amount: toCents(amount), rows: drawn, ids: drawn.map((tx) => tx.id) }
+}
+
+/** A source of income, as the chart draws it */
+interface IncomeSource {
+  id: string
+  name: string
+  amount: number
+  ids: string[]
+}
+
+/**
+ * What came in, by source, biggest first. With more than 3 sources, those under
+ * INCOME_MERGE_SHARE of it fold into "Other Income", last, under an id of its own: a source the
+ * bank names "Other Income" stays a node apart.
+ */
+function incomeSources(income: Transaction[], cameIn: number): IncomeSource[] {
+  const bySource = new Map<string, Transaction[]>()
+  for (const tx of income) push(bySource, normalizeSource(tx.description), tx)
+  const sources = [...bySource].map(([name, rows]) => ({
+    id: `income:${name}`,
+    name,
+    amount: rows.reduce((sum, tx) => sum + tx.amount, 0),
+    ids: rows.map((tx) => tx.id),
+  }))
+  const small = (source: { amount: number }) => sources.length > 3 && source.amount < cameIn * INCOME_MERGE_SHARE
+  const kept = sources.filter((source) => !small(source)).sort((a, b) => b.amount - a.amount)
+  const folded = sources.filter(small)
+  if (folded.length === 0) return kept
+  return [...kept, {
+    id: OTHER_INCOME,
+    name: 'Other Income',
+    amount: folded.reduce((sum, source) => sum + source.amount, 0),
+    ids: folded.flatMap((source) => source.ids),
+  }]
+}
+
+/**
+ * A category's rows by subcategory, those above $0 net of refunds, biggest first. A row with no
+ * subcategory, or one corrected to this category from another, is under the category's own name.
+ */
+function subcategories(rows: Transaction[], overrides: Record<string, string>): { name: string; amount: number; rows: Transaction[] }[] {
+  const bySub = new Map<string, Transaction[]>()
+  for (const tx of rows) {
+    const category = displayCategory(tx, overrides)
+    // A subcategory belongs to the app's category (as in CategoryCell): a corrected row no longer has it
+    const override = overrides[tx.id]
+    const sub = override === undefined || override === tx.category ? tx.subcategory : ''
+    push(bySub, sub || category, tx)
+  }
+  return [...bySub]
+    .map(([name, subRows]) => ({
+      name,
+      amount: toCents(subRows.reduce((sum, tx) => sum + spendingAmount(tx, displayCategory(tx, overrides)), 0)),
+      rows: subRows,
+    }))
+    .filter((sub) => sub.amount > 0)
+    .sort((a, b) => b.amount - a.amount)
+}
+
+/** The five vendors the rows spent most at, net of refunds */
+function topVendors(rows: Transaction[], overrides: Record<string, string>): VendorTotal[] {
+  const byVendor = new Map<string, number>()
+  for (const tx of rows) {
+    const name = normalizeVendorName(tx.description)
+    byVendor.set(name, (byVendor.get(name) ?? 0) + spendingAmount(tx, displayCategory(tx, overrides)))
+  }
+  return [...byVendor]
+    .filter(([, amount]) => amount > 0)
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 5)
+    .map(([name, amount]) => ({ name, amount }))
 }
 
 /** A node of the chart, or the flow between two: a node has no target */
@@ -365,18 +313,18 @@ export function rowsOf(data: SankeyData, pick: ChartPick): ChartRows | null {
 
 /**
  * What a click on a flow lists: the flow between two nodes, named without the
- * Spending node every flow passes through ("Salary", "Dining", "Dining → Coffee Shop").
+ * middle node every flow passes through ("Salary", "Dining", "Dining → Coffee Shop").
  */
 export function flowLabel(source: { id: string; label: string }, target: { id: string; label: string }): string {
-  if (source.id === 'spending') return target.label
-  if (target.id === 'spending') return source.label
+  if (source.id === HUB_IN || source.id === HUB_OUT) return target.label
+  if (target.id === HUB_IN || target.id === HUB_OUT) return source.label
   return `${source.label} → ${target.label}`
 }
 
-function pushId(map: Map<string, string[]>, key: string, id: string): void {
-  const ids = map.get(key)
-  if (ids) ids.push(id)
-  else map.set(key, [id])
+function push<T>(map: Map<string, T[]>, key: string, item: T): void {
+  const items = map.get(key)
+  if (items) items.push(item)
+  else map.set(key, [item])
 }
 
 /**
@@ -426,5 +374,3 @@ export function sankeyLayoutHeight(data: SankeyData, minHeight: number, nodePadd
   const gaps = Math.max(0, largestColumn(data, sinksLast) - 1) * nodePadding
   return Math.max(minHeight, 2 * gaps)
 }
-
-// normalizeVendorName and normalizeSource are imported from ./normalize

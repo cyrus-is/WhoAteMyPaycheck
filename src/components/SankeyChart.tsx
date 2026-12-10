@@ -8,7 +8,7 @@ import { spreadColumns } from '../lib/sankeyColumns'
 import { decodeEntities } from '../lib/htmlEntities'
 import { labelText, placeCompactLabel } from './sankeyLabels'
 import { useElementWidth } from '../hooks/useElementWidth'
-import type { ChartPick, SankeyData, VendorTotal } from '../lib/sankey'
+import type { ChartPick, NodeKind, SankeyData, VendorTotal } from '../lib/sankey'
 import { isOverBudget } from '../lib/budget'
 import { taxAreaName } from '../lib/lenses/taxAreas'
 import { formatMoney } from '../lib/money'
@@ -19,9 +19,6 @@ const NON_DEDUCTIBLE_NODE = `cat:${NON_DEDUCTIBLE}`
 
 interface SankeyChartProps {
   data: SankeyData
-  /** 0–1 fraction. Sources below this share of total income are merged into "Other Income". */
-  mergeThreshold: number
-  onMergeThresholdChange: (value: number) => void
   /** Called with the flow or node clicked, to list its transactions */
   onSelect?: (pick: ChartPick) => void
   /** SVG width — defaults to 900. Pass 1200 for detailed (4-column) mode. */
@@ -45,6 +42,7 @@ interface D3Node extends SankeyNodeMinimal<D3Node, D3Link> {
   label: string
   color: string
   value: number
+  kind?: NodeKind
   topVendors?: VendorTotal[]
   transactionIds?: string[]
 }
@@ -67,6 +65,12 @@ const DEFAULT_HEIGHT = 500
 const MARGIN = { top: 10, right: 160, bottom: 10, left: 160 }
 const NODE_PADDING = 12
 
+/** Not sorted yet's label is muted, as its outline is */
+const UNSORTED_LABEL_COLOR = '#cbd5e0'
+/** The middle node and Left over are named in bold, Not sorted yet in italics */
+const labelWeight = (d: { kind?: NodeKind }) => (d.kind === 'hub' || d.kind === 'leftover' ? 600 : null)
+const labelStyle = (d: { kind?: NodeKind }) => (d.kind === 'unsorted' ? 'italic' : null)
+
 // Narrower than this, as on a phone, the chart is laid out at its real width rather than shrunk
 // to fit, so its labels stay a size you can read. Its labels then sit inside it, so it has almost
 // no margin, and its nodes are further apart so the labels beside them don't overlap
@@ -74,7 +78,7 @@ const COMPACT_BELOW = 600
 const COMPACT_MARGIN = { top: 10, right: 2, bottom: 10, left: 2 }
 const COMPACT_NODE_PADDING = 20
 
-export function SankeyChart({ data, mergeThreshold, onMergeThresholdChange, onSelect, width = DEFAULT_WIDTH, height = DEFAULT_HEIGHT, budgetOverlay }: SankeyChartProps) {
+export function SankeyChart({ data, onSelect, width = DEFAULT_WIDTH, height = DEFAULT_HEIGHT, budgetOverlay }: SankeyChartProps) {
   const svgRef = useRef<SVGSVGElement>(null)
   const [wrap, setWrap] = useState<HTMLDivElement | null>(null)
   const tooltipRef = useRef<HTMLDivElement>(null)
@@ -84,7 +88,7 @@ export function SankeyChart({ data, mergeThreshold, onMergeThresholdChange, onSe
   const drawWidth = compact ? available : width
   const margin = compact ? COMPACT_MARGIN : MARGIN
   const nodePadding = compact ? COMPACT_NODE_PADDING : NODE_PADDING
-  // On a phone every node no flow leaves, such as Savings, goes in the last column, where there's
+  // On a phone every node no flow leaves, such as Left over, goes in the last column, where there's
   // room for its label beside it; a middle column has only enough to run a label up its node
   const innerHeight = sankeyLayoutHeight(data, height - margin.top - margin.bottom, nodePadding, compact)
   const svgHeight = innerHeight + margin.top + margin.bottom
@@ -120,6 +124,7 @@ export function SankeyChart({ data, mergeThreshold, onMergeThresholdChange, onSe
       label: decodeEntities(n.label),
       color: n.color,
       value: n.value,
+      kind: n.kind,
       topVendors: n.topVendors,
       transactionIds: n.transactionIds,
     }))
@@ -135,6 +140,8 @@ export function SankeyChart({ data, mergeThreshold, onMergeThresholdChange, onSe
     const sankeyLayout = sankey<D3Node, D3Link>()
       .nodeId((d) => d.id)
       .nodeAlign(compact ? sankeyJustify : sankeyLeft)
+      // In the order given: categories biggest first, then Not sorted yet, then Left over
+      .nodeSort(null)
       .nodeWidth(16)
       .nodePadding(nodePadding)
       .extent([
@@ -150,7 +157,7 @@ export function SankeyChart({ data, mergeThreshold, onMergeThresholdChange, onSe
       // Measured as they'll be drawn, then gone before anything else is
       const probe = svg.append('text').attr('font-size', '12px')
       spreadColumns(nodes, innerWidth, (d) => {
-        probe.text(labelText(d))
+        probe.text(labelText(d)).attr('font-weight', labelWeight(d)).attr('font-style', labelStyle(d))
         return probe.node()?.getComputedTextLength() ?? 0
       })
       probe.remove()
@@ -167,9 +174,10 @@ export function SankeyChart({ data, mergeThreshold, onMergeThresholdChange, onSe
       .data(links)
       .join('path')
       .attr('d', sankeyLinkHorizontal())
+      // A flow takes its source's color, but the flow into Not sorted yet takes that node's own
       .attr('stroke', (d) => {
-        const source = d.source as D3Node
-        return source.color
+        const target = d.target as D3Node
+        return target.kind === 'unsorted' ? target.color : (d.source as D3Node).color
       })
       .attr('stroke-width', (d) => Math.max(1, d.width ?? 1))
       .attr('stroke-opacity', 0.3)
@@ -245,6 +253,8 @@ export function SankeyChart({ data, mergeThreshold, onMergeThresholdChange, onSe
       .attr('height', (d) => Math.max(1, (d.y1 ?? 0) - (d.y0 ?? 0)))
       .attr('fill', (d) => {
         if (d.id === NON_DEDUCTIBLE_NODE) return '#4a5568'
+        // Not sorted yet is drawn as an outline: it's where spending goes until it has a category
+        if (d.kind === 'unsorted') return 'none'
         // Red tint if over budget
         if (budgetOverlay && d.id.startsWith('cat:')) {
           const category = d.id.slice(4)
@@ -255,6 +265,15 @@ export function SankeyChart({ data, mergeThreshold, onMergeThresholdChange, onSe
       })
       .attr('opacity', (d) => d.id === NON_DEDUCTIBLE_NODE ? 0.5 : 1)
       .attr('rx', 2)
+      .each(function (d) {
+        if (d.kind !== 'unsorted') return
+        // Its inside still takes the pointer, though it isn't filled
+        select(this)
+          .attr('stroke', '#a0aec0')
+          .attr('stroke-width', 1.5)
+          .attr('stroke-dasharray', '3,2')
+          .attr('pointer-events', 'all')
+      })
       .style('cursor', (d) => (d.topVendors && d.topVendors.length > 0 ? 'pointer' : 'default'))
       .on('mousemove', function (event: MouseEvent, d: D3Node) {
         if (!d.topVendors || d.topVendors.length === 0) return
@@ -275,7 +294,13 @@ export function SankeyChart({ data, mergeThreshold, onMergeThresholdChange, onSe
       })
 
     // Node labels
-    const labels = nodeGroup.append('text').attr('dy', '0.35em').attr('fill', '#e2e8f0')
+    const labels = nodeGroup
+      .append('text')
+      .attr('dy', '0.35em')
+      // Left over is named in its node's color
+      .attr('fill', (d) => (d.kind === 'leftover' ? d.color : d.kind === 'unsorted' ? UNSORTED_LABEL_COLOR : '#e2e8f0'))
+      .attr('font-weight', labelWeight)
+      .attr('font-style', labelStyle)
     if (compact) {
       const columns = [...new Set(nodes.map((d) => d.x0 ?? 0))].sort((a, b) => a - b)
       labels.attr('font-size', '12px').each(function (d) {
@@ -338,21 +363,6 @@ export function SankeyChart({ data, mergeThreshold, onMergeThresholdChange, onSe
             </div>
           </>
         )}
-        <div className="sankey-summary__item sankey-threshold">
-          <label htmlFor="merge-threshold" className="sankey-summary__label">
-            Merge sources &lt; {Math.round(mergeThreshold * 100)}%
-          </label>
-          <input
-            id="merge-threshold"
-            type="range"
-            min={0}
-            max={10}
-            step={1}
-            value={Math.round(mergeThreshold * 100)}
-            onChange={(e) => onMergeThresholdChange(parseInt(e.target.value) / 100)}
-            className="sankey-threshold__slider"
-          />
-        </div>
       </div>
       <div className="sankey-svg-wrap" ref={setWrap}>
         <svg

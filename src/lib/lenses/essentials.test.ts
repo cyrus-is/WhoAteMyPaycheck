@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest'
-import { essentialsGroupName, mapToEssentialsBucket } from './essentials'
+import { ESSENTIALS_COLORS, essentialsGroupName, essentialsGroups, mapToEssentialsBucket } from './essentials'
 import { CATEGORIES } from '../types'
+import type { Transaction } from '../types'
 
 describe('mapToEssentialsBucket', () => {
   it('maps Housing to fixed-essential', () => {
@@ -62,5 +63,30 @@ describe('essentialsGroupName', () => {
     expect(essentialsGroupName('Dining')).toBe('Easy Cut')
     expect(essentialsGroupName('Travel')).toBe('Discretionary')
     expect(essentialsGroupName('Not a category')).toBe('Discretionary')
+  })
+})
+
+describe('essentialsGroups', () => {
+  const tx = (id: string, type: Transaction['type'], category: string, subcategory = 'Misc'): Transaction =>
+    ({ id, date: new Date(2024, 2, 5), description: 'TEST', amount: 10, type, category, subcategory, sourceFile: 'a.csv' })
+  const rows = [
+    tx('pay', 'credit', 'Income', 'Payroll'),
+    tx('rent', 'debit', 'Housing'),
+    tx('dine', 'debit', 'Dining'),
+    tx('back', 'credit', 'Shopping'),
+    tx('odd', 'debit', 'Other', ''),
+    tx('move', 'debit', 'Transfer'),
+  ]
+
+  it("groups each row's spending by the category it shows as, refunds included", () => {
+    expect(essentialsGroups(rows, {})).toEqual({ rent: 'Fixed Essential', dine: 'Easy Cut', back: 'Discretionary' })
+  })
+
+  it('leaves out money in, transfers, and rows not sorted yet, and follows corrections', () => {
+    expect(essentialsGroups(rows, { odd: 'Groceries', rent: 'Transfer' })).toEqual({ odd: 'Variable Essential', dine: 'Easy Cut', back: 'Discretionary' })
+  })
+
+  it("colors each group by the name the chart shows", () => {
+    expect(ESSENTIALS_COLORS).toEqual({ 'Fixed Essential': '#90cdf4', 'Variable Essential': '#68d391', 'Easy Cut': '#f6ad55', Discretionary: '#b794f4' })
   })
 })

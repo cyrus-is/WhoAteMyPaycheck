@@ -1,6 +1,6 @@
 import type { Transaction } from '../lib/types'
 import { CATEGORIES } from '../lib/types'
-import { isUnclassifiedDefault } from '../lib/classification'
+import { categoryLabel, isUnclassifiedDefault, UNSORTED } from '../lib/classification'
 import type { CorrectionInfo } from '../lib/corrections'
 import { decodeEntities } from '../lib/htmlEntities'
 
@@ -31,7 +31,7 @@ export function CategoryCell({ tx, override, info, onOverride, onRemember, onUnd
       {subcategory ? (
         <span className="tx-subcategory"> · {subcategory}</span>
       ) : (
-        override === undefined && isUnclassifiedDefault(tx) && <span className="tx-subcategory"> · Uncategorized</span>
+        override === undefined && isUnclassifiedDefault(tx) && <span className="tx-subcategory"> · {categoryLabel(UNSORTED)}</span>
       )}
       {info?.source === 'merchant' && (
         <span className="tx-report-wrap">

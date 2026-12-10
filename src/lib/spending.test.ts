@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { spendingAmount, spendingByCategory, monthKey, localIso, dataRange } from './spending'
+import { spendingAmount, spendingByCategory, monthKey, localIso, dataRange, isIncome, flowTotals, inChartOrder, categoryChips, toCents } from './spending'
 import { buildSankeyData } from './sankey'
 import type { Transaction } from './types'
 
@@ -94,10 +94,90 @@ describe('spendingByCategory', () => {
       row('f', 'credit', 2000, 'Income', 'Salary'),
     ]
     const drawn = buildSankeyData(rows, {}).nodes
-      .filter((n) => n.id.startsWith('cat:') && n.id !== 'cat:Savings')
-      .map((n) => [n.label, n.value])
+      .filter((n) => n.kind === 'category' || n.kind === 'unsorted')
+      .map((n) => [n.id.slice(4), n.value])
     const listed = [...spendingByCategory(rows, {})].filter(([, amount]) => amount > 0)
-    expect(listed).toEqual(drawn)
+    expect(new Map(listed)).toEqual(new Map(drawn as [string, number][]))
+  })
+})
+
+describe('toCents', () => {
+  it('rounds to the cent, and never to -0', () => {
+    expect(toCents(0.1 + 0.2)).toBe(0.3)
+    expect(toCents(30.3 - 10.1 - 20.2)).toBe(0)
+    expect(Object.is(toCents(-0.001), 0)).toBe(true)
+  })
+})
+
+describe('isIncome', () => {
+  const credit = (category: string) => isIncome(tx('credit', 10), category)
+  it('is a credit that is neither a transfer nor a refund', () => {
+    expect(credit('Income')).toBe(true)
+    expect(credit('Uncategorized')).toBe(true)
+    expect(credit('Shopping')).toBe(false)
+    expect(credit('Transfer')).toBe(false)
+    expect(isIncome(tx('debit', 10), 'Income')).toBe(false)
+  })
+})
+
+describe('flowTotals', () => {
+  const row = (id: string, type: Transaction['type'], amount: number, category: string, subcategory = 'Misc'): Transaction =>
+    ({ ...tx(type, amount), id, category, subcategory })
+
+  it("counts what came in, and what went out from spendingByCategory's totals above $0", () => {
+    const rows = [
+      row('pay', 'credit', 2500, 'Income', 'Payroll'),
+      row('odd-in', 'credit', 40, 'Income', ''),
+      row('s', 'debit', 120, 'Shopping'),
+      row('r', 'credit', 45, 'Shopping'),
+      row('h', 'debit', 10, 'Health'),
+      row('hr', 'credit', 25, 'Health'),
+      row('u', 'debit', 12.5, 'Other', ''),
+      row('t', 'debit', 800, 'Transfer'),
+      row('ti', 'credit', 800, 'Transfer'),
+    ]
+    expect(flowTotals(rows, {})).toEqual({
+      cameIn: 2540,
+      wentOut: 87.5,
+      byCategory: new Map([['Shopping', 75], ['Uncategorized', 12.5]]),
+    })
+    // A correction moves a row between them
+    expect(flowTotals(rows, { 'odd-in': 'Shopping', t: 'Housing' })).toMatchObject({ cameIn: 2500, wentOut: 847.5 })
+  })
+
+  it('counts nothing for no rows', () => {
+    expect(flowTotals([], {})).toEqual({ cameIn: 0, wentOut: 0, byCategory: new Map() })
+  })
+})
+
+describe('inChartOrder', () => {
+  it('puts the biggest first, then the rows not sorted yet, whatever their total', () => {
+    const items: [string, number][] = [['Dining', 40], ['Uncategorized', 900], ['Housing', 1500], ['Travel', 40]]
+    expect(inChartOrder(items, ([name]) => name, ([, amount]) => amount).map(([name]) => name))
+      .toEqual(['Housing', 'Dining', 'Travel', 'Uncategorized'])
+  })
+})
+
+describe('categoryChips', () => {
+  const row = (id: string, type: Transaction['type'], amount: number, category: string, subcategory = 'Misc'): Transaction =>
+    ({ ...tx(type, amount), id, category, subcategory })
+  const rows = [
+    row('pay', 'credit', 2500, 'Income', 'Payroll'),
+    row('u', 'debit', 300, 'Other', ''),
+    row('d', 'debit', 30, 'Dining'),
+    row('s', 'debit', 120, 'Shopping'),
+    row('r', 'credit', 120, 'Shopping'),
+    row('g', 'debit', 75, 'Groceries'),
+  ]
+
+  it("lists the spending categories with the chart's totals, in its order, and not one refunds cancel", () => {
+    expect(categoryChips(rows, {}, new Set())).toEqual([
+      { name: 'Groceries', amount: 75 }, { name: 'Dining', amount: 30 }, { name: 'Uncategorized', amount: 300 },
+    ])
+  })
+
+  it('still lists a hidden one refunds cancel, so it can be shown again', () => {
+    expect(categoryChips(rows, {}, new Set(['Shopping'])).map((c) => c.name)).toEqual(['Groceries', 'Dining', 'Shopping', 'Uncategorized'])
   })
 })
 

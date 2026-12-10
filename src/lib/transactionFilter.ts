@@ -1,5 +1,5 @@
 import type { Transaction } from './types'
-import { displayCategory } from './classification'
+import { categoryLabel, displayCategory } from './classification'
 import { decodeEntities } from './htmlEntities'
 
 /** What the transaction table is narrowed to. Each part that is set must match. */
@@ -34,15 +34,16 @@ export function filterTransactions(
   })
 }
 
-/** The categories the rows show under, in alphabetical order. */
+/** The categories the rows show under, in the alphabetical order of their names on screen (categoryLabel). */
 export function categoriesIn(rows: Transaction[], overrides: Record<string, string>): string[] {
-  return [...new Set(rows.map((tx) => displayCategory(tx, overrides)))].sort()
+  return [...new Set(rows.map((tx) => displayCategory(tx, overrides)))]
+    .sort((a, b) => categoryLabel(a).localeCompare(categoryLabel(b)))
 }
 
 function searchText(tx: Transaction, category: string, overrides: Record<string, string>): string {
   // A corrected row loses the app's subcategory with the app's category, as CategoryCell shows it
   const override = overrides[tx.id]
   const subcategory = override === undefined || override === tx.category ? tx.subcategory : ''
-  // The description as the table shows it, HTML entities decoded
-  return [decodeEntities(tx.description), category, subcategory, tx.sourceFile, tx.amount.toFixed(2)].join(' ').toLowerCase()
+  // The description as the table shows it, HTML entities decoded, and the category by its name on screen
+  return [decodeEntities(tx.description), categoryLabel(category), subcategory, tx.sourceFile, tx.amount.toFixed(2)].join(' ').toLowerCase()
 }

@@ -1,4 +1,6 @@
-import type { Category } from '../types'
+import type { Category, Transaction } from '../types'
+import { displayCategory, UNSORTED } from '../classification'
+import { isIncome } from '../spending'
 import { ESSENTIALS_BUCKETS } from './types'
 import type { EssentialsBucket } from './types'
 
@@ -33,4 +35,22 @@ const GROUP_NAMES = Object.fromEntries(ESSENTIALS_BUCKETS.map((b) => [b.id, b.la
 /** The name of a category's Essentials group, as the chart shows it: "Easy Cut" for Dining */
 export function essentialsGroupName(category: string): string {
   return GROUP_NAMES[mapToEssentialsBucket(category)]
+}
+
+/** Each Essentials group's color, by the name the chart shows */
+export const ESSENTIALS_COLORS: Record<string, string> = Object.fromEntries(ESSENTIALS_BUCKETS.map((b) => [b.label, b.color]))
+
+/**
+ * The Essentials group each row's spending is drawn under, by row id, from the category the row
+ * shows as. Rows not sorted yet are left out, so the chart draws them as such rather than inflate
+ * Discretionary; so are money in and transfers, which aren't spending.
+ */
+export function essentialsGroups(rows: Transaction[], overrides: Record<string, string>): Record<string, string> {
+  const groups: Record<string, string> = {}
+  for (const tx of rows) {
+    const category = displayCategory(tx, overrides)
+    if (category === 'Transfer' || category === UNSORTED || isIncome(tx, category)) continue
+    groups[tx.id] = essentialsGroupName(category)
+  }
+  return groups
 }
