@@ -153,7 +153,7 @@ describe('Welcome', () => {
     const { container } = renderWelcome()
     const privacy = container.querySelector('.welcome__privacy')!.textContent
     expect(privacy).toMatch(/your files are never uploaded/)
-    expect(privacy).toMatch(/If you ask Claude to sort your spending, it sees only each store's name and the amount\./)
+    expect(privacy).toMatch(/If you ask Claude to sort your spending, it sees only each store's name, the amount, and whether money went in or out\./)
     // Every word on the page agrees: no claim that nothing at all leaves the browser
     expect(container.textContent).not.toMatch(/nothing (is )?uploaded/i)
     // Public, not open source: the license is BSL 1.1 until it becomes MIT

@@ -13,8 +13,10 @@ import { detectFormat, parseTransactions } from './lib/parser'
 import { detectTransfers } from './lib/transfers'
 import { classifyByMerchant } from './lib/merchantLookup'
 import { classifyByDictionary, loadMerchantDict } from './lib/merchantDict'
-import { storeApiKey } from './lib/apiKey'
-import { DEMO_SAMPLE_PATH } from './lib/demoData'
+import { DEMO_ANSWERS_PATH, DEMO_SAMPLE_PATH } from './lib/demoData'
+import { unsortedSummary } from './lib/unsorted'
+import { classifyOffline } from './lib/classifyOffline'
+import { formatMoney } from './lib/money'
 import { StrictMode } from 'react'
 import type { VisitOnLoad } from './lib/savedVisit'
 import 'fake-indexeddb/auto'
@@ -25,6 +27,9 @@ import { TAX_AREAS } from './lib/lenses/types'
 // busy machine: the 1 s default wait made them fail on timing alone.
 configure({ asyncUtilTimeout: 10_000 })
 vi.setConfig({ testTimeout: 30_000 })
+
+/** The example's answers, fetched with its file */
+const demoAnswers = readFileSync(resolve(__dirname, '../public/samples/sfbay-mid-career-tech-couple/answers.json'), 'utf8')
 
 // Node's experimental webstorage shadows jsdom's localStorage with a non-functional stub
 // (no --localstorage-file), so install a working in-memory Storage for these tests —
@@ -73,6 +78,19 @@ async function expectedOfflineCoveragePercent(filename: string): Promise<number>
 
   return Math.round((categorized.length / nonTransfer.length) * 100)
 }
+
+/** What the Not sorted yet line should say of a sample file, reckoned by the lib from the same rows */
+async function expectedSortLine(filename: string): Promise<string> {
+  await loadMerchantDict()
+  const { headers, rows } = parseCsvText(decodeCsv(new Uint8Array(readFileSync(resolve(__dirname, '../sample-data', filename)))))
+  const { transactions } = parseTransactions(filename, rows, detectFormat(headers, rows))
+  const [file] = classifyOffline([{ id: 'f', name: filename, rawHeaders: headers, transactions }])
+  const { amount, count, sortedPercent } = unsortedSummary(file.transactions, {})
+  return `Not sorted yet: ${formatMoney(amount, { cents: false })} in ${count} purchases. ${sortedPercent}% of your spending is sorted.`
+}
+
+/** The Not sorted yet line's text */
+const sortLine = () => screen.getByText(/^Not sorted yet:/).closest('p')
 
 async function dropFile(container: HTMLElement, file: File) {
   const input = container.querySelector('input[type="file"]') as HTMLInputElement
@@ -124,12 +142,12 @@ describe('App — offline-first categorization', () => {
     // TransactionTable (not RawTable) is showing, confirming hasCategorized flipped true
     expect(screen.getByText('Transactions')).toBeInTheDocument()
 
-    // Coverage banner shows the on-device percentage and prompts for a key
-    const banner = screen.getByText(/% categorized on-device\. Add a Claude API key/)
-    expect(banner).toHaveTextContent(`${expectedPercent}% categorized on-device.`)
+    // The line says what's left to sort, as the lib reckons it from the same rows
+    expect(sortLine()).toHaveTextContent(await expectedSortLine('bofa-credit-card.csv'))
 
-    // No API key was ever provided, so the Claude button must not render
-    expect(screen.queryByText(/Categorize remaining/)).not.toBeInTheDocument()
+    // Nothing on the page asks Claude, or asks for a key
+    expect(screen.queryByRole('button', { name: /with Claude/ })).not.toBeInTheDocument()
+    expect(screen.queryByLabelText(/API key/)).not.toBeInTheDocument()
 
     expect(fetchSpy).not.toHaveBeenCalled()
   })
@@ -241,7 +259,7 @@ describe('App — offline-first categorization', () => {
     expect(screen.getByText('Transactions')).toBeInTheDocument()
 
     // 0% offline coverage — every transaction routes through the Uncategorized sink
-    expect(screen.getByText(/0% categorized on-device\. Add a Claude API key/)).toBeInTheDocument()
+    expect(sortLine()).toHaveTextContent('Not sorted yet: $124 in 3 purchases. 0% of your spending is sorted.')
 
     expect(fetchSpy).not.toHaveBeenCalled()
   })
@@ -429,38 +447,95 @@ describe('App — offline-first categorization', () => {
     })
   })
 
-  it('shows "Categorize remaining N with Claude" only when a key is present and a remainder exists', async () => {
-    storeApiKey('sk-ant-test-key', false)
+  it('opens the Sort screen from the line and from the chart, where a pick sorts a store, and Done goes back', async () => {
     const { container } = render(<App />)
-
     await dropFile(container, loadSampleFile('bofa-credit-card.csv'))
+    const sortThem = await screen.findByRole('button', { name: 'Sort them' })
+    const before = Number(sortLine()!.textContent!.match(/in (\d+) purchases/)![1])
+    // The chart's node has the line's purchases, and opens the same screen
+    expect(screen.getByRole('button', { name: `Sort the ${before} transactions not sorted yet` })).toBeInTheDocument()
 
-    await waitFor(() => {
-      expect(container.querySelector('.sankey-wrap svg')).toBeInTheDocument()
-    })
+    sortThem.focus()
+    fireEvent.click(sortThem)
+    expect(await screen.findByRole('heading', { name: "Sort what's left" })).toHaveFocus()
+    // The results are hidden, not gone, while it shows
+    expect(container.querySelector('.sankey-wrap svg')).not.toBeVisible()
+    // With no key, the card says what Claude would do and what it costs, and has no way to run it
+    expect(await screen.findByRole('heading', { name: 'Optional: let AI sort these for you' })).toBeInTheDocument()
+    expect(screen.getByText(/Claude, an AI from Anthropic/)).toHaveTextContent(/sorting these costs (under 1¢|about \d+¢)\.$/)
+    expect(screen.queryByRole('button', { name: /^Sort the \d+ with Claude$/ })).not.toBeInTheDocument()
 
-    const button = await screen.findByRole('button', { name: /Categorize remaining \d+ with Claude/ })
-    expect(button).toBeInTheDocument()
+    const [first] = screen.getAllByRole('combobox', { name: /^Category for / })
+    fireEvent.change(first, { target: { value: 'Shopping' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Done for now' }))
+    expect(screen.getByRole('button', { name: 'Sort them' })).toHaveFocus()
+    const after = Number(sortLine()!.textContent!.match(/in (\d+) purchases?/)![1])
+    expect(after).toBeLessThan(before)
 
-    // The on-device coverage banner is for the key-free path only — once a key is present
-    // the button (with its own remaining-count hint) replaces it.
-    expect(screen.queryByText(/% categorized on-device/)).not.toBeInTheDocument()
-
-    // Dropping files and rendering offline-only results makes no network calls —
-    // categorization only fires on an explicit click of the button above.
+    fireEvent.click(screen.getByRole('button', { name: `Sort the ${after} ${after === 1 ? 'transaction' : 'transactions'} not sorted yet` }))
+    expect(await screen.findByRole('heading', { name: "Sort what's left" })).toBeInTheDocument()
     expect(fetchSpy).not.toHaveBeenCalled()
+  })
+
+  it('asks Claude only from the Sort screen, once a key is given there, and only when asked', async () => {
+    const { container } = render(<App />)
+    await dropFile(container, loadSampleFile('bofa-credit-card.csv'))
+    fireEvent.click(await screen.findByRole('button', { name: 'Sort them' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'I have a key' }))
+    fireEvent.change(screen.getByLabelText(/Anthropic API key/), { target: { value: 'sk-ant-test-key' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save key' }))
+    expect(sessionStorage.getItem('claude_api_key')).toBe('sk-ant-test-key')
+    expect(screen.getByRole('button', { name: /^Sort the \d+ with Claude$/ })).toBeInTheDocument()
+    // Saving the key sent nothing: the run is the user's to start
+    expect(fetchSpy).not.toHaveBeenCalled()
+
+    // Forgetting it forgets the key, and nothing else
+    fireEvent.click(screen.getByRole('button', { name: 'Forget my key' }))
+    expect(sessionStorage.getItem('claude_api_key')).toBeNull()
+    expect(screen.getByRole('button', { name: 'I have a key' })).toBeInTheDocument()
+    expect(screen.getAllByRole('combobox', { name: /^Category for / }).length).toBeGreaterThan(0)
+  })
+
+  it('shows the tax view with no key as what Claude would do for it, and asks Claude once a key is given', async () => {
+    const { container } = render(<App />)
+    await dropFile(container, loadSampleFile('bofa-credit-card.csv'))
+    await findFilesButton(1)
+    fireEvent.click(screen.getByRole('button', { name: 'Tax (US)' }))
+    expect(await screen.findByRole('heading', { name: 'Find tax deductions with AI' })).toBeInTheDocument()
+    expect(screen.getByText(/Claude, an AI from Anthropic/)).toHaveTextContent(
+      /can look through your \d+ transactions for the ones that may be tax deductions/,
+    )
+    expect(screen.getByRole('button', { name: 'Tax (US)' })).toHaveAttribute('aria-pressed', 'true')
+    expect(container.querySelector('.sankey-wrap svg')).not.toBeInTheDocument()
+    expect(fetchSpy).not.toHaveBeenCalled()
+
+    // Claude turns the key down
+    fetchSpy.mockImplementation(() => Promise.resolve(new Response(
+      JSON.stringify({ type: 'error', error: { type: 'authentication_error', message: 'invalid x-api-key' } }),
+      { status: 401, headers: { 'content-type': 'application/json' } },
+    )))
+    fireEvent.click(screen.getByRole('button', { name: 'I have a key' }))
+    fireEvent.change(screen.getByLabelText(/Anthropic API key/), { target: { value: 'sk-ant-test-key' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save and look for deductions' }))
+    await waitFor(() => expect(fetchSpy.mock.calls.some(([url]) => String(url).includes('api.anthropic.com'))).toBe(true))
+
+    // It stays on the tax view and says why, ready to try again
+    expect(await screen.findByText(/invalid x-api-key/)).toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: 'Look for deductions with Claude' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Tax (US)' })).toHaveAttribute('aria-pressed', 'true')
   })
 })
 
 describe('App — the welcome screen', () => {
   const demoCsv = readFileSync(resolve(__dirname, '../public/samples/sfbay-mid-career-tech-couple/checking.csv'), 'utf8')
-  const keyField = () => screen.queryByLabelText(/Claude API key/)
+  const keyField = () => screen.queryByLabelText(/API key/)
 
   beforeEach(() => {
     vi.stubGlobal('localStorage', createMemoryStorage())
     vi.stubGlobal('sessionStorage', createMemoryStorage())
     vi.stubGlobal('fetch', vi.fn((url: string) => {
       if (url === DEMO_SAMPLE_PATH) return Promise.resolve(new Response(demoCsv))
+      if (url === DEMO_ANSWERS_PATH) return Promise.resolve(new Response(demoAnswers))
       return Promise.reject(new Error('unexpected network request in test'))
     }))
   })
@@ -469,7 +544,7 @@ describe('App — the welcome screen', () => {
     vi.unstubAllGlobals()
   })
 
-  it('asks for no API key before files load, and still has the key field once they have', async () => {
+  it('asks for no API key before files load, nor once they have', async () => {
     const { container } = render(<App />)
     expect(screen.getByRole('heading', { level: 1, name: 'See where your paycheck went' })).toBeInTheDocument()
     expect(keyField()).not.toBeInTheDocument()
@@ -477,7 +552,7 @@ describe('App — the welcome screen', () => {
 
     await dropFile(container, loadSampleFile('bofa-credit-card.csv'))
     expect(await findFilesButton(1)).toBeInTheDocument()
-    expect(keyField()).toBeInTheDocument()
+    expect(keyField()).not.toBeInTheDocument()
     expect(screen.queryByText('See where your paycheck went')).not.toBeInTheDocument()
   })
 
@@ -552,6 +627,7 @@ describe('App — the top bar and the files menu', () => {
     vi.stubGlobal('sessionStorage', createMemoryStorage())
     vi.stubGlobal('fetch', vi.fn((url: string) => {
       if (url === DEMO_SAMPLE_PATH) return Promise.resolve(new Response(demoCsv))
+      if (url === DEMO_ANSWERS_PATH) return Promise.resolve(new Response(demoAnswers))
       return Promise.reject(new Error('unexpected network request in test'))
     }))
     await savedVisits.forget()
@@ -677,6 +753,7 @@ describe('App — demo mode', () => {
     vi.stubGlobal('sessionStorage', createMemoryStorage())
     fetchSpy = vi.fn((url: string) => {
       if (url === DEMO_SAMPLE_PATH) return Promise.resolve(new Response(demoCsv))
+      if (url === DEMO_ANSWERS_PATH) return Promise.resolve(new Response(demoAnswers))
       return Promise.reject(new Error('unexpected network request in test'))
     })
     vi.stubGlobal('fetch', fetchSpy)
@@ -704,6 +781,17 @@ describe('App — demo mode', () => {
 
     // Demo state is clearly labeled
     expect(screen.getByText('Example, not saved')).toBeInTheDocument()
+
+    // It comes sorted, with its answers fetched along with it: nothing is left to sort
+    expect(fetchSpy).toHaveBeenCalledWith(DEMO_ANSWERS_PATH)
+    expect(screen.queryByText(/^Not sorted yet:/)).not.toBeInTheDocument()
+    expect(document.querySelector('.sankey-wrap svg')?.textContent).not.toMatch(/Not sorted yet/)
+
+    // Its tax view needs no key: it has its own answers
+    fireEvent.click(screen.getByRole('button', { name: 'Tax (US)' }))
+    expect(await screen.findByRole('button', { name: 'Export for CPA' })).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: 'Find tax deductions with AI' })).not.toBeInTheDocument()
+    expect(fetchSpy.mock.calls.every(([url]) => url === DEMO_SAMPLE_PATH || url === DEMO_ANSWERS_PATH)).toBe(true)
 
     // Putting it away, from the files menu, returns to a clean empty state
     openFilesMenu()
@@ -852,6 +940,7 @@ describe('App — saving between visits', () => {
     vi.stubGlobal('sessionStorage', createMemoryStorage())
     fetchSpy = vi.fn((url: string) => {
       if (url === DEMO_SAMPLE_PATH) return Promise.resolve(new Response(demoCsv))
+      if (url === DEMO_ANSWERS_PATH) return Promise.resolve(new Response(demoAnswers))
       return Promise.reject(new Error('unexpected network request in test'))
     })
     vi.stubGlobal('fetch', fetchSpy)
@@ -987,7 +1076,9 @@ describe('App — saving between visits', () => {
     fetchSpy.mockImplementation((url: string) =>
       url === DEMO_SAMPLE_PATH
         ? new Promise<Response>((resolve) => (respond = resolve))
-        : Promise.reject(new Error('unexpected network request in test')),
+        : url === DEMO_ANSWERS_PATH
+          ? Promise.resolve(new Response(demoAnswers))
+          : Promise.reject(new Error('unexpected network request in test')),
     )
     const save = vi.spyOn(savedVisits, 'save')
     // Leaving the page makes a save waiting out its delay at once: there must be none
@@ -1025,6 +1116,7 @@ describe('App — the budget with the sample data', () => {
     vi.stubGlobal('sessionStorage', createMemoryStorage())
     // The sample arrives when the test sends it, so the panel can be read while it loads
     vi.stubGlobal('fetch', vi.fn((url: string) => {
+      if (url === DEMO_ANSWERS_PATH) return Promise.resolve(new Response(demoAnswers))
       if (url !== DEMO_SAMPLE_PATH) return Promise.reject(new Error('unexpected network request in test'))
       return new Promise<Response>((resolve) => {
         sendSample = () => resolve(new Response(demoCsv))

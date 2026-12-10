@@ -1,4 +1,4 @@
-interface ProgressProps {
+export interface ProgressProps {
   /** What's being done: "Sorting", "Looking for deductions" */
   label: string
   done: number

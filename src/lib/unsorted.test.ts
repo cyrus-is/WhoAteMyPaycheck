@@ -31,7 +31,7 @@ describe('unsortedStores', () => {
       tx('ZQXV MOVE', 300, { category: 'Transfer' }),
       tx('LMNO LAMPS', 25),
     ]
-    const corrected = rows.at(-1)!
+    const corrected = rows[rows.length - 1]
     const stores = unsortedStores(rows, { [corrected.id]: 'Shopping' })
     expect(stores.map((s) => [s.name, s.count, s.amount])).toEqual([
       ['Zqxv Pet Spa', 2, 100],

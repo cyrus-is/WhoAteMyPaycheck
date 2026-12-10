@@ -788,7 +788,7 @@ describe('useCategorization — answers that come with the rows', () => {
       })
     })
     // The rows counted, not the duplicate the second export holds
-    expect(seen.at(-1)).toEqual(['ZQXV ESPRESSO', 'NETFLIX.COM', 'QWERTY HOBBIES'])
+    expect(seen[seen.length - 1]).toEqual(['ZQXV ESPRESSO', 'NETFLIX.COM', 'QWERTY HOBBIES'])
     const espresso = result.current.files.flatMap((f) => f.transactions).filter((tx) => tx.description === 'ZQXV ESPRESSO')
     expect(espresso.map((tx) => [tx.category, tx.subcategory, tx.duplicateOf !== undefined])).toEqual([
       ['Dining', 'Coffee Shop', false],
