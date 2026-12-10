@@ -113,12 +113,17 @@ describe('useTableFilters', () => {
     expect(result.current.shown).toEqual([])
   })
 
-  it('counts a purchase of $0.00 not sorted yet, as it lists it and as the line counts it', () => {
-    const free = [...rows, { ...tx('z', 'QWZX KIOSK', 'Other'), subcategory: '', amount: 0 }]
-    const { result } = renderFilters(free)
-    expect(result.current.unsortedCount).toBe(1)
-    expect(result.current.unsortedCount).toBe(unsortedSummary(free, {}).count)
+  it('counts and lists no rows of $0.00, which move no money to sort, nor offers Not sorted yet for them', () => {
+    const holds = [...rows, { ...tx('y', 'QWZX HOLD', 'Other'), subcategory: '', amount: 0 }, { ...tx('z', 'QWZX FEE', 'Other'), subcategory: '', amount: 0 }]
+    const { result } = renderFilters(holds)
+    expect(result.current.unsortedCount).toBe(0)
+    expect(unsortedSummary(holds, {}).count).toBe(0)
+    expect(result.current.categories).not.toContain('Uncategorized')
     act(() => result.current.setUnsorted(true))
-    expect(ids(result.current.shown)).toEqual(['z'])
+    expect(result.current.shown).toEqual([])
+    // Listed under the app's category instead
+    act(() => result.current.setUnsorted(false))
+    act(() => result.current.setCategory('Other'))
+    expect(ids(result.current.shown)).toEqual(['y', 'z'])
   })
 })

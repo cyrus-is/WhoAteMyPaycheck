@@ -26,7 +26,7 @@ export interface Store {
 /** What's not sorted yet, as the chart's Not sorted yet node draws it */
 export interface UnsortedSummary {
   amount: number
-  /** How many purchases, $0.00 ones too: the rows the table's Not sorted yet filter lists */
+  /** How many purchases: the rows the table's Not sorted yet filter lists */
   count: number
   /** How much of what went out is sorted, by dollars, rounded down: 99 at most while anything isn't */
   sortedPercent: number
@@ -34,20 +34,23 @@ export interface UnsortedSummary {
 
 /**
  * Whether a row is a purchase (money going out) that shows as not sorted yet. Money coming in that
- * isn't sorted counts as what came in, not here, as the chart has it
+ * isn't sorted counts as what came in, not here, as the chart has it. Nor is a row of $0.00, such
+ * as a pending hold or a waived fee: it moves no money, so there's no spending to sort
  */
 export function isUnsortedPurchase(tx: Transaction, overrides: Record<string, string>): boolean {
-  return tx.type === 'debit' && displayCategory(tx, overrides) === UNSORTED
+  return tx.type === 'debit' && tx.amount !== 0 && displayCategory(tx, overrides) === UNSORTED
 }
 
 /**
  * The category a row shows under in the transaction table, and its category filter: displayCategory,
- * but money coming in that isn't sorted is Income, as the chart counts it in what came in. So the
- * table's Not sorted yet rows are the purchases isUnsortedPurchase finds, and no others
+ * but money coming in that isn't sorted is Income, as the chart counts it in what came in, and a row
+ * of $0.00 keeps the app's category. So the table's Not sorted yet rows are the purchases
+ * isUnsortedPurchase finds, and no others
  */
 export function tableCategory(tx: Transaction, overrides: Record<string, string>): string {
   const category = displayCategory(tx, overrides)
-  return category === UNSORTED && tx.type === 'credit' ? 'Income' : category
+  if (category !== UNSORTED || isUnsortedPurchase(tx, overrides)) return category
+  return tx.type === 'credit' ? 'Income' : tx.category
 }
 
 function unsortedPurchases(rows: Transaction[], overrides: Record<string, string>): Transaction[] {
@@ -81,10 +84,8 @@ export function unsortedSummary(rows: Transaction[], overrides: Record<string, s
   // As the chart draws the node: its rows' total, the same as its purchases', since a refund is
   // never unsorted (it has a spending category, or it is money in)
   const amount = byCategory.get(UNSORTED) ?? 0
-  if (purchases.length === 0) return { amount: 0, count: 0, sortedPercent: 100 }
-  // Counted when they come to $0.00 too, as the table lists them; nothing spent is then 0% sorted
-  const sortedPercent = wentOut > 0 ? Math.min(99, Math.floor((1 - amount / wentOut) * 100)) : 0
-  return { amount, count: purchases.length, sortedPercent }
+  if (purchases.length === 0 || amount <= 0) return { amount: 0, count: 0, sortedPercent: 100 }
+  return { amount, count: purchases.length, sortedPercent: Math.min(99, Math.floor((1 - amount / wentOut) * 100)) }
 }
 
 /**

@@ -191,7 +191,7 @@ Lenses live in `src/lib/lenses/`. Each lens remaps category strings for the Sank
 - Claude model and request settings: `lib/claudeRequest.ts`, shared by categorization and the tax lens
 - Budget: `lib/budget.ts` (generation) + `lib/budget-csv.ts` (export/import) + `lib/budgetStorage.ts` (persistence)
 - Sankey: `lib/sankey.ts`; a view's chart: `lib/lenses/lensChart.ts`; the phone's ranked list of it: `lib/categoryRows.ts`
-- The transaction table: `lib/transactionFilter.ts` (what's shown) + `lib/tableRows.ts` (each row as shown: store name, signed amount, date). A row's category there is `tableCategory` (`lib/unsorted.ts`): money in that isn't sorted is Income, as the chart counts it, so Not sorted yet is only purchases
+- The transaction table: `lib/transactionFilter.ts` (what's shown) + `lib/tableRows.ts` (each row as shown: store name, signed amount, date). A row's category there is `tableCategory` (`lib/unsorted.ts`): money in that isn't sorted is Income, as the chart counts it, and a row of $0.00 keeps the app's category, so Not sorted yet is only purchases that moved money (`isUnsortedPurchase`)
 - Normalization: `lib/normalize.ts` (shared between sankey, budget, recurring detection)
 - The files menu: `lib/fileSummary.ts` (each file's rows, days and notes) + `lib/fileCoverage.ts` (months an account misses, cards paid whose files aren't loaded) + `lib/people.ts` (whose)
 

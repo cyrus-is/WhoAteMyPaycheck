@@ -75,11 +75,12 @@ describe('unsortedSummary', () => {
     expect(unsortedSummary([], {})).toEqual({ amount: 0, count: 0, sortedPercent: 100 })
   })
 
-  it('counts a purchase of $0.00 too, as the table lists it', () => {
-    const rows = [tx('ZQXV KIOSK', 0), tx('CORNER GROCER', 100, { category: 'Groceries', subcategory: 'Supermarket' })]
-    expect(unsortedSummary(rows, {})).toEqual({ amount: 0, count: 1, sortedPercent: 99 })
-    expect(unsortedSummary([...rows, tx('ZQXV PET SPA', 25)], {})).toMatchObject({ amount: 25, count: 2 })
-    expect(unsortedSummary([rows[0]], {})).toEqual({ amount: 0, count: 1, sortedPercent: 0 })
+  it('leaves out rows of $0.00, which move no money to sort', () => {
+    const holds = [tx('ZQXV HOLD', 0), tx('ZQXV FEE', 0)]
+    const grocer = tx('CORNER GROCER', 100, { category: 'Groceries', subcategory: 'Supermarket' })
+    expect(unsortedSummary([...holds, grocer], {})).toEqual({ amount: 0, count: 0, sortedPercent: 100 })
+    expect(unsortedStores([...holds, grocer], {})).toEqual([])
+    expect(unsortedSummary([...holds, grocer, tx('ZQXV PET SPA', 25)], {})).toMatchObject({ amount: 25, count: 1 })
   })
 
   it("matches the chart's node for a sample file", () => {
@@ -102,6 +103,8 @@ describe('isUnsortedPurchase', () => {
     expect(isUnsortedPurchase(purchase, { [purchase.id]: 'Shopping' })).toBe(false)
     expect(isUnsortedPurchase(tx('QWZX REFUND', 40, { type: 'credit', category: 'Income' }), {})).toBe(false)
     expect(isUnsortedPurchase(tx('CORNER GROCER', 80, { category: 'Groceries', subcategory: 'Supermarket' }), {})).toBe(false)
+    // A pending hold or waived fee of $0.00 moves no money
+    expect(isUnsortedPurchase(tx('ZQXV HOLD', 0), {})).toBe(false)
   })
 })
 
@@ -112,6 +115,8 @@ describe('tableCategory', () => {
     expect([tableCategory(deposit, {}), tableCategory(other, {})]).toEqual(['Income', 'Income'])
     expect(tableCategory(deposit, { [deposit.id]: 'Transfer' })).toBe('Transfer')
     expect(tableCategory(tx('QWZX PET SPA', 40), {})).toBe('Uncategorized')
+    // A row of $0.00 keeps the app's category: it's nothing to sort
+    expect(tableCategory(tx('ZQXV HOLD', 0), {})).toBe('Other')
   })
 })
 
