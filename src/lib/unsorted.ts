@@ -33,11 +33,15 @@ export interface UnsortedSummary {
 }
 
 /**
- * The purchases (money going out) that show as not sorted yet. Money coming in that isn't sorted
- * counts as what came in, not here, as the chart has it
+ * Whether a row is a purchase (money going out) that shows as not sorted yet. Money coming in that
+ * isn't sorted counts as what came in, not here, as the chart has it
  */
+export function isUnsortedPurchase(tx: Transaction, overrides: Record<string, string>): boolean {
+  return tx.type === 'debit' && displayCategory(tx, overrides) === UNSORTED
+}
+
 function unsortedPurchases(rows: Transaction[], overrides: Record<string, string>): Transaction[] {
-  return rows.filter((tx) => tx.type === 'debit' && displayCategory(tx, overrides) === UNSORTED)
+  return rows.filter((tx) => isUnsortedPurchase(tx, overrides))
 }
 
 /** The stores with purchases not sorted yet, the most spent at first, then by name */
@@ -86,11 +90,23 @@ export function purchasesAndDeposits(rows: Transaction[]): string {
 }
 
 /**
+ * Each row's store name, worked out once: the transaction table names every row it lists, and its
+ * search looks in each, on every render. A row's description never changes, and a row let go of
+ * is let go of here too
+ */
+const storeNames = new WeakMap<Transaction, string>()
+
+/**
  * A store's name to show: the vendor name the chart's tooltips use, with words the bank wrote in
  * capitals in title case ("FISH MARKET SAN DIEGO" as "Fish Market San Diego"). A short word with no
  * vowel is taken for initials, and kept ("BBQ", "CVS")
  */
 export function storeName(tx: Transaction): string {
-  return normalizeVendorName(tx.description).replace(/[A-Z][A-Z'’.&-]*/g, (word) =>
-    word.length === 1 || (word.length <= 3 && !/[AEIOU]/.test(word)) ? word : word[0] + word.slice(1).toLowerCase())
+  let name = storeNames.get(tx)
+  if (name === undefined) {
+    name = normalizeVendorName(tx.description).replace(/[A-Z][A-Z'’.&-]*/g, (word) =>
+      word.length === 1 || (word.length <= 3 && !/[AEIOU]/.test(word)) ? word : word[0] + word.slice(1).toLowerCase())
+    storeNames.set(tx, name)
+  }
+  return name
 }

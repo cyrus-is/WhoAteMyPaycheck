@@ -1,9 +1,14 @@
+import { useState } from 'react'
 import type { ReactNode, Ref } from 'react'
 import type { Transaction } from '../lib/types'
 import type { CorrectionInfo } from '../lib/corrections'
-import { formatMoney } from '../lib/money'
-import { CategoryCell } from './CategoryCell'
-import { decodeEntities } from '../lib/htmlEntities'
+import { tableRows } from '../lib/tableRows'
+import { useElementWidth } from '../hooks/useElementWidth'
+import { COMPACT_BELOW } from './SankeyChart'
+import { CategoryPick } from './CategoryPick'
+import { CorrectionActions } from './CorrectionActions'
+import { TransactionRow } from './TransactionRow'
+import { TransactionItem } from './TransactionItem'
 
 interface TransactionTableProps {
   ref?: Ref<HTMLDivElement>
@@ -26,16 +31,32 @@ interface TransactionTableProps {
   onForgetAll: () => void
 }
 
+/**
+ * The rows in view, newest first: a table of date, store, category and amount, or on a phone, as
+ * narrow as the chart draws itself compact, a list with the store over its category and date
+ */
 export function TransactionTable({
   ref, transactions, total, filters, overrides, correctionInfo, correctionCount, correctionsKept, onOverride, onRemember, onUndo, onForget, onForgetAll,
 }: TransactionTableProps) {
+  const [body, setBody] = useState<HTMLDivElement | null>(null)
+  const width = useElementWidth(body)
+  const compact = width !== null && width > 0 && width < COMPACT_BELOW
   const corrections = `${correctionCount} ${correctionCount === 1 ? 'correction' : 'corrections'}`
   const forgetAll = () => {
     if (window.confirm(`Forget all ${corrections}? Every corrected transaction goes back to the app's category.`)) onForgetAll()
   }
   if (total === 0) return null
 
-  const sorted = [...transactions].sort((a, b) => b.date.getTime() - a.date.getTime())
+  const rows = tableRows(transactions, overrides).map((row) => {
+    const id = row.tx.id
+    const pick = <CategoryPick row={row} onOverride={onOverride} />
+    const actions = (
+      <CorrectionActions row={row} info={correctionInfo[id]} onRemember={onRemember} onUndo={onUndo} onForget={onForget} />
+    )
+    return compact
+      ? <TransactionItem key={id} row={row} pick={pick} actions={actions} />
+      : <TransactionRow key={id} row={row} pick={pick} actions={actions} />
+  })
 
   return (
     <div className="tx-table-wrap" ref={ref}>
@@ -52,46 +73,28 @@ export function TransactionTable({
         )}
       </div>
       {filters}
-      {transactions.length === 0 ? (
-        <p className="tx-table-count tx-filters__empty">No transactions match.</p>
-      ) : (
-      <div className="tx-table-scroll">
-        <table className="tx-table">
-          <thead>
-            <tr>
-              <th>Date</th>
-              <th>Description</th>
-              <th>Amount</th>
-              <th>Type</th>
-              <th>Category</th>
-              <th>Source</th>
-            </tr>
-          </thead>
-          <tbody>
-            {sorted.map((tx) => (
-              <tr key={tx.id} className={tx.type === 'credit' ? 'tx-row--credit' : ''}>
-                <td className="tx-date">{tx.date.toLocaleDateString()}</td>
-                <td className="tx-desc">{decodeEntities(tx.description)}</td>
-                <td className={`tx-amount tx-amount--${tx.type}`}>
-                  {formatMoney(tx.type === 'credit' ? tx.amount : -tx.amount, { cents: true, signed: true })}
-                </td>
-                <td>{tx.type}</td>
-                <CategoryCell
-                  tx={tx}
-                  override={overrides[tx.id]}
-                  info={correctionInfo[tx.id]}
-                  onOverride={onOverride}
-                  onRemember={onRemember}
-                  onUndo={onUndo}
-                  onForget={onForget}
-                />
-                <td className="tx-source">{tx.sourceFile}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+      <div ref={setBody}>
+        {transactions.length === 0 ? (
+          <p className="tx-table-count tx-filters__empty">No transactions match.</p>
+        ) : compact ? (
+          // A list's role, which Safari drops from a list drawn with no bullets
+          <ul className="tx-table-scroll tx-list" role="list">{rows}</ul>
+        ) : (
+          <div className="tx-table-scroll">
+            <table className="tx-table">
+              <thead>
+                <tr>
+                  <th>Date</th>
+                  <th>Merchant</th>
+                  <th>Category</th>
+                  <th className="tx-amount">Amount</th>
+                </tr>
+              </thead>
+              <tbody>{rows}</tbody>
+            </table>
+          </div>
+        )}
       </div>
-      )}
     </div>
   )
 }

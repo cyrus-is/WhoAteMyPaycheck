@@ -75,10 +75,13 @@ const UNSORTED_LABEL_COLOR = '#cbd5e0'
 const labelWeight = (d: { kind?: NodeKind }) => (d.kind === 'hub' || d.kind === 'leftover' ? 600 : null)
 const labelStyle = (d: { kind?: NodeKind }) => (d.kind === 'unsorted' ? 'italic' : null)
 
-// Narrower than this, as on a phone, the chart is laid out at its real width rather than shrunk
-// to fit, so its labels stay a size you can read. Its labels then sit inside it, so it has almost
-// no margin, and its nodes are further apart so the labels beside them don't overlap
-const COMPACT_BELOW = 600
+/**
+ * Narrower than this, as on a phone, the chart is laid out at its real width rather than shrunk
+ * to fit, so its labels stay a size you can read. Its labels then sit inside it, so it has almost
+ * no margin, and its nodes are further apart so the labels beside them don't overlap. The
+ * transaction table lists its rows one under another, as a phone's list, below the same width
+ */
+export const COMPACT_BELOW = 600
 const COMPACT_MARGIN = { top: 10, right: 2, bottom: 10, left: 2 }
 const COMPACT_NODE_PADDING = 20
 

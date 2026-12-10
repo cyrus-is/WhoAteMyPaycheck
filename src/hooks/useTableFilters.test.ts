@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest'
 import { act, renderHook } from '@testing-library/react'
 import { useTableFilters } from './useTableFilters'
 import { buildSankeyData } from '../lib/sankey'
+import { unsortedSummary } from '../lib/unsorted'
 import type { Transaction } from '../lib/types'
 
 function tx(id: string, description: string, category: string): Transaction {
@@ -70,5 +71,25 @@ describe('useTableFilters', () => {
     rerender({ overrides: { a: 'Shopping' } })
     expect(result.current.categories).toEqual(['Shopping', 'Transport', 'Dining'])
     expect(result.current.shown).toEqual([])
+  })
+
+  it("lists only the purchases not sorted yet, counted as the Not sorted yet line counts them, and clears it", () => {
+    const unsorted = [...rows, { ...tx('u', 'QWZX PET SPA', 'Other'), subcategory: '' }, { ...tx('v', 'QWZX KIOSK', 'Other'), subcategory: '' }]
+    const { result, rerender } = renderHook(({ overrides }) => useTableFilters(unsorted, overrides, null), {
+      initialProps: { overrides: {} as Record<string, string> },
+    })
+    expect(result.current.unsortedCount).toBe(unsortedSummary(unsorted, {}).count)
+    expect(result.current.unsortedCount).toBe(2)
+    act(() => result.current.setUnsorted(true))
+    expect(ids(result.current.shown)).toEqual(['u', 'v'])
+
+    // A row sorted from the list leaves it, and the count
+    rerender({ overrides: { u: 'Health' } })
+    expect(ids(result.current.shown)).toEqual(['v'])
+    expect(result.current.unsortedCount).toBe(1)
+
+    act(() => result.current.clear())
+    expect(result.current.unsorted).toBe(false)
+    expect(result.current.shown).toBe(unsorted)
   })
 })

@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'fs'
 import { resolve } from 'path'
-import { purchasesAndDeposits, storeName, unsortedStores, unsortedSummary } from './unsorted'
+import { isUnsortedPurchase, purchasesAndDeposits, storeName, unsortedStores, unsortedSummary } from './unsorted'
 import { buildSankeyData } from './sankey'
 import { merchantName } from './corrections'
 import { decodeCsv, parseCsvText } from './readCsv'
@@ -85,6 +85,16 @@ describe('unsortedSummary', () => {
     expect(summary.count).toBe(node?.transactionIds?.length ?? 0)
     const stores = unsortedStores(file.transactions, {})
     expect(stores.reduce((n, s) => n + s.count, 0)).toBe(summary.count)
+  })
+})
+
+describe('isUnsortedPurchase', () => {
+  it('is money out no one has sorted, until it is corrected', () => {
+    const purchase = tx('QWZX PET SPA', 40)
+    expect(isUnsortedPurchase(purchase, {})).toBe(true)
+    expect(isUnsortedPurchase(purchase, { [purchase.id]: 'Shopping' })).toBe(false)
+    expect(isUnsortedPurchase(tx('QWZX REFUND', 40, { type: 'credit', category: 'Income' }), {})).toBe(false)
+    expect(isUnsortedPurchase(tx('CORNER GROCER', 80, { category: 'Groceries', subcategory: 'Supermarket' }), {})).toBe(false)
   })
 })
 
