@@ -47,3 +47,61 @@ function shareRoom(left: number, right: number, room: number): number {
   const most = room * 0.6
   return left <= right ? Math.min(left, most) : room - Math.min(right, most)
 }
+
+/** The least room between the first two columns of a chart labelled at the side, which only flows cross */
+export const FLOW_GAP = 40
+
+/**
+ * Moves the columns of a chart labelled at the side of its nodes: the first column's labels before
+ * it, every other column's after it. The first column moves right by what its labels need, and the
+ * last left by what its own need; each gap after a middle column is as wide as its labels need, and
+ * every gap between columns, which flows cross, at least {@link FLOW_GAP}. Room over is shared
+ * equally between the gaps. Short of room, the widest labels give way first: every column's labels
+ * get the same most room, as much as there is, and those that need more are to be shortened to it.
+ *
+ * @param labelWidth how wide a node's label is, in the units of the layout
+ * @returns the room each column's labels have, past the 6px from their node, left to right
+ */
+export function spreadSideColumns<T extends ColumnNode>(nodes: T[], innerWidth: number, labelWidth: (node: T) => number): number[] {
+  const columns = [...new Set(nodes.map((d) => d.x0 ?? 0))].sort((a, b) => a - b)
+  if (columns.length === 0) return []
+  const nodeWidth = (nodes[0].x1 ?? 0) - (nodes[0].x0 ?? 0)
+  const need = columns.map((x) => Math.max(0, ...nodes.filter((d) => (d.x0 ?? 0) === x).map(labelWidth)) + LABEL_PADDING)
+  const last = columns.length - 1
+  // The spaces before the first column, between each two, and after the last: the labels each
+  // holds, and the least it can be. The first gap holds none: the first column's labels are before it
+  const labels = [need[0], ...columns.slice(0, last).map((_, i) => (i === 0 ? 0 : need[i])), last > 0 ? need[last] : 0]
+  const least = labels.map((_, k) => (k > 0 && k <= last ? FLOW_GAP : 0))
+  const sized = (most: number) => labels.map((label, k) => Math.max(Math.min(label, most), least[k]))
+  const sum = (spaces: number[]) => spaces.reduce((total, space) => total + space, 0)
+  const free = Math.max(0, innerWidth - columns.length * nodeWidth)
+  let spaces = sized(Infinity)
+  if (sum(spaces) <= free) {
+    const extra = (free - sum(spaces)) / Math.max(1, last)
+    spaces = spaces.map((space, k) => (k > 0 && k <= last ? space + extra : space))
+  } else if (sum(least) >= free) {
+    spaces = least.map((space) => (sum(least) > 0 ? (space * free) / sum(least) : 0))
+  } else {
+    // The most room any column's labels get, found by halving: the spaces grow with it
+    let [low, high] = [0, Math.max(...labels)]
+    for (let i = 0; i < 40; i++) {
+      const mid = (low + high) / 2
+      if (sum(sized(mid)) > free) high = mid
+      else low = mid
+    }
+    spaces = sized(low)
+  }
+  const xs: number[] = []
+  let x = spaces[0]
+  for (let i = 0; i <= last; i++) {
+    xs.push(x)
+    x += nodeWidth + spaces[i + 1]
+  }
+  for (const d of nodes) {
+    const at = xs[columns.indexOf(d.x0 ?? 0)]
+    d.x0 = at
+    d.x1 = at + nodeWidth
+  }
+  // The first column's labels are before it; every other's after it
+  return columns.map((_, i) => (i === 0 ? spaces[0] : spaces[i + 1]) - LABEL_PADDING)
+}

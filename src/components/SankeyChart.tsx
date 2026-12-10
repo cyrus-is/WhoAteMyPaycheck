@@ -3,30 +3,32 @@ import { select } from 'd3-selection'
 import type { BaseType } from 'd3-selection'
 import { sankey, sankeyLinkHorizontal, sankeyLeft, sankeyJustify } from 'd3-sankey'
 import type { SankeyNodeMinimal, SankeyLinkMinimal } from 'd3-sankey'
-import { sankeyLayoutHeight } from '../lib/sankey'
-import { spreadColumns } from '../lib/sankeyColumns'
+import { hasParts, isPart, sankeyLayoutHeight } from '../lib/sankey'
+import { spreadColumns, spreadSideColumns } from '../lib/sankeyColumns'
 import { decodeEntities } from '../lib/htmlEntities'
-import { labelText, placeCompactLabel } from './sankeyLabels'
+import { labelText, placeCompactLabel, placeSideLabel, textLength } from './sankeyLabels'
+import { flowAction, nodeAction } from './sankeyClicks'
+import { drawBudgetOverlay } from './sankeyBudget'
 import { COMPACT_BELOW, useElementWidth } from '../hooks/useElementWidth'
 import type { ChartPick, NodeKind, SankeyData, VendorTotal } from '../lib/sankey'
 import { isOverBudget } from '../lib/budget'
 import { taxAreaName } from '../lib/lenses/taxAreas'
 import { formatMoney } from '../lib/money'
-import { UNSORTED } from '../lib/classification'
 
 /** The Tax deductions view's name for spending with no tax benefit: its node is drawn muted */
 const NON_DEDUCTIBLE = taxAreaName('non-deductible')
 const NON_DEDUCTIBLE_NODE = `cat:${NON_DEDUCTIBLE}`
-/** The node of everything not sorted yet, which onSort sorts */
-const SORTABLE = `cat:${UNSORTED}`
 
 interface SankeyChartProps {
   data: SankeyData
   /** Called with the flow or node clicked, to list its transactions */
   onSelect?: (pick: ChartPick) => void
-  /** Called with the category or group clicked that opens, to open it into its parts or close it */
+  /**
+   * Called with the category or group clicked that opens, or whose flow in is clicked, to open it
+   * into its parts or close it. Without it, each lists its rows
+   */
   onToggle?: (nodeId: string) => void
-  /** Called when Not sorted yet is clicked, to sort what's in it rather than list it */
+  /** Called when Not sorted yet, or the flow into it, is clicked, to sort what's in it rather than list it */
   onSort?: () => void
   /**
    * Optional budget overlay: maps category name (e.g. "Groceries") to monthly budgeted amount.
@@ -62,12 +64,17 @@ interface D3Link extends SankeyLinkMinimal<D3Node, D3Link> {
 }
 
 const WIDTH = 900
-/** With a category open there are four columns, so it is drawn wider, and shrunk to fit if it must */
+/**
+ * With parts there are four columns, so the chart is drawn wider; narrower than this, it is laid out
+ * at the width there is, so its labels aren't shrunk
+ */
 const OPEN_WIDTH = 1200
 /** The least height: the chart grows taller when a column holds more nodes than fit */
 const HEIGHT = 500
 const MARGIN = { top: 10, right: 160, bottom: 10, left: 160 }
 const NODE_PADDING = 12
+/** With parts, nodes are far enough apart that the labels beside them never overlap */
+const PARTS_NODE_PADDING = 14
 
 /** Not sorted yet's label is muted, as its outline is */
 const UNSORTED_LABEL_COLOR = '#cbd5e0'
@@ -78,7 +85,8 @@ const labelStyle = (d: { kind?: NodeKind }) => (d.kind === 'unsorted' ? 'italic'
 /**
  * Narrower than COMPACT_BELOW, as on a phone, the chart is laid out at its real width rather than
  * shrunk to fit, so its labels stay a size you can read. Its labels then sit inside it, so it has
- * almost no margin, and its nodes are further apart so the labels beside them don't overlap
+ * almost no margin, and its nodes are further apart so the labels beside them don't overlap. A chart
+ * with parts has the same margin, as its columns are moved to make room for its labels
  */
 const COMPACT_MARGIN = { top: 10, right: 2, bottom: 10, left: 2 }
 const COMPACT_NODE_PADDING = 20
@@ -89,10 +97,12 @@ export function SankeyChart({ data, onSelect, onToggle, onSort, budgetOverlay }:
   const tooltipRef = useRef<HTMLDivElement>(null)
   const [tooltip, setTooltip] = useState<TooltipState | null>(null)
   const available = useElementWidth(wrap)
-  const compact = available !== null && available > 0 && available < COMPACT_BELOW
-  const drawWidth = compact ? available : data.opened !== undefined ? OPEN_WIDTH : WIDTH
-  const margin = compact ? COMPACT_MARGIN : MARGIN
-  const nodePadding = compact ? COMPACT_NODE_PADDING : NODE_PADDING
+  const measured = available !== null && available > 0
+  const compact = measured && available < COMPACT_BELOW
+  const parted = hasParts(data)
+  const drawWidth = compact ? available : parted ? Math.min(OPEN_WIDTH, measured ? available : OPEN_WIDTH) : WIDTH
+  const margin = compact || parted ? COMPACT_MARGIN : MARGIN
+  const nodePadding = compact ? COMPACT_NODE_PADDING : parted ? PARTS_NODE_PADDING : NODE_PADDING
   // On a phone every node no flow leaves, such as Left over, goes in the last column, where there's
   // room for its label beside it; a middle column has only enough to run a label up its node
   const innerHeight = sankeyLayoutHeight(data, HEIGHT - margin.top - margin.bottom, nodePadding, compact)
@@ -126,6 +136,7 @@ export function SankeyChart({ data, onSelect, onToggle, onSort, budgetOverlay }:
     svg.selectAll('*').remove()
 
     const innerWidth = drawWidth - margin.left - margin.right
+    const handlers = { onSelect, onToggle, onSort }
 
     const sankeyNodes: D3Node[] = data.nodes.map((n) => ({
       id: n.id,
@@ -164,19 +175,28 @@ export function SankeyChart({ data, onSelect, onToggle, onSort, budgetOverlay }:
       links: sankeyLinks,
     })
     const opened = nodes.find((d) => d.id === data.opened)
-    if (compact) {
+    // On a phone, a chart of three columns or more has its labels inside it (placeCompactLabel). A
+    // chart of two columns there, as the phone's page of parts, and one with parts on a wider screen
+    // have theirs beside their nodes, out of the flows' way where they can be (placeSideLabel)
+    const columnCount = new Set(nodes.map((d) => d.x0)).size
+    const layout = compact && columnCount >= 3 ? 'inside' : compact || parted ? 'side' : 'wide'
+    const fontSize = compact ? '12px' : '11px'
+    let rooms: number[] = []
+    if (layout !== 'wide') {
       // Measured as they'll be drawn, then gone before anything else is
-      const probe = svg.append('text').attr('font-size', '12px')
-      spreadColumns(nodes, innerWidth, (d) => {
+      const probe = svg.append('text').attr('font-size', fontSize)
+      const measure = (d: D3Node) => {
         probe.text(labelText(d)).attr('font-weight', labelWeight(d)).attr('font-style', labelStyle(d))
-        return probe.node()?.getComputedTextLength() ?? 0
-      })
+        return textLength(probe.node())
+      }
+      if (layout === 'inside') spreadColumns(nodes, innerWidth, measure)
+      else rooms = spreadSideColumns(nodes, innerWidth, measure)
       probe.remove()
       // An opened category is alone in its column here, a narrow gap after the middle node: laid
       // level with the flow into it, that flow runs straight, and its parts' flows bend across the
       // wide gap after it instead. A wide flow bent across a narrow gap spills past its ends
       const into = opened?.targetLinks ?? []
-      if (opened && into.length === 1) {
+      if (layout === 'inside' && opened && into.length === 1) {
         const shift = (into[0].y0 ?? 0) - (into[0].y1 ?? 0)
         opened.y0 = (opened.y0 ?? 0) + shift
         opened.y1 = (opened.y1 ?? 0) + shift
@@ -209,10 +229,9 @@ export function SankeyChart({ data, onSelect, onToggle, onSort, budgetOverlay }:
         select(this).attr('stroke-opacity', 0.3)
       })
       .each(function (d) {
-        if (!onSelect || !d.transactionIds?.length) return
-        // Mouse only: each flow lists the same rows as the node it ends or starts at, which the keyboard reaches
-        const pick = { source: (d.source as D3Node).id, target: (d.target as D3Node).id }
-        makeButton(this, () => onSelect(pick))
+        // Mouse only: each flow does what the node it ends or starts at does, which the keyboard reaches
+        const act = flowAction(d.source as D3Node, d.target as D3Node, d.transactionIds, handlers, data.opened)
+        if (act) makeButton(this, act)
       })
       .append('title')
       .text((d) => {
@@ -221,44 +240,8 @@ export function SankeyChart({ data, onSelect, onToggle, onSort, budgetOverlay }:
         return `${src.label} → ${tgt.label}\n${formatMoney(d.value, { cents: true })}`
       })
 
-    // Budget overlay ghost rects — drawn BEFORE nodes so they appear behind node rects.
-    // Scale derived as a weighted average (totalPx / totalValue) across non-min-clamped nodes.
-    // d3-sankey floors node height at 1px, so clamped nodes give a false px-per-dollar ratio;
-    // we exclude any node whose rendered height is ≤ 1px to avoid contaminating the scale.
-    if (budgetOverlay) {
-      const expenseNodes = nodes.filter((d) => d.id.startsWith('cat:') && (d.value ?? 0) > 0)
-      if (expenseNodes.length > 0) {
-        const reliableNodes = expenseNodes.filter((d) => ((d.y1 ?? 0) - (d.y0 ?? 0)) > 1)
-        const scaleNodes = reliableNodes.length > 0 ? reliableNodes : expenseNodes
-        const totalPx = scaleNodes.reduce((s, d) => s + ((d.y1 ?? 0) - (d.y0 ?? 0)), 0)
-        const totalVal = scaleNodes.reduce((s, d) => s + (d.value ?? 0), 0)
-        const globalScale = totalVal > 0 ? totalPx / totalVal : 0
-
-        // With no scale there's no overlay, but the nodes and labels below are still drawn
-        const overlayGroup = g.append('g').attr('class', 'budget-overlay')
-        if (globalScale > 0) expenseNodes.forEach((d) => {
-          const category = d.id.slice(4)
-          const budgeted = budgetOverlay[category]
-          if (budgeted === undefined || budgeted <= 0) return
-
-          const ghostHeight = Math.max(1, budgeted * globalScale)
-          const nodeWidth = (d.x1 ?? 0) - (d.x0 ?? 0)
-
-          overlayGroup
-            .append('rect')
-            .attr('x', d.x0 ?? 0)
-            .attr('y', d.y0 ?? 0)
-            .attr('width', nodeWidth)
-            .attr('height', ghostHeight)
-            .attr('fill', 'none')
-            .attr('stroke', '#e2e8f0')
-            .attr('stroke-width', 1.5)
-            .attr('stroke-dasharray', '4,3')
-            .attr('rx', 2)
-            .attr('opacity', 0.7)
-        })
-      }
-    }
+    // Drawn before the nodes, so it's behind them
+    if (budgetOverlay) drawBudgetOverlay(g, nodes, budgetOverlay)
 
     // Node rectangles
     const nodeGroup = g
@@ -309,28 +292,13 @@ export function SankeyChart({ data, onSelect, onToggle, onSort, budgetOverlay }:
       })
       .on('mouseleave', () => setTooltip(null))
       .each(function (d) {
-        if (onToggle && d.opens) {
-          // Opens into its parts, and closes again. The chart is drawn anew under the pointer, so
-          // the node it was over never hears it leave: its tooltip goes with the click
-          const open = d === opened
-          const toggle = () => {
-            setTooltip(null)
-            onToggle(d.id)
-          }
-          makeButton(this, toggle, { name: `${open ? 'Hide' : 'Show'} what's in ${d.label}`, key: `node:${d.id}` })
-          select(this).attr('aria-expanded', String(open))
-          return
-        }
-        // Not sorted yet as a whole, not a part of a category or tax area: it opens the Sort screen
-        if (onSort && d.id === SORTABLE && d.transactionIds?.length) {
-          const count = d.transactionIds.length
-          makeButton(this, () => { setTooltip(null); onSort() }, { name: `Sort the ${count} ${count === 1 ? 'transaction' : 'transactions'} not sorted yet`, key: `node:${d.id}` })
-          return
-        }
-        if (!onSelect || !d.transactionIds?.length) return
-        // A part is named with what it's part of, as a part may share its category's name
-        const within = d.targetLinks?.some((l) => l.source === opened) ? `${opened?.label}: ` : ''
-        makeButton(this, () => onSelect({ source: d.id }), { name: listName(d.transactionIds.length, within + d.label), key: `node:${d.id}` })
+        const within = isPart(d.id) ? (d.targetLinks?.[0]?.source as D3Node | undefined)?.label : undefined
+        const action = nodeAction(d, handlers, d === opened, within)
+        if (!action) return
+        // The chart is drawn anew under the pointer as a category opens, so the node it was over
+        // never hears it leave: its tooltip goes with the click
+        makeButton(this, () => { setTooltip(null); action.act() }, { name: action.name, key: `node:${d.id}` })
+        if (action.expanded !== undefined) select(this).attr('aria-expanded', String(action.expanded))
       })
 
     // Node labels
@@ -341,15 +309,20 @@ export function SankeyChart({ data, onSelect, onToggle, onSort, budgetOverlay }:
       .attr('fill', (d) => (d.kind === 'leftover' ? d.color : d.kind === 'unsorted' ? UNSORTED_LABEL_COLOR : '#e2e8f0'))
       .attr('font-weight', labelWeight)
       .attr('font-style', labelStyle)
-    if (compact) {
-      const columns = [...new Set(nodes.map((d) => d.x0 ?? 0))].sort((a, b) => a - b)
-      labels.attr('font-size', '12px').each(function (d) {
+    const columns = [...new Set(nodes.map((d) => d.x0 ?? 0))].sort((a, b) => a - b)
+    if (layout === 'inside') {
+      labels.attr('font-size', fontSize).each(function (d) {
         placeCompactLabel(this, d, columns)
       })
+    } else if (layout === 'side') {
+      // The first column's labels before it, every other's after it, so a category's and its parts' don't share a gap
+      labels.attr('font-size', fontSize).each(function (d) {
+        const column = columns.indexOf(d.x0 ?? 0)
+        placeSideLabel(this, d, column === 0, rooms[column])
+      })
     } else {
-      // A label sits after its node, but the last column's sits before it. With a category opened,
-      // every label sits after its node, so the categories' and their parts' don't share a gap
-      const after = (d: D3Node) => opened !== undefined || (d.x0 ?? 0) < innerWidth / 2
+      // A label sits after its node, but the last column's sits before it
+      const after = (d: D3Node) => (d.x0 ?? 0) < innerWidth / 2
       labels
         .attr('x', (d) => (after(d) ? (d.x1 ?? 0) + 6 : (d.x0 ?? 0) - 6))
         .attr('y', (d) => ((d.y1 ?? 0) + (d.y0 ?? 0)) / 2)
@@ -362,7 +335,7 @@ export function SankeyChart({ data, onSelect, onToggle, onSort, budgetOverlay }:
       const again = [...svgRef.current.querySelectorAll<SVGElement>('[data-key]')].find((el) => el.getAttribute('data-key') === focused)
       again?.focus({ preventScroll: true })
     }
-  }, [data, drawWidth, compact, innerHeight, budgetOverlay, onSelect, onToggle, onSort, margin, nodePadding])
+  }, [data, drawWidth, compact, parted, innerHeight, budgetOverlay, onSelect, onToggle, onSort, margin, nodePadding])
 
   if (data.nodes.length === 0) return null
 
@@ -403,20 +376,15 @@ export function SankeyChart({ data, onSelect, onToggle, onSort, budgetOverlay }:
           </div>
         )}
       </div>
-      {onSelect && (
-        <p className="date-filter__label sankey-hint">
-          {onToggle
-            ? "Click a flow or a category to list its transactions. A category also opens to show what's in it."
-            : 'Click a flow or a category to list its transactions.'}
-        </p>
-      )}
+      {onSelect && <p className="date-filter__label sankey-hint">{hint(onToggle !== undefined, parted)}</p>}
     </div>
   )
 }
 
-/** What a node or flow that lists its rows is called */
-function listName(count: number, label: string): string {
-  return `List the ${count} ${count === 1 ? 'transaction' : 'transactions'} in ${label}`
+/** What a click on the chart does, said under it */
+function hint(opens: boolean, parted: boolean): string {
+  if (opens) return "Click a flow or a category to list its transactions. A category also opens to show what's in it."
+  return parted ? 'Click a flow, a category or one of its parts to list its transactions.' : 'Click a flow or a category to list its transactions.'
 }
 
 /**

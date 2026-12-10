@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
-import { placeCompactLabel } from './sankeyLabels'
+import { placeCompactLabel, placeSideLabel, textLength } from './sankeyLabels'
 import type { LabelNode } from './sankeyLabels'
 
 const SVG = 'http://www.w3.org/2000/svg'
@@ -68,5 +68,38 @@ describe('placeCompactLabel', () => {
     expect(first.getAttribute('transform')).toBe('rotate(-90 8 100)')
     const last = place({ label: 'Rent', value: 900, x0: 284, x1: 300, y0: 10, y1: 30 }, [0, 284])
     expect(last.getAttribute('text-anchor')).toBe('end')
+  })
+})
+
+describe('placeSideLabel', () => {
+  /** A label placed at a node's side, in a group so it can be removed */
+  function side(d: LabelNode, before: boolean, room: number): SVGTextElement {
+    const group = document.createElementNS(SVG, 'g')
+    const text = document.createElementNS(SVG, 'text')
+    group.appendChild(text)
+    placeSideLabel(text, d, before, room)
+    return text
+  }
+
+  it('puts a label before its node, ending 6px from it, or after it, starting 6px from it, level with its middle', () => {
+    const before = side({ label: 'Salary', value: 100, x0: 120, x1: 136, y0: 0, y1: 40 }, true, 200)
+    expect([before.getAttribute('x'), before.getAttribute('y'), before.getAttribute('text-anchor')]).toEqual(['114', '20', 'end'])
+    expect(before.textContent).toBe('Salary $100')
+    const after = side({ label: 'Rent/Mortgage', value: 900, x0: 120, x1: 136, y0: 10, y1: 30 }, false, 200)
+    expect([after.getAttribute('x'), after.getAttribute('text-anchor')]).toEqual(['142', 'start'])
+    // A dark edge, so it reads over a flow
+    expect(after.getAttribute('stroke')).toBeTruthy()
+  })
+
+  it('shortens a label to its room, keeping the amount, and leaves it out where nothing fits', () => {
+    const short = side({ label: 'Consulting income', value: 50, x0: 0, x1: 16, y0: 0, y1: 40 }, false, 72)
+    expect(short.firstChild?.textContent).toBe('Consult… $50')
+    expect(short.querySelector('title')?.textContent).toBe('Consulting income $50')
+    const none = side({ label: 'Consulting', value: 50, x0: 0, x1: 16, y0: 0, y1: 40 }, false, 10)
+    expect(none.parentNode).toBeNull()
+  })
+
+  it('measures nothing where text is not laid out', () => {
+    expect(textLength(null)).toBe(0)
   })
 })

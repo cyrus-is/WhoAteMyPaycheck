@@ -94,7 +94,7 @@ CSV File
   → savedVisit.ts (IndexedDB, kept for the next visit; main.tsx reads it before the first render)
   → people.ts (whose rows are shown) + dateRange.ts (the days in view)
   → lenses/lensChart.ts → sankey.ts (buildSankeyData, the view's chart)
-      → ResultsView: SankeyChart.tsx (D3); on a phone, categoryRows.ts → CategoryList first, the chart a tap away
+      → ResultsView: SankeyChart.tsx (D3), Expand all opening every category at once; on a phone, Where it went is ChartPager's two pages (withoutParts, partsOnly)
   → transactionFilter.ts (search, category, Not sorted yet, the chart's pick) → tableRows.ts → tableSort.ts (the order) → TransactionTable
   → budget.ts (generateBudget) → BudgetTab / BudgetTable
   → lenses/tax-us.ts (taxCategorize, cached) → TaxPanel / TaxFlagPanel
@@ -112,17 +112,17 @@ State is lifted into `App.tsx` and the custom hooks in `src/hooks/`. Those that 
 - **`useSaveVisit`** — keeps the visit for the next one after each change (`lib/savedVisit.ts`); the other hooks start from the visit `main.tsx` loaded
 - **`useDateRange`** — the days in view (`lib/dateRange.ts`): the full span to start, following the data while it's "All time"
 - **`useHiddenCategories`** — the spending categories hidden from the chart, kept in `localStorage`
-- **`useChart`** — the view's chart of the rows in view (`lib/lenses/lensChart.ts`), the category opened into its parts, and what came in and went out
+- **`useChart`** — the view's chart of the rows in view (`lib/lenses/lensChart.ts`), the category opened into its parts, Where it went with every category opened (`split`), and what came in and went out
 - **`useInsights`** — the categories whose spending stands out from their history, and the recurring payments
 - **`useNaming`** — naming accounts and cards, given to the files menu by context
 
 Those that act on it, or on the page:
 - **`useVisitActions`** — what the user does to the visit as a whole: add files, try or dismiss the example, forget it, change the view
 - **`useDeleteData`** — **Delete my data** (below), from this tab or another of the app's tabs
-- **`useChartClicks`** — what a click on the chart, or a tap on the phone's list, does: list the rows in the Transactions tab, or open a category
+- **`useChartClicks`** — what a click on the chart does: list the rows in the Transactions tab, or open a category as it lists them (its node or the flow into it). It never scrolls the page
 - **`usePageDrop`** — files dragged anywhere on the page
 - **`usePopover`** — a panel a button opens over the page, kept inside the window
-- **`useElementWidth`** — an element's width as it resizes; `useCompact` says whether it's below `COMPACT_BELOW` (600px), going by the window until it's measured: the chart, the results and the table each lay themselves out compact there
+- **`useElementWidth`** — an element's width as it resizes; `useCompact` says whether it's below `COMPACT_BELOW` (600px), going by the window until it's measured: the chart, the results (Where it went in two pages) and the table each lay themselves out compact there
 - **`useFocusOnArrival`** — focuses the files once they replace the welcome
 
 What lives where:
@@ -192,7 +192,7 @@ Lenses live in `src/lib/lenses/`. Each lens remaps category strings for the Sank
 - Subcategory list: `lib/taxonomy.ts`, shared by `categorize.ts` and the chart, which opens a category into it. Keep it out of `categorize.ts`, whose SDK import must stay out of the first-load bundle
 - Claude model and request settings: `lib/claudeRequest.ts`, shared by categorization and the tax lens
 - Budget: `lib/budget.ts` (generation) + `lib/retypeLine.ts` (changing a line's type, as Regenerate Budget would have it) + `lib/budgetStores.ts` (the store each row's line is for; one store's spellings joined by `lib/storeKey.ts`) + `lib/budget-csv.ts` (export/import) + `lib/budgetStorage.ts` (persistence) + `lib/storeTypes.ts` (the types picked for lines)
-- Sankey: `lib/sankey.ts`; a view's chart: `lib/lenses/lensChart.ts`; the phone's ranked list of it: `lib/categoryRows.ts`
+- Sankey: `lib/sankey.ts`; a view's chart: `lib/lenses/lensChart.ts`; columns moved to make room for labels: `lib/sankeyColumns.ts`
 - The transaction table: `lib/transactionFilter.ts` (what's shown) + `lib/tableRows.ts` (each row as shown: store name, signed amount, date) + `lib/tableSort.ts` (the order: newest or oldest, by size whichever way the money moved, store or category A–Z or Z–A; ties newest first). A row's category there is `tableCategory` (`lib/unsorted.ts`): money in that isn't sorted is Income, as the chart counts it, and a row of $0.00 keeps the app's category, so Not sorted yet is only purchases that moved money (`isUnsortedPurchase`)
 - Normalization: `lib/normalize.ts` (shared between sankey, budget, recurring detection)
 - The files menu: `lib/fileSummary.ts` (each file's rows, days and notes) + `lib/fileCoverage.ts` (months an account misses, cards paid whose files aren't loaded) + `lib/people.ts` (whose)

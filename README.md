@@ -25,7 +25,7 @@ The app handles multi-file uploads (checking + credit card + savings in one go),
 
 ### Where it went
 
-The main view maps every dollar from income sources through to spending categories, under three numbers: what came in, what went out and what's left over. Click a category to see its subcategories, or, in Needs and wants and Tax deductions, a group to see the categories in it. Click a flow, or a category, to list its transactions in the table below the chart. On a phone, the categories come first as a list ranked by dollars, with the chart a tap away; tapping one does what clicking it in the chart does.
+The main view maps every dollar from income sources through to spending categories, under three numbers: what came in, what went out and what's left over. Click a category, or the flow into it, to see its subcategories, or, in Needs and wants and Tax deductions, a group to see the categories in it; **Expand all** shows every category's subcategories at once. A click on a flow or a node also lists its transactions in the table below the chart. On a phone, Where it went comes in two pages you swipe between: what came in and went out, by category, and what's in each category.
 
 The period button above the chart picks the days shown: all time, the last year, the last 3 months, the last month, or any days from **From** to **To**. **Categories** lets you take large fixed costs (rent, mortgage) off the chart to zoom in on discretionary spending; the three numbers still count them.
 

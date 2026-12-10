@@ -2734,153 +2734,82 @@ a.app-header__hiw-btn {
   overflow-x: auto;
 }
 
-/* On a phone, where the money went as a list first (ResultsView.tsx, CategoryList.tsx), with the
-   flow chart a tap away */
-.results-view {
+/* Expand all, over the chart in Where it went (ResultsView.tsx) */
+.results-view__bar {
   display: flex;
-  flex-direction: column;
-  gap: 10px;
-  background: var(--gray-900);
-  border: 1px solid var(--gray-800);
-  border-radius: 12px;
-  padding: 14px 16px;
+  justify-content: flex-end;
+  margin-bottom: 8px;
 }
 
-.results-view__head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
-
-.results-view__title {
-  font-size: 1.0625rem;
-  font-weight: 650;
-  color: var(--gray-100);
-}
-
-.results-view__modes {
-  display: flex;
-  gap: 2px;
-  padding: 3px;
+.results-view__expand {
+  min-height: 32px;
+  padding: 6px 12px;
+  background: transparent;
   border: 1px solid var(--gray-800);
   border-radius: 8px;
-}
-
-.results-view__mode {
-  min-height: 32px;
-  padding: 6px 10px;
-  background: transparent;
-  border: 0;
-  border-radius: 6px;
   color: var(--gray-500);
   font: inherit;
   font-size: 0.8125rem;
   cursor: pointer;
 }
 
-.results-view__mode[aria-pressed='true'] {
+.results-view__expand:hover {
+  color: var(--gray-300);
+}
+
+.results-view__expand[aria-pressed='true'] {
   background: var(--gray-800);
   color: var(--gray-100);
   font-weight: 600;
 }
 
-/* The chart in the list's place, in the same card */
-.results-view .sankey-wrap {
-  padding: 0;
-  background: none;
-  border: 0;
-}
-
-.results-view__hint {
-  font-size: 0.875rem;
-  color: var(--gray-500);
-}
-
-.category-list {
-  list-style: none;
-}
-
-.category-row {
+/* On a phone, Where it went in two pages swiped between (ChartPager.tsx). Only the strip scrolls
+   sideways, never the page; it is as tall as the page in view, so a page taller than it is cut
+   off until it is the one in view */
+.chart-pager__strip {
   display: flex;
-  flex-direction: column;
-  gap: 6px;
-  width: 100%;
-  min-height: 44px;
-  padding: 10px 0;
-  background: transparent;
-  border: 0;
-  border-top: 1px solid var(--gray-800);
-  color: var(--gray-300);
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
+  align-items: flex-start;
+  overflow-x: auto;
+  overflow-y: hidden;
+  overscroll-behavior-x: contain;
+  scroll-snap-type: x mandatory;
+  scrollbar-width: none;
 }
 
-.category-row__text {
-  display: flex;
-  justify-content: space-between;
-  gap: 8px;
-  width: 100%;
+.chart-pager__strip::-webkit-scrollbar {
+  display: none;
 }
 
-.category-row__name {
+.chart-pager__page {
+  flex: 0 0 100%;
   min-width: 0;
-  overflow-wrap: anywhere;
+  scroll-snap-align: start;
+  scroll-snap-stop: always;
 }
 
-.category-row--unsorted .category-row__name {
-  color: var(--gray-400);
-  font-style: italic;
+.chart-pager__buttons {
+  display: flex;
+  justify-content: center;
+  gap: 4px;
+  margin-top: 8px;
 }
 
-.category-row__amount {
-  flex: none;
-  font-variant-numeric: tabular-nums;
-}
-
-.category-row__share {
-  color: var(--gray-500);
-}
-
-.category-row__track {
-  display: block;
-  width: 100%;
-  height: 6px;
-  border-radius: 3px;
-  background: var(--gray-800);
-}
-
-.category-row__bar {
-  display: block;
-  height: 100%;
-  border-radius: 3px;
-}
-
-/* Not sorted yet: an outline, as the chart draws it */
-.category-row--unsorted .category-row__bar {
-  border: 1px dashed var(--gray-500);
-}
-
-/* The parts of the one opened, under it */
-.category-list__parts {
-  list-style: none;
-  padding-left: 16px;
-  font-size: 0.875rem;
-}
-
-.category-list__more {
-  width: 100%;
-  min-height: 44px;
-  padding: 12px 0;
+.chart-pager__button {
+  min-height: 36px;
+  padding: 8px 14px;
   background: transparent;
-  border: 0;
-  border-top: 1px solid var(--gray-800);
-  color: var(--blue-300);
+  border: 1px solid var(--gray-800);
+  border-radius: 999px;
+  color: var(--gray-500);
   font: inherit;
   font-size: 0.875rem;
-  text-align: left;
   cursor: pointer;
+}
+
+.chart-pager__button[aria-current='true'] {
+  background: var(--gray-800);
+  color: var(--gray-100);
+  font-weight: 600;
 }
 
 .sankey-tooltip {
@@ -4047,7 +3976,8 @@ a.app-header__hiw-btn {
   .cat-visibility__show-all,
   .tx-filters__clear,
   .tx-filters__chip,
-  .results-view__mode,
+  .results-view__expand,
+  .chart-pager__button,
   .tx-filters__field,
   .tx-filters__unsorted,
   .tx-sort,

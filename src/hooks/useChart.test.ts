@@ -164,6 +164,21 @@ describe('useChart', () => {
       expect(result.current.expanded).toBeNull()
     })
 
+    it('gives Where it went with every category opened, the same as one opens and closes, and the chart picks are found in', () => {
+      const { result } = renderOpenable({ lens: 'spending', rows })
+      const split = result.current.split!
+      expect(split.nodes.filter((n) => n.kind === 'part').map((n) => n.id)).toEqual([
+        'sub:Groceries/Supermarket', 'sub:Groceries/Specialty Food', 'sub:Shopping/Electronics', 'sub:Shopping/Clothing',
+      ])
+      expect(result.current.drawn).toBe(split)
+      act(() => result.current.toggle('cat:Shopping'))
+      expect(result.current.split).toBe(split)
+      // None in the other views, where the picks are found in the chart drawn
+      const { result: grouped } = renderOpenable({ lens: 'essentials', rows })
+      expect(grouped.current.split).toBeNull()
+      expect(grouped.current.drawn).toBe(grouped.current.data)
+    })
+
     it("closes it once the chart doesn't have it, or it has only one part, and keeps it closed when it's back", () => {
       for (const gone of [['shop', 'shirt'], ['shop']]) {
         const { result, rerender } = renderOpenable({ lens: 'spending', rows })
@@ -180,7 +195,7 @@ describe('useChart', () => {
 
   it('has no chart with no rows loaded, and an empty one with none in view', () => {
     const none = renderChart({ loaded: false, rows: [] })
-    expect(none).toMatchObject({ data: null, empty: false, spendingCategories: [], expanded: null })
+    expect(none).toMatchObject({ data: null, split: null, drawn: null, empty: false, spendingCategories: [], expanded: null })
     const empty = renderChart({ rows: [] })
     expect(empty.empty).toBe(true)
     expect(empty.spendingCategories).toEqual([])

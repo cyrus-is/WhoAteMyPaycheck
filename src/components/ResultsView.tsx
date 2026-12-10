@@ -1,53 +1,59 @@
-import { useState } from 'react'
-import type { ReactNode } from 'react'
+import { useMemo, useState } from 'react'
 import type { ChartPick, SankeyData } from '../lib/sankey'
-import type { LensId } from '../lib/lenses/types'
-import { VIEW_LABELS } from '../lib/lenses/types'
-import { categoryRows } from '../lib/categoryRows'
+import { hasParts, partsOnly, withoutParts } from '../lib/sankey'
 import { useCompact } from '../hooks/useElementWidth'
-import { CategoryList } from './CategoryList'
+import { SankeyChart } from './SankeyChart'
+import { ChartPager } from './ChartPager'
 
 interface ResultsViewProps {
+  /** The chart of the view, with the category or group opened in it, if one is (useChart's data) */
   data: SankeyData
-  /** The view `data` is drawn for, which names the list */
-  view: LensId
-  /** The flow chart of `data` */
-  chart: ReactNode
-  /** What a click on the chart does, which a tap on the list does too */
+  /** Where it went with every category opened at once (useChart's split): null in the other views */
+  split: SankeyData | null
   onSelect: (pick: ChartPick) => void
+  /** Opens a category or group clicked, or closes it */
   onToggle: (id: string) => void
   onSort: () => void
+  /** The budget, by category, marked on the category nodes */
+  budgetOverlay?: Record<string, number>
 }
 
 /**
- * Where the money went. On a phone, as narrow as the chart draws itself compact, a list ranked by
- * dollars comes first, with the flow chart a tap away; wider, the chart alone.
+ * Where the money went, as a flow chart. In Where it went, Expand all draws every category opened
+ * into its parts at once, where a click on one lists its rows and closes nothing. On a phone, as
+ * narrow as the chart draws itself compact, Where it went is two pages swiped between: what came in
+ * and went out, by category, where a tap lists a category's rows rather than opening it; and what's
+ * in each category. The other views are their one chart on a phone too.
  */
-export function ResultsView({ data, view, chart, onSelect, onToggle, onSort }: ResultsViewProps) {
+export function ResultsView({ data, split, onSelect, onToggle, onSort, budgetOverlay }: ResultsViewProps) {
   const [el, setEl] = useState<HTMLDivElement | null>(null)
   const compact = useCompact(el)
-  // Not kept: each visit starts on the list
-  const [asChart, setAsChart] = useState(false)
+  // Not kept: each visit starts with a category opened only when clicked
+  const [all, setAll] = useState(false)
+  // Built once for each chart, not on every render: a chart given new data is drawn anew
+  const pages = useMemo(() => split && { inAndOut: withoutParts(split), inEach: partsOnly(split) }, [split])
+  const lists = { onSelect, onSort, budgetOverlay }
+
+  if (compact && pages) {
+    return (
+      <div ref={setEl}>
+        {pages.inEach.nodes.length === 0 ? <SankeyChart data={pages.inAndOut} {...lists} /> : (
+          <ChartPager pages={[
+            { name: 'In and out', chart: <SankeyChart data={pages.inAndOut} {...lists} /> },
+            { name: "What's in each", chart: <SankeyChart data={pages.inEach} {...lists} /> },
+          ]} />
+        )}
+      </div>
+    )
+  }
   return (
     <div ref={setEl}>
-      {compact ? (
-        <section className="results-view">
-          <div className="results-view__head">
-            <h2 className="results-view__title">{VIEW_LABELS[view]}</h2>
-            <div className="results-view__modes" role="group" aria-label="Show as">
-              <button type="button" className="results-view__mode" aria-pressed={!asChart} onClick={() => setAsChart(false)}>List</button>
-              <button type="button" className="results-view__mode" aria-pressed={asChart} onClick={() => setAsChart(true)}>Flow chart</button>
-            </div>
-          </div>
-          {asChart ? chart : (
-            <>
-              {/* Another view's list starts again from its first rows */}
-              <CategoryList key={view} rows={categoryRows(data)} onSelect={onSelect} onToggle={onToggle} onSort={onSort} />
-              <p className="results-view__hint">Tap a category to see what's in it.</p>
-            </>
-          )}
-        </section>
-      ) : chart}
+      {split && hasParts(split) && (
+        <div className="results-view__bar">
+          <button type="button" className="results-view__expand" aria-pressed={all} onClick={() => setAll(!all)}>Expand all</button>
+        </div>
+      )}
+      {split && all ? <SankeyChart data={split} {...lists} /> : <SankeyChart data={data} {...lists} onToggle={onToggle} />}
     </div>
   )
 }

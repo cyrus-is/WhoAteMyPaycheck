@@ -4,6 +4,7 @@ import { fireEvent, render, within } from '@testing-library/react'
 import { SankeyChart } from './SankeyChart'
 import type { ChartPick, SankeyData } from '../lib/sankey'
 import { buildSankeyData } from '../lib/sankey'
+import { SUBCATEGORY_TAXONOMY } from '../lib/taxonomy'
 import type { Transaction } from '../lib/types'
 
 /** Income → Spending → 4 categories → 12 subcategories under each: 48 in the last column. */
@@ -50,6 +51,27 @@ function onAPhone(draw: () => void) {
   }
 }
 
+/** Runs `draw` with the chart's box `width` wide, and each label 50px long */
+function onAWideScreen(width: number, draw: () => void) {
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      constructor(private report: (entries: { contentRect: { width: number } }[]) => void) {}
+      observe() {
+        this.report([{ contentRect: { width } }])
+      }
+      disconnect() {}
+    },
+  )
+  Object.defineProperty(SVGElement.prototype, 'getComputedTextLength', { configurable: true, value: () => 50 })
+  try {
+    draw()
+  } finally {
+    vi.unstubAllGlobals()
+    Reflect.deleteProperty(SVGElement.prototype, 'getComputedTextLength')
+  }
+}
+
 describe('SankeyChart', () => {
   it('is laid out at its real width on a narrow screen, with labels it can read', () => {
     onAPhone(() => {
@@ -74,7 +96,7 @@ describe('SankeyChart', () => {
     expect(viewBoxHeight).toBeGreaterThan(500)
   })
 
-  it("lists a flow's or a node's rows when clicked, and a node's from the keyboard", () => {
+  it("lists a flow's or a node's rows when clicked, and a node's from the keyboard; the stream into a category does what the category does", () => {
     const onSelect = vi.fn()
     const data: SankeyData = {
       nodes: [
@@ -92,11 +114,14 @@ describe('SankeyChart', () => {
     const { container } = render(
       <SankeyChart data={data} onSelect={onSelect} />,
     )
-    const flow = [...container.querySelectorAll('svg path')].find((p) => p.textContent?.startsWith('Went out → Dining'))
-    fireEvent.click(flow!)
-    expect(onSelect).toHaveBeenLastCalledWith({ source: 'spending', target: 'cat:Dining' })
+    const path = (start: string) => [...container.querySelectorAll('svg path')].find((p) => p.textContent?.startsWith(start))!
+    fireEvent.click(path('Pay → Went out'))
+    expect(onSelect).toHaveBeenLastCalledWith({ source: 'income:Pay', target: 'spending' })
+    const flow = path('Went out → Dining')
+    fireEvent.click(flow)
+    expect(onSelect).toHaveBeenLastCalledWith({ source: 'cat:Dining' })
     // The keyboard reaches the nodes; each flow's rows are its node's
-    expect(flow!.getAttribute('tabindex')).toBeNull()
+    expect(flow.getAttribute('tabindex')).toBeNull()
 
     fireEvent.keyDown(within(container).getByRole('button', { name: 'List the 1 transaction in Pay' }), { key: 'Enter' })
     expect(onSelect).toHaveBeenLastCalledWith({ source: 'income:Pay' })
@@ -189,6 +214,52 @@ describe('SankeyChart', () => {
         expect(labels(container)).not.toContain('Restaurant $90')
       })
 
+      it('opens a category from a click on the stream into it as from its node, and closes it from either', () => {
+        const { container } = render(<Openable />)
+        const stream = () => [...container.querySelectorAll('svg path')].find((p) => p.textContent?.startsWith('Income → Dining\n'))!
+        fireEvent.click(stream())
+        expect(within(container).getByRole('button', { name: "Hide what's in Dining" }).getAttribute('aria-expanded')).toBe('true')
+        expect(labels(container)).toContain('Restaurant $90')
+        fireEvent.click(stream())
+        expect(within(container).getByRole('button', { name: "Show what's in Dining" }).getAttribute('aria-expanded')).toBe('false')
+        fireEvent.click(within(container).getByRole('button', { name: "Show what's in Dining" }))
+        fireEvent.click(stream())
+        expect(labels(container)).not.toContain('Restaurant $90')
+        // The stream into Not sorted yet sorts it, as its node does
+        const onSort = vi.fn()
+        const sorting = render(<Openable onSort={onSort} />).container
+        fireEvent.click([...sorting.querySelectorAll('svg path')].find((p) => p.textContent?.startsWith('Income → Not sorted yet'))!)
+        expect(onSort).toHaveBeenCalledTimes(1)
+      })
+
+      it('draws every category opened at once, where a click on a category, its stream or a part lists rows and closes nothing', () => {
+        const onSelect = vi.fn()
+        const { container } = render(<SankeyChart data={buildSankeyData(open, {}, { split: true })} onSelect={onSelect} />)
+        expect(labels(container)).toEqual(expect.arrayContaining(['Restaurant $90', 'Coffee Shop $30', 'Dining $20']))
+        expect(within(container).queryByRole('button', { name: /what's in/ })).toBeNull()
+        const dining = within(container).getByRole('button', { name: 'List the 3 transactions in Dining' })
+        expect(dining.getAttribute('aria-expanded')).toBeNull()
+        fireEvent.click(dining)
+        expect(onSelect).toHaveBeenLastCalledWith({ source: 'cat:Dining' })
+        fireEvent.click([...container.querySelectorAll('svg path')].find((p) => p.textContent?.startsWith('Income → Dining\n'))!)
+        expect(onSelect).toHaveBeenLastCalledWith({ source: 'cat:Dining' })
+        fireEvent.click([...container.querySelectorAll('svg path')].find((p) => p.textContent?.startsWith('Dining → Coffee Shop'))!)
+        expect(onSelect).toHaveBeenLastCalledWith({ source: 'cat:Dining', target: 'sub:Dining/Coffee Shop' })
+        fireEvent.click(within(container).getByRole('button', { name: 'List the 1 transaction in Dining: Restaurant' }))
+        expect(onSelect).toHaveBeenLastCalledWith({ source: 'sub:Dining/Restaurant' })
+        // Still all drawn
+        expect(labels(container)).toContain('Restaurant $90')
+        expect(container.textContent).toContain('Click a flow, a category or one of its parts to list its transactions.')
+      })
+
+      it('marks the budget on the category nodes, not on their parts, with every category opened', () => {
+        const { container } = render(<SankeyChart data={buildSankeyData(open, {}, { split: true })} budgetOverlay={{ Dining: 100, Housing: 1000, Restaurant: 50 }} />)
+        const ghosts = [...container.querySelectorAll('.budget-overlay rect')]
+        expect(ghosts).toHaveLength(2)
+        const nodeX = (name: string) => [...container.querySelectorAll('svg rect')].find((r) => r.parentElement?.textContent?.startsWith(name))?.getAttribute('x')
+        expect(ghosts.map((g) => g.getAttribute('x'))).toEqual([nodeX('Housing'), nodeX('Dining $140')])
+      })
+
       it("doesn't offer to open a category of one part: it lists its rows", () => {
         const onSelect = vi.fn()
         const { container } = render(<Openable onSelect={onSelect} />)
@@ -267,6 +338,43 @@ describe('SankeyChart', () => {
         // Dining, beside it, is a part as any other
         expect(within(container).getByRole('button', { name: 'List the 1 transaction in Personal: Dining' }).getAttribute('fill')).not.toBe('none')
         expect(flowInto('Dining')?.getAttribute('stroke')).toBe('#a0aec0')
+      })
+
+      it('with parts, is laid out at the width there is, its labels beside their nodes, the first column\'s before them', () => {
+        onAWideScreen(700, () => {
+          const { container } = render(<SankeyChart data={buildSankeyData(open, {}, { split: true })} onSelect={() => {}} />)
+          expect(container.querySelector('svg')?.getAttribute('viewBox')?.split(' ')[2]).toBe('700')
+          const texts = [...container.querySelectorAll('svg text')]
+          expect(new Set(texts.map((t) => t.getAttribute('font-size')))).toEqual(new Set(['11px']))
+          const anchor = (start: string) => texts.find((t) => t.textContent?.startsWith(start))?.getAttribute('text-anchor')
+          expect([anchor('SHOP pay'), anchor('Income'), anchor('Dining $140'), anchor('Restaurant')]).toEqual(['end', 'start', 'start', 'start'])
+          // Each label is clear of the next column: the parts' within the chart
+          const x = (start: string) => Number(texts.find((t) => t.textContent?.startsWith(start))?.getAttribute('x'))
+          const node = (name: string) => within(container).getByRole('button', { name })
+          expect(x('Dining $140') + 50).toBeLessThanOrEqual(Number(node('List the 1 transaction in Dining: Restaurant').getAttribute('x')) - 4)
+          // Within the chart, 2px in from each side
+          expect(x('Restaurant') + 50).toBeLessThanOrEqual(696)
+          expect(x('SHOP pay') - 50).toBeGreaterThanOrEqual(0)
+        })
+      })
+
+      it('grows taller with more parts, the parts no closer than the labels beside them need', () => {
+        // Every part of every category: 51 in the last column
+        const many = [row('pay', 90000, 'credit', 'Income', 'Payroll'), ...Object.entries(SUBCATEGORY_TAXONOMY)
+          .filter(([category]) => !['Income', 'Transfer', 'Other'].includes(category))
+          .flatMap(([category, parts]) => parts.map((part, i) => row(`${category}-${i}`, 10 + i, 'debit', category, part)))]
+        const data = buildSankeyData(many, {}, { split: true })
+        const count = data.nodes.filter((n) => n.kind === 'part').length
+        expect(count).toBeGreaterThan(40)
+        const { container } = render(<SankeyChart data={data} onSelect={() => {}} />)
+        const height = Number(container.querySelector('svg')?.getAttribute('viewBox')?.split(' ')[3])
+        expect(height).toBeGreaterThanOrEqual(2 * (count - 1) * 14)
+        // Each part's label is level with its middle: the middles are 14px apart or more, more than an 11px label's height
+        const middles = within(container).getAllByRole('button', { name: /^List the \d+ transactions? in [^:]+: / })
+          .map((rect) => Number(rect.getAttribute('y')) + Number(rect.getAttribute('height')) / 2)
+          .sort((a, b) => a - b)
+        expect(middles).toHaveLength(count)
+        for (let i = 1; i < middles.length; i++) expect(middles[i] - middles[i - 1]).toBeGreaterThanOrEqual(14)
       })
 
       it('is drawn wider with a category open, on a wide screen', () => {

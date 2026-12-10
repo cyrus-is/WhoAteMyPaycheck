@@ -20,6 +20,9 @@ interface ChartInput {
   tax: Pick<TaxLensState, 'taxResults' | 'taxOverrides'>
 }
 
+/** Where it went takes no tax answers */
+const NO_TAX = { results: null, picks: {} }
+
 /** No subcategories picked: the same each time, as with NO_CATEGORIES */
 const NO_SUBCATEGORIES: Record<string, string> = {}
 
@@ -41,7 +44,10 @@ interface Opened {
  * redrawn when something else on the page changes.
  *
  * One category or group at a time is opened into its parts (`toggle`). It isn't kept: it's
- * closed when the view changes, or once the chart no longer opens it.
+ * closed when the view changes, or once the chart no longer opens it. In Where it went, `split` is
+ * the chart with every category opened at once, for Expand all and the phone's second page: it has
+ * every node and flow `data` has, so it's what a pick from either is found in (`drawn`). Null in
+ * the other views, where `drawn` is `data`.
  *
  * `taxResults` are the tax view's answers for the rows in view, as the chart, the tax panel and the
  * CPA export all take them: Claude's, with a donation's or gift's area given by its category
@@ -62,9 +68,15 @@ export function useChart({ loaded, rows, overrides, subcategories = NO_SUBCATEGO
   // view's answers are worked out with it, so the chart and what's given the panel are the same
   const { data, answers } = useMemo(() => {
     const answers = taxResults ? taxAnswers(rows, taxResults, overrides, subcategories) : null
-    const data = loaded ? lensChart(lens, rows, overrides, hidden, { results: answers, picks: taxOverrides }, expanded, subcategories) : null
+    const data = loaded ? lensChart(lens, rows, overrides, hidden, { results: answers, picks: taxOverrides }, { expand: expanded }, subcategories) : null
     return { data, answers }
   }, [loaded, lens, rows, overrides, hidden, taxResults, taxOverrides, expanded, subcategories])
+
+  // Not rebuilt as a category opens or closes
+  const split = useMemo(
+    () => (loaded && lens === 'spending' ? lensChart(lens, rows, overrides, hidden, NO_TAX, { split: true }, subcategories) : null),
+    [loaded, lens, rows, overrides, hidden, subcategories],
+  )
 
   const totals = useMemo(() => flowTotals(rows, overrides), [rows, overrides])
 
@@ -78,5 +90,8 @@ export function useChart({ loaded, rows, overrides, subcategories = NO_SUBCATEGO
     [lens],
   )
 
-  return { data, empty: data !== null && data.nodes.length <= 1, spendingCategories, expanded, toggle, totals, taxResults: answers }
+  return {
+    data, split, drawn: split ?? data, empty: data !== null && data.nodes.length <= 1, spendingCategories, expanded, toggle, totals,
+    taxResults: answers,
+  }
 }
