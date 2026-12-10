@@ -10,6 +10,7 @@ import { detectRecurring, monthlyEquivalent } from './recurring'
 import { normalizeVendorName, normalizeSource, isMerchantCredit } from './normalize'
 import { displayCategory } from './classification'
 import { monthKey, spendingAmount } from './spending'
+import { formatMoney } from './money'
 
 // ── Helpers ────────────────────────────────────────────────────────────────
 
@@ -233,7 +234,7 @@ export function generateBudget(
           merchant,
           type: 'one-time',
           amount: 0,
-          notes: `$${total.toFixed(0)} — excluded from monthly budget`,
+          notes: `${formatMoney(total, { cents: false })} — excluded from monthly budget`,
         })
       }
     }

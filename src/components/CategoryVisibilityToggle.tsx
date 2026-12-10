@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { formatMoney } from '../lib/money'
 
 interface CategoryVisibilityToggleProps {
   /** All expense categories present in the current view, with their total spend */
@@ -47,7 +48,7 @@ export function CategoryVisibilityToggle({ categories, hidden, onChange }: Categ
                 onChange={() => toggle(c.name)}
               />
               <span className="cat-visibility__name">{c.name}</span>
-              <span className="cat-visibility__amount">${c.amount.toFixed(0)}</span>
+              <span className="cat-visibility__amount">{formatMoney(c.amount, { cents: false })}</span>
             </label>
           ))}
           {hiddenCount > 0 && (

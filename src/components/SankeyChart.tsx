@@ -10,6 +10,7 @@ import { useElementWidth } from '../hooks/useElementWidth'
 import type { ChartPick, SankeyData, VendorTotal } from '../lib/sankey'
 import { isOverBudget } from '../lib/budget'
 import { taxAreaName } from '../lib/lenses/taxAreas'
+import { formatMoney } from '../lib/money'
 
 /** The Tax (US) view's name for spending with no tax benefit: its node is drawn muted, and its total shown */
 const NON_DEDUCTIBLE = taxAreaName('non-deductible')
@@ -185,7 +186,7 @@ export function SankeyChart({ data, mergeThreshold, onMergeThresholdChange, onSe
       .text((d) => {
         const src = d.source as D3Node
         const tgt = d.target as D3Node
-        return `${src.label} → ${tgt.label}\n$${d.value.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+        return `${src.label} → ${tgt.label}\n${formatMoney(d.value, { cents: true })}`
       })
 
     // Budget overlay ghost rects — drawn BEFORE nodes so they appear behind node rects.
@@ -298,13 +299,13 @@ export function SankeyChart({ data, mergeThreshold, onMergeThresholdChange, onSe
             <div className="sankey-summary__item sankey-summary__item--income">
               <span className="sankey-summary__label">Total Deductible</span>
               <span className="sankey-summary__value">
-                ${data.totalDeductible.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                {formatMoney(data.totalDeductible, { cents: true })}
               </span>
             </div>
             <div className="sankey-summary__item sankey-summary__item--expense">
               <span className="sankey-summary__label">{NON_DEDUCTIBLE}</span>
               <span className="sankey-summary__value">
-                ${(data.totalNonDeductible ?? 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                {formatMoney(data.totalNonDeductible ?? 0, { cents: true })}
               </span>
             </div>
           </>
@@ -313,13 +314,13 @@ export function SankeyChart({ data, mergeThreshold, onMergeThresholdChange, onSe
             <div className="sankey-summary__item sankey-summary__item--income">
               <span className="sankey-summary__label">Total Income</span>
               <span className="sankey-summary__value">
-                ${data.totalIncome.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                {formatMoney(data.totalIncome, { cents: true })}
               </span>
             </div>
             <div className="sankey-summary__item sankey-summary__item--expense">
               <span className="sankey-summary__label">Total Expenses</span>
               <span className="sankey-summary__value">
-                ${data.totalExpenses.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                {formatMoney(data.totalExpenses, { cents: true })}
               </span>
             </div>
             <div
@@ -327,11 +328,7 @@ export function SankeyChart({ data, mergeThreshold, onMergeThresholdChange, onSe
             >
               <span className="sankey-summary__label">Net</span>
               <span className="sankey-summary__value">
-                {data.totalIncome >= data.totalExpenses ? '+' : '-'}$
-                {Math.abs(data.totalIncome - data.totalExpenses).toLocaleString('en-US', {
-                  minimumFractionDigits: 2,
-                  maximumFractionDigits: 2,
-                })}
+                {formatMoney(data.totalIncome - data.totalExpenses, { cents: true, signed: true })}
               </span>
             </div>
           </>
@@ -371,7 +368,7 @@ export function SankeyChart({ data, mergeThreshold, onMergeThresholdChange, onSe
             <div className="sankey-tooltip__header">
               <span className="sankey-tooltip__label">{tooltip.label}</span>
               <span className="sankey-tooltip__total">
-                ${tooltip.total.toLocaleString('en-US', { minimumFractionDigits: 0, maximumFractionDigits: 0 })}
+                {formatMoney(tooltip.total, { cents: false })}
               </span>
             </div>
             <ol className="sankey-tooltip__vendors">
@@ -379,7 +376,7 @@ export function SankeyChart({ data, mergeThreshold, onMergeThresholdChange, onSe
                 <li key={v.name} className="sankey-tooltip__vendor-row">
                   <span className="sankey-tooltip__vendor-name">{v.name}</span>
                   <span className="sankey-tooltip__vendor-amount">
-                    ${v.amount.toLocaleString('en-US', { minimumFractionDigits: 0, maximumFractionDigits: 0 })}
+                    {formatMoney(v.amount, { cents: false })}
                   </span>
                 </li>
               ))}

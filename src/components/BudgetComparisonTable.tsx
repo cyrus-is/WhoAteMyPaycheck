@@ -1,12 +1,8 @@
 import type { BudgetComparisonResult, BudgetComparison } from '../lib/budget-types'
+import { formatMoney } from '../lib/money'
 
 interface BudgetComparisonTableProps {
   result: BudgetComparisonResult
-}
-
-function formatDiff(diff: number): string {
-  const sign = diff > 0 ? '+' : ''
-  return `${sign}$${Math.abs(diff).toFixed(2)}`
 }
 
 function percentLabel(pct: number): string {
@@ -59,13 +55,13 @@ export function BudgetComparisonTable({ result }: BudgetComparisonTableProps) {
             return (
               <tr key={i} className={`comparison-row ${line.actual > line.budgeted ? 'comparison-row--over-income' : ''}`}>
                 <td>{line.category}</td>
-                <td>${line.budgeted.toFixed(2)}</td>
-                <td>${line.actual.toFixed(2)}</td>
-                {hasAvg && <td className="comparison-avg">{line.avgPerMonth !== undefined ? `$${line.avgPerMonth.toFixed(0)}` : '—'}</td>}
+                <td>{formatMoney(line.budgeted, { cents: true })}</td>
+                <td>{formatMoney(line.actual, { cents: true })}</td>
+                {hasAvg && <td className="comparison-avg">{line.avgPerMonth !== undefined ? formatMoney(line.avgPerMonth, { cents: false }) : '—'}</td>}
                 <td>
                   <span className={`comparison-diff ${sentiment ? sentiment.cls : ''}`}>
                     {sentiment && <span className="sentiment-arrow">{sentiment.arrow}</span>}
-                    {formatDiff(line.difference)}
+                    {formatMoney(line.difference, { cents: true, signed: true })}
                   </span>
                 </td>
                 <td>{percentLabel(line.percentUsed)}</td>
@@ -76,11 +72,11 @@ export function BudgetComparisonTable({ result }: BudgetComparisonTableProps) {
         <tfoot>
           <tr className="comparison-total-row">
             <td><strong>Total</strong></td>
-            <td><strong>${result.totalBudgetedIncome.toFixed(2)}</strong></td>
-            <td><strong>${result.totalActualIncome.toFixed(2)}</strong></td>
+            <td><strong>{formatMoney(result.totalBudgetedIncome, { cents: true })}</strong></td>
+            <td><strong>{formatMoney(result.totalActualIncome, { cents: true })}</strong></td>
             {hasAvg && <td />}
             <td className={result.totalActualIncome >= result.totalBudgetedIncome ? 'sentiment--good' : 'sentiment--bad'}>
-              <strong>{result.totalActualIncome >= result.totalBudgetedIncome ? '+' : ''}${(result.totalActualIncome - result.totalBudgetedIncome).toFixed(2)}</strong>
+              <strong>{formatMoney(result.totalActualIncome - result.totalBudgetedIncome, { cents: true, signed: true })}</strong>
             </td>
             <td />
           </tr>
@@ -107,14 +103,14 @@ export function BudgetComparisonTable({ result }: BudgetComparisonTableProps) {
             return (
               <tr key={i} className={`comparison-row ${overBudget ? 'comparison-row--over-budget' : ''} ${noBudget ? 'comparison-row--unbudgeted' : ''}`}>
                 <td>{line.category}</td>
-                <td>{line.budgeted > 0 ? `$${line.budgeted.toFixed(2)}` : '—'}</td>
-                <td>${line.actual.toFixed(2)}</td>
-                {hasAvg && <td className="comparison-avg">{line.avgPerMonth !== undefined ? `$${line.avgPerMonth.toFixed(0)}` : '—'}</td>}
+                <td>{line.budgeted > 0 ? formatMoney(line.budgeted, { cents: true }) : '—'}</td>
+                <td>{formatMoney(line.actual, { cents: true })}</td>
+                {hasAvg && <td className="comparison-avg">{line.avgPerMonth !== undefined ? formatMoney(line.avgPerMonth, { cents: false }) : '—'}</td>}
                 <td>
                   {line.budgeted > 0 ? (
                     <span className={`comparison-diff ${sentiment ? sentiment.cls : ''}`}>
                       {sentiment && <span className="sentiment-arrow">{sentiment.arrow}</span>}
-                      {formatDiff(line.difference)}
+                      {formatMoney(line.difference, { cents: true, signed: true })}
                     </span>
                   ) : '—'}
                 </td>
@@ -126,11 +122,11 @@ export function BudgetComparisonTable({ result }: BudgetComparisonTableProps) {
         <tfoot>
           <tr className="comparison-total-row">
             <td><strong>Total</strong></td>
-            <td><strong>${result.totalBudgetedExpenses.toFixed(2)}</strong></td>
-            <td><strong>${result.totalActualExpenses.toFixed(2)}</strong></td>
+            <td><strong>{formatMoney(result.totalBudgetedExpenses, { cents: true })}</strong></td>
+            <td><strong>{formatMoney(result.totalActualExpenses, { cents: true })}</strong></td>
             {hasAvg && <td />}
             <td className={result.totalActualExpenses <= result.totalBudgetedExpenses ? 'sentiment--good' : 'sentiment--bad'}>
-              <strong>{result.totalBudgetedExpenses >= result.totalActualExpenses ? '+' : ''}${(result.totalBudgetedExpenses - result.totalActualExpenses).toFixed(2)}</strong>
+              <strong>{formatMoney(result.totalBudgetedExpenses - result.totalActualExpenses, { cents: true, signed: true })}</strong>
             </td>
             <td />
           </tr>
@@ -140,11 +136,11 @@ export function BudgetComparisonTable({ result }: BudgetComparisonTableProps) {
       <div className="comparison-net">
         <div className={`comparison-net-item ${result.netActual >= result.netBudgeted ? 'comparison-net-item--good' : 'comparison-net-item--warn'}`}>
           <span className="comparison-net-label">Actual Net</span>
-          <span className="comparison-net-value">{result.netActual >= 0 ? '+' : ''}${result.netActual.toFixed(2)}</span>
+          <span className="comparison-net-value">{formatMoney(result.netActual, { cents: true, signed: true })}</span>
         </div>
         <div className="comparison-net-item">
           <span className="comparison-net-label">Budgeted Net</span>
-          <span className="comparison-net-value">{result.netBudgeted >= 0 ? '+' : ''}${result.netBudgeted.toFixed(2)}</span>
+          <span className="comparison-net-value">{formatMoney(result.netBudgeted, { cents: true, signed: true })}</span>
         </div>
       </div>
     </div>

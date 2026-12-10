@@ -2,6 +2,7 @@ import { useState } from 'react'
 import type { Transaction } from '../lib/types'
 import type { TaxResult, TaxArea } from '../lib/lenses/types'
 import { TAX_AREAS } from '../lib/lenses/types'
+import { formatMoney } from '../lib/money'
 
 interface TaxFlagPanelProps {
   transactions: Transaction[]
@@ -63,7 +64,7 @@ export function TaxFlagPanel({ transactions, taxResults, taxOverrides, onOverrid
               <div className="tax-flag-item__info">
                 <span className="tax-flag-item__desc">{tx.description}</span>
                 <span className="tax-flag-item__amount">
-                  ${tx.amount.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                  {formatMoney(tx.amount, { cents: true })}
                 </span>
               </div>
               <div className="tax-flag-item__select-wrap">

@@ -170,19 +170,19 @@ describe('generateBudget', () => {
     // Use different stores each month so they don't trigger recurring detection.
     // Irregular intervals: no merchant appears 3+ times → none are "recurring".
     // Monthly totals: Jan $180, Feb $210, Mar $190 → median ≈ $190.
-    // One-time purchase: $900 > 2×190 in Feb → flagged as one-time.
+    // One-time purchase: $1,250 > 2×190 in Feb → flagged as one-time.
     const txns: Transaction[] = [
       makeTx({ description: 'GROCERY A', amount: 180, category: 'Groceries', date: new Date('2024-01-08') }),
       makeTx({ description: 'GROCERY B', amount: 210, category: 'Groceries', date: new Date('2024-02-12') }),
       makeTx({ description: 'GROCERY C', amount: 190, category: 'Groceries', date: new Date('2024-03-07') }),
       // One-time big purchase in February
-      makeTx({ description: 'FANCY CATERER', amount: 900, category: 'Groceries', date: new Date('2024-02-20') }),
+      makeTx({ description: 'FANCY CATERER', amount: 1250, category: 'Groceries', date: new Date('2024-02-20') }),
     ]
     const budget = generateBudget(txns, { start: '2024-01-01', end: '2024-03-31' })
     const oneTimeLine = budget.expenses.find((l) => l.type === 'one-time')
     expect(oneTimeLine).toBeDefined()
     expect(oneTimeLine!.amount).toBe(0)
-    expect(oneTimeLine!.notes).toContain('excluded from monthly budget')
+    expect(oneTimeLine!.notes).toBe('$1,250 — excluded from monthly budget')
   })
 
   it('expense lines sorted: fixed → variable-predictable → variable-discretionary → one-time', () => {

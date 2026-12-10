@@ -64,6 +64,24 @@ describe('TransactionTable corrections', () => {
   })
 })
 
+describe('TransactionTable amounts', () => {
+  afterEach(cleanup)
+
+  it('shows money out with a minus sign and money in with a plus, with thousands separators', () => {
+    const noop = () => {}
+    const rows = [tx('tx-1', 'LANDLORD LLC', 2818.63, 1), { ...tx('tx-2', 'PAYROLL', 17520.55, 2), type: 'credit' as const, category: 'Income' }]
+    render(
+      <TransactionTable
+        transactions={rows} total={rows.length}
+        overrides={{}} correctionInfo={{}} correctionCount={0} correctionsKept
+        onOverride={noop} onRemember={noop} onUndo={noop} onForget={noop} onForgetAll={noop}
+      />,
+    )
+    expect(screen.getByText('−$2,818.63')).toBeTruthy()
+    expect(screen.getByText('+$17,520.55')).toBeTruthy()
+  })
+})
+
 describe('TransactionTable filters', () => {
   afterEach(cleanup)
 

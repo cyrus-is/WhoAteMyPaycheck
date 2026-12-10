@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import type { Budget, BudgetLine, BudgetLineType } from '../lib/budget-types'
+import { formatMoney } from '../lib/money'
 
 interface BudgetTableProps {
   budget: Budget
@@ -61,7 +62,7 @@ function EditableAmount({ value, onChange, disabled }: EditableAmountProps) {
       }}
       title="Click to edit"
     >
-      ${value.toFixed(2)}
+      {formatMoney(value, { cents: true })}
     </button>
   )
 }
@@ -169,7 +170,7 @@ export function BudgetTable({ budget, onUpdate }: BudgetTableProps) {
         <tfoot>
           <tr className="budget-total-row">
             <td colSpan={2}><strong>Total Income</strong></td>
-            <td><strong>${totalIncome.toFixed(2)}</strong></td>
+            <td><strong>{formatMoney(totalIncome, { cents: true })}</strong></td>
             <td />
           </tr>
         </tfoot>
@@ -204,12 +205,12 @@ export function BudgetTable({ budget, onUpdate }: BudgetTableProps) {
         <tfoot>
           <tr className="budget-total-row">
             <td colSpan={2}><strong>Total Expenses</strong></td>
-            <td><strong>${totalExpenses.toFixed(2)}</strong></td>
+            <td><strong>{formatMoney(totalExpenses, { cents: true })}</strong></td>
             <td />
           </tr>
           <tr className={`budget-surplus-row ${surplus >= 0 ? 'budget-surplus-row--positive' : 'budget-surplus-row--negative'}`}>
             <td colSpan={2}><strong>{surplus >= 0 ? 'Monthly Surplus' : 'Monthly Deficit'}</strong></td>
-            <td><strong>{surplus >= 0 ? '+' : ''}${surplus.toFixed(2)}</strong></td>
+            <td><strong>{formatMoney(surplus, { cents: true, signed: true })}</strong></td>
             <td />
           </tr>
         </tfoot>
