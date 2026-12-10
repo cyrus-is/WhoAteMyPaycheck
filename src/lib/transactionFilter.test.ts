@@ -36,8 +36,11 @@ describe('filterTransactions', () => {
     expect(ids(filterTransactions(rows, { ...none, search: 'corner fuel' }, {}))).toEqual([])
   })
 
-  it('matches the category the table shows: a correction, or Uncategorized for a row no one classified', () => {
+  it('matches the category the table shows: a correction, or Not sorted yet for a row no one classified', () => {
     expect(ids(filterTransactions(rows, { ...none, category: 'Uncategorized' }, {}))).toEqual(['c'])
+    // Found by the name it shows, not its key
+    expect(ids(filterTransactions(rows, { ...none, search: 'not sorted' }, {}))).toEqual(['c'])
+    expect(ids(filterTransactions(rows, { ...none, search: 'uncategorized' }, {}))).toEqual([])
     expect(ids(filterTransactions(rows, { ...none, category: 'Other' }, {}))).toEqual([])
     const corrected = { a: 'Shopping' }
     expect(ids(filterTransactions(rows, { ...none, category: 'Shopping' }, corrected))).toEqual(['a'])
@@ -55,8 +58,9 @@ describe('filterTransactions', () => {
 })
 
 describe('categoriesIn', () => {
-  it('lists the categories the rows show under, once each, in order', () => {
-    expect(categoriesIn([...rows, rows[0]], { b: 'Travel' })).toEqual(['Dining', 'Travel', 'Uncategorized'])
+  it('lists the categories the rows show under, once each, in the order of their names on screen', () => {
+    // Uncategorized shows as Not sorted yet
+    expect(categoriesIn([...rows, rows[0]], { b: 'Travel' })).toEqual(['Dining', 'Uncategorized', 'Travel'])
   })
 })
 

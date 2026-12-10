@@ -55,6 +55,15 @@ describe('TransactionTable corrections', () => {
     expect(confirm).toHaveBeenCalledWith(expect.stringContaining('Forget all 2 corrections?'))
   })
 
+  it('says a row no classifier has sorted is not sorted yet, until it is corrected', () => {
+    const unsorted = { ...rows[2], subcategory: '' }
+    const handlers = { onOverride: vi.fn(), onRemember: vi.fn(), onUndo: vi.fn(), onForget: vi.fn(), onForgetAll: vi.fn() }
+    const { rerender } = render(<TransactionTable transactions={[unsorted]} total={1} overrides={{}} correctionInfo={{}} correctionCount={0} correctionsKept {...handlers} />)
+    expect(screen.getByText('· Not sorted yet')).toBeTruthy()
+    rerender(<TransactionTable transactions={[unsorted]} total={1} overrides={{ 'tx-3': 'Transport' }} correctionInfo={{}} correctionCount={1} correctionsKept {...handlers} />)
+    expect(screen.queryByText(/Not sorted yet/)).toBeNull()
+  })
+
   it('shows no correction count when there is none, and says when corrections are not kept', () => {
     renderTable({}, {}, 0)
     expect(screen.queryByText(/corrections?/)).toBeNull()

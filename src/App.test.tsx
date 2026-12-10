@@ -254,6 +254,27 @@ describe('App — offline-first categorization', () => {
     expect(screen.getByText('1 hidden')).toBeInTheDocument()
   })
 
+  it('gives the same totals in Essentials as in Spending: a refund nets against its group, not as income', async () => {
+    const csv = [
+      'Date,Description,Category,Debit,Credit',
+      '03/02/2024,QWZX GADGET HUT 17,Electronics,120.00,',
+      '03/09/2024,QWZX GADGET HUT 17,Electronics,,45.00',
+      '03/15/2024,PLRV KJX 22,Restaurants,30.00,',
+    ].join('\n')
+    const { container } = render(<App />)
+    await dropFile(container, new File([csv], 'synthetic-refund.csv', { type: 'text/csv' }))
+    const totals = () => [...container.querySelectorAll('.sankey-summary__value')].map((v) => v.textContent)
+    await waitFor(() => expect(totals()).toHaveLength(3))
+    const spending = totals()
+    expect(spending.slice(0, 2)).toEqual(['$0.00', '$105.00'])
+    // Nothing came in: the middle node is what went out, and the difference is drawn beside it
+    expect(container.querySelector('svg')?.textContent).toMatch(/Went out \$105.*More than came in \$105/)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Essentials' }))
+    expect(await screen.findByRole('button', { name: 'List the 2 transactions in Discretionary' })).toBeInTheDocument()
+    expect(totals()).toEqual(spending)
+  })
+
   it('still lists a hidden category whose refunds bring it to $0, so it can be shown again', async () => {
     localStorage.setItem('whoatemypaycheck:hidden-categories', JSON.stringify(['Shopping']))
     const csv = [

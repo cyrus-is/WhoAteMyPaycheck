@@ -16,4 +16,12 @@ describe('CategoryVisibilityToggle', () => {
     expect(screen.getByText('$73,092')).toBeInTheDocument()
     expect(screen.getByText('$413')).toBeInTheDocument()
   })
+
+  it('names the rows not sorted yet as such, and hides them by their key', () => {
+    const onChange = vi.fn()
+    render(<CategoryVisibilityToggle categories={[{ name: 'Uncategorized', amount: 90 }]} hidden={new Set()} onChange={onChange} />)
+    fireEvent.click(screen.getByRole('button', { name: /Filter categories/ }))
+    fireEvent.click(screen.getByRole('checkbox', { name: /^Not sorted yet\s*\$90$/ }))
+    expect(onChange).toHaveBeenCalledWith(new Set(['Uncategorized']))
+  })
 })

@@ -1316,18 +1316,6 @@ a.app-header__hiw-btn {
   white-space: nowrap;
 }
 
-.sankey-threshold {
-  margin-left: auto;
-}
-
-.sankey-threshold__slider {
-  width: 120px;
-  accent-color: #6b46c1;
-  cursor: pointer;
-  display: block;
-  margin-top: 4px;
-}
-
 /* ── Lens switcher ─────────────────────────────────────────── */
 .lens-switcher {
   display: flex;

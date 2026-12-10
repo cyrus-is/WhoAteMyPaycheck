@@ -27,13 +27,24 @@ export function isUnclassifiedDefault(tx: Transaction): boolean {
 }
 
 /**
+ * The category of rows no classifier has sorted yet. The key stays "Uncategorized", as stored
+ * hidden-category sets hold it; on screen it goes by "Not sorted yet" (categoryLabel).
+ */
+export const UNSORTED = 'Uncategorized'
+
+/**
  * The category a transaction should display as: the user's override if present, otherwise
- * "Uncategorized" for still-unclassified transactions instead of silently blending them into
+ * UNSORTED for still-unclassified transactions instead of silently blending them into
  * a real category. Shared by the Sankey, visibility toggle, and transaction table so they
  * agree on the same name (docs/product-review-fable.md §5 PR-2's "Uncategorized" sink node).
  */
 export function displayCategory(tx: Transaction, overrides: Record<string, string>): string {
   const overrideCategory = overrides[tx.id]
   if (overrideCategory !== undefined) return overrideCategory
-  return isUnclassifiedDefault(tx) ? 'Uncategorized' : tx.category
+  return isUnclassifiedDefault(tx) ? UNSORTED : tx.category
+}
+
+/** The name a category goes by on screen: "Not sorted yet" for UNSORTED, any other as it is */
+export function categoryLabel(category: string): string {
+  return category === UNSORTED ? 'Not sorted yet' : category
 }

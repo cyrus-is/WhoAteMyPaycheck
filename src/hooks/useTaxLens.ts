@@ -1,8 +1,6 @@
-import { useCallback, useMemo, useRef, useState } from 'react'
+import { useCallback, useRef, useState } from 'react'
 import type { Transaction } from '../lib/types'
 import type { TaxResult, TaxArea } from '../lib/lenses/types'
-import { TAX_AREAS } from '../lib/lenses/types'
-import { taxAreaName } from '../lib/lenses/taxAreas'
 import { declinedNotice } from '../lib/claudeRequest'
 import type { SavedVisit } from '../lib/savedVisit'
 
@@ -10,8 +8,6 @@ export interface TaxLensState {
   taxResults: TaxResult[] | null
   taxOverrides: Record<string, TaxArea>
   taxProgress: { done: number; total: number } | null
-  taxColors: Record<string, string>
-  taxCategoryMap: Record<string, string>
   handleTaxOverride: (id: string, taxArea: TaxArea) => void
   /** Drops the answers and picks, for a visit forgotten or sample data put away */
   reset: () => void
@@ -23,11 +19,6 @@ export interface TaxLensState {
     setError: (e: string | null) => void,
     setAppState: (s: 'idle' | 'loading' | 'categorizing' | 'done') => void,
   ) => Promise<boolean>
-  filteredTaxCategoryMap: (
-    filteredTransactions: Transaction[],
-    overrides: Record<string, string>,
-    activeLens: string,
-  ) => Record<string, string>
 }
 
 /** `saved` is the visit the page loaded with, whose answers and picks it starts from */
@@ -37,41 +28,6 @@ export function useTaxLens(saved: Pick<SavedVisit, 'taxResults' | 'taxOverrides'
   const [taxProgress, setTaxProgress] = useState<{ done: number; total: number } | null>(null)
   // Counts resets, so answers to a run started before one are dropped
   const resets = useRef(0)
-
-  // Keyed by each area's name, as the chart's nodes are
-  const taxColors = useMemo(
-    () => Object.fromEntries(TAX_AREAS.map((a) => [taxAreaName(a.id), a.color])),
-    [],
-  )
-
-  // Stable reference for building the tax category map from filtered transactions: each row's
-  // area, by the name the chart shows
-  const filteredTaxCategoryMap = useCallback(
-    (
-      filteredTransactions: Transaction[],
-      overrides: Record<string, string>,
-      activeLens: string,
-    ): Record<string, string> => {
-      if (activeLens !== 'tax-us' || !taxResults) return {}
-      const resultMap = new Map(taxResults.map((r) => [r.id, r]))
-      const result: Record<string, string> = {}
-      for (const tx of filteredTransactions) {
-        const spendingCategory = overrides[tx.id] ?? tx.category
-        if (spendingCategory === 'Transfer') continue
-        if (taxOverrides[tx.id]) {
-          result[tx.id] = taxAreaName(taxOverrides[tx.id])
-        } else {
-          const taxResult = resultMap.get(tx.id)
-          if (taxResult) result[tx.id] = taxAreaName(taxResult.taxArea)
-        }
-      }
-      return result
-    },
-    [taxResults, taxOverrides],
-  )
-
-  // Memoized empty map — not actually used directly (App computes via filteredTaxCategoryMap)
-  const taxCategoryMap: Record<string, string> = {}
 
   const handleTaxOverride = useCallback((id: string, taxArea: TaxArea) => {
     setTaxOverrides((prev) => ({ ...prev, [id]: taxArea }))
@@ -132,11 +88,8 @@ export function useTaxLens(saved: Pick<SavedVisit, 'taxResults' | 'taxOverrides'
     taxResults,
     taxOverrides,
     taxProgress,
-    taxColors,
-    taxCategoryMap,
     handleTaxOverride,
     reset,
     fetchTaxResults,
-    filteredTaxCategoryMap,
   }
 }

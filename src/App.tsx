@@ -46,7 +46,6 @@ const NOTHING_KEPT: VisitOnLoad = { visit: null, canSave: false }
 
 export function App({ saved = NOTHING_KEPT }: AppProps) {
   const [apiKey, setApiKey] = useState<string>(() => getStoredApiKey())
-  const [mergeThreshold, setMergeThreshold] = useState(0.02)
   const [activeLens, setActiveLens] = useState<LensId>('spending')
   const [showHowItWorks, setShowHowItWorks] = useState(false)
   const [isDemoMode, setIsDemoMode] = useState(false)
@@ -166,7 +165,7 @@ export function App({ saved = NOTHING_KEPT }: AppProps) {
 
   const { data: sankeyData, empty: sankeyIsEmpty, spendingCategories } = useChart({
     loaded: cat.allTransactions.length > 0, rows: filteredTransactions, overrides: cat.overrides, lens: activeLens,
-    hidden: hiddenCategories, tax, mode: cat.categorizationMode, mergeThreshold,
+    hidden: hiddenCategories, tax, mode: cat.categorizationMode,
   })
 
   // The table's own filters, and the chart node or flow clicked to list its rows
@@ -445,8 +444,6 @@ export function App({ saved = NOTHING_KEPT }: AppProps) {
             <ErrorBoundary>
               <SankeyChart
                 data={sankeyData}
-                mergeThreshold={mergeThreshold}
-                onMergeThresholdChange={setMergeThreshold}
                 onSelect={handleSelectFlow}
                 width={cat.categorizationMode === 'detailed' && activeLens === 'spending' ? 1200 : undefined}
                 height={cat.categorizationMode === 'detailed' && activeLens === 'spending' ? 560 : undefined}

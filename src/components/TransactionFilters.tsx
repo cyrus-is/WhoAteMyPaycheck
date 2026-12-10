@@ -1,5 +1,6 @@
 import type { ChartRows } from '../lib/sankey'
 import { decodeEntities } from '../lib/htmlEntities'
+import { categoryLabel } from '../lib/classification'
 
 export interface TransactionFiltersProps {
   search: string
@@ -34,7 +35,7 @@ export function TransactionFilters({
         <span className="date-filter__label">Category</span>
         <select className="date-filter__input" value={category} onChange={(e) => onCategory(e.target.value)}>
           <option value="">All categories</option>
-          {categories.map((c) => <option key={c} value={c}>{c}</option>)}
+          {categories.map((c) => <option key={c} value={c}>{categoryLabel(c)}</option>)}
         </select>
       </label>
       {flow && (
