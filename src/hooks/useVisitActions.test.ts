@@ -183,6 +183,38 @@ describe('useVisitActions — the sample data', () => {
     expect(result.current.tax.taxResults).toBeNull()
   })
 
+  it('takes its tax answers as it loads, with the tax view already showing', async () => {
+    const mockCreate = await getMockCreate()
+    mockCreate.mockReset()
+    const { result, loaded } = renderActions()
+    // The tax view, chosen for a file of your own since removed
+    act(() => result.current.actions.handleDroppedFiles([loadSampleFile('amex-gold.csv')]))
+    await waitFor(() => expect(loaded()).toEqual(['amex-gold.csv']))
+    await act(() => result.current.actions.handleLensChange('tax-us'))
+    act(() => result.current.actions.handleRemove(result.current.cat.files[0].id))
+    expect(loaded()).toEqual([])
+
+    await act(() => result.current.actions.handleTryDemo())
+    expect(result.current.activeLens).toBe('tax-us')
+    const ids = new Set(result.current.cat.allTransactions.map((tx) => tx.id))
+    expect(result.current.tax.taxResults).toHaveLength(ids.size)
+    expect(result.current.tax.taxResults!.every((r) => ids.has(r.id))).toBe(true)
+    expect(mockCreate).not.toHaveBeenCalled()
+  })
+
+  it("drops the tax view's answers with the last file removed, as they were for its rows", async () => {
+    const { result, loaded } = renderActions()
+    act(() => result.current.actions.handleDroppedFiles([loadSampleFile('amex-gold.csv'), loadSampleFile('chase-checking.csv')]))
+    await waitFor(() => expect(loaded()).toHaveLength(2))
+    // As a visit kept with the tax view's answers opens
+    act(() => result.current.tax.adopt(result.current.cat.allTransactions.map((tx) => ({ id: tx.id, taxArea: 'non-deductible' as const, ambiguous: false }))))
+    const [first, second] = result.current.cat.files
+    act(() => result.current.actions.handleRemove(first.id))
+    expect(result.current.tax.taxResults).not.toBeNull()
+    act(() => result.current.actions.handleRemove(second.id))
+    expect(result.current.tax.taxResults).toBeNull()
+  })
+
   it("says why the example couldn't load when its answers don't read", async () => {
     vi.stubGlobal('fetch', vi.fn((url: string) => {
       if (url === DEMO_SAMPLE_PATH) return Promise.resolve(new Response(demoCsv))
@@ -281,5 +313,41 @@ describe('useVisitActions — changing the view', () => {
     await act(() => result.current.actions.handleTaxRun('sk-ant-test-key'))
     expect(mockCreate).toHaveBeenCalled()
     expect(result.current.tax.taxResults).not.toBeNull()
+  })
+
+  it("starts no run of Claude's while another is going, from the tax view or from sorting", async () => {
+    const mockCreate = await getMockCreate()
+    mockCreate.mockReset()
+    // Claude's replies wait until the run is cancelled
+    mockCreate.mockImplementation((_body: unknown, options?: { signal?: AbortSignal }) => new Promise((_resolve, reject) => {
+      options?.signal?.addEventListener('abort', () => reject(new Error('Request was aborted.')))
+    }))
+    const { result, loaded } = renderActions({ apiKey: 'sk-ant-test-key' })
+    act(() => result.current.actions.handleDroppedFiles([loadSampleFile('bofa-credit-card.csv')]))
+    await waitFor(() => expect(loaded()).toEqual(['bofa-credit-card.csv']))
+
+    // Sorting runs: the tax view neither starts one on showing, nor when asked
+    act(() => void result.current.cat.handleCategorize())
+    await waitFor(() => expect(mockCreate).toHaveBeenCalled())
+    const sorting = mockCreate.mock.calls.length
+    await act(() => result.current.actions.handleLensChange('tax-us'))
+    await act(() => result.current.actions.handleTaxRun('sk-ant-test-key'))
+    expect(mockCreate).toHaveBeenCalledTimes(sorting)
+    expect(result.current.tax.taxProgress).toBeNull()
+    act(() => result.current.cat.handleCancel())
+    await waitFor(() => expect(result.current.cat.appState).toBe('idle'))
+
+    // The tax lens runs: sorting doesn't start
+    act(() => void result.current.actions.handleTaxRun('sk-ant-test-key'))
+    await waitFor(() => expect(mockCreate.mock.calls.length).toBeGreaterThan(sorting))
+    const both = mockCreate.mock.calls.length
+    await act(() => result.current.cat.handleCategorize())
+    expect(mockCreate).toHaveBeenCalledTimes(both)
+    expect(result.current.cat.progress).toBeNull()
+    // Cancel stops it, request and all
+    act(() => result.current.cat.handleCancel())
+    await waitFor(() => expect(result.current.tax.taxProgress).toBeNull())
+    expect(result.current.cat.appState).toBe('done')
+    expect(result.current.tax.taxResults).toBeNull()
   })
 })

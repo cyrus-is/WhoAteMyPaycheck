@@ -90,7 +90,7 @@ describe('taxCategorize', () => {
       model: 'claude-sonnet-5-5',
       thinking: { type: 'between_tools' },
       output_config: { effort: 'low' },
-    }))
+    }), { signal: undefined })
   })
 
   it('flags a declined batch for review rather than failing, and asks again next time', async () => {
@@ -236,5 +236,20 @@ describe('taxCategorize', () => {
     // The same store and amount, the other way: not the purchase's cached answer
     expect(await taxCategorize([refunded], 'test-key')).toEqual([{ id: 'refunded', taxArea: 'schedule-se', ambiguous: false }])
     expect(mockCreate).toHaveBeenCalledTimes(2)
+  })
+
+  it('stops the request in flight on cancel, rather than waiting for its reply', async () => {
+    const controller = new AbortController()
+    const mockCreate = await getMockCreate()
+    // A reply that never comes: only the request's own signal ends it
+    mockCreate.mockImplementation((_body: unknown, options?: { signal?: AbortSignal }) => new Promise((_resolve, reject) => {
+      options?.signal?.addEventListener('abort', () => reject(new Error('Request was aborted.')))
+    }))
+    const run = taxCategorize([makeTx({ id: 'tx-1', description: 'ZQXV KIOSK' })], 'test-key', undefined, controller.signal)
+    await vi.waitFor(() => expect(mockCreate).toHaveBeenCalled())
+    expect(mockCreate.mock.calls[0][1]).toEqual({ signal: controller.signal })
+    controller.abort()
+    await expect(run).rejects.toThrow('Request was aborted.')
+    expect(getTaxCached('ZQXV KIOSK', 50, 'debit')).toBeNull()
   })
 })

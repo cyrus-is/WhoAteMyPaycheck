@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useMemo, useState } from 'react'
+import { lazy, useCallback, useMemo, useState } from 'react'
 import { RawTable } from './components/RawTable'
 import { SankeyChart } from './components/SankeyChart'
 import { TransactionTable } from './components/TransactionTable'
@@ -39,6 +39,7 @@ import { FilesMenu } from './components/FilesMenu'
 import { summarizeFiles } from './lib/fileSummary'
 import { SortLine } from './components/SortLine'
 import { Progress } from './components/Progress'
+import { LazyPart } from './components/LazyPart'
 
 // Each opens on a click, so each loads then, not with the page
 const SortScreen = lazy(() => import('./components/SortScreen').then((m) => ({ default: m.SortScreen })))
@@ -166,7 +167,7 @@ export function App({ saved = NOTHING_KEPT }: AppProps) {
               {' '}Check that it is a transaction export from your bank.
             </div>
           )}
-          <RawTable files={cat.files} onRemove={cat.handleRemove} />
+          <RawTable files={cat.files} onRemove={actions.handleRemove} />
         </Welcome>
       </AppFrame>
     )
@@ -179,7 +180,7 @@ export function App({ saved = NOTHING_KEPT }: AppProps) {
       <TopBar files={files} status={status} busy={busy} onAdd={actions.handleDroppedFiles} filesButton={filesButton}
         onHowItWorks={() => setShowHowItWorks(true)}
         menu={
-          <FilesMenu files={files} status={status} busy={busy} onRemove={cat.handleRemove} onAdd={actions.handleDroppedFiles}
+          <FilesMenu files={files} status={status} busy={busy} onRemove={actions.handleRemove} onAdd={actions.handleDroppedFiles}
             onForget={actions.handleForgetVisit} onPutAway={actions.handleDismissDemo} />
         } />
 
@@ -237,7 +238,7 @@ export function App({ saved = NOTHING_KEPT }: AppProps) {
 
         {/* The tax view with no answers yet: what Claude would do for it, in the chart's place */}
         {activeLens === 'tax-us' && !tax.taxResults ? (
-          <Suspense fallback={null}><AiSetupCard {...sorting.taxCard} /></Suspense>
+          <LazyPart><AiSetupCard {...sorting.taxCard} /></LazyPart>
         ) : sankeyIsEmpty ? (
           <div className="empty-state">
             <p>
@@ -344,10 +345,10 @@ export function App({ saved = NOTHING_KEPT }: AppProps) {
       {sorting.screen === 'sort' && (
         <main className="app-main">
           {notices}
-          <Suspense fallback={<div className="loading-state"><span className="loading-spinner" />Opening…</div>}>
+          <LazyPart loading={<div className="loading-state"><span className="loading-spinner" />Opening…</div>}>
             <SortScreen rows={filteredTransactions} overrides={cat.overrides} kept={cat.correctionsKept} onPick={sorting.pick}
-              onDone={sorting.close} ai={sorting.sortCard && <AiSetupCard {...sorting.sortCard} />} />
-          </Suspense>
+              onDone={sorting.close} ai={sorting.sortCard && <LazyPart><AiSetupCard {...sorting.sortCard} /></LazyPart>} />
+          </LazyPart>
         </main>
       )}
     </AppFrame>

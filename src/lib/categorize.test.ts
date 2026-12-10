@@ -86,7 +86,7 @@ describe('categorizeTransactions', () => {
       model: 'claude-sonnet-5-5',
       thinking: { type: 'between_tools' },
       output_config: { effort: 'low' },
-    }))
+    }), { signal: undefined })
   })
 
   it('leaves a declined batch out of the results after one call, and lets the other batches land', async () => {
@@ -241,6 +241,21 @@ describe('categorizeTransactions', () => {
     ).rejects.toThrow(/cancelled/)
 
     expect(mockCreate).not.toHaveBeenCalled()
+  })
+
+  it('stops the request in flight on cancel, rather than waiting for its reply', async () => {
+    const controller = new AbortController()
+    const mockCreate = await getMockCreate()
+    // A reply that never comes: only the request's own signal ends it
+    mockCreate.mockImplementation((_body: unknown, options?: { signal?: AbortSignal }) => new Promise((_resolve, reject) => {
+      options?.signal?.addEventListener('abort', () => reject(new Error('Request was aborted.')))
+    }))
+    const run = categorizeTransactions([makeTx({ id: 'tx-1', description: 'ZQXV KIOSK', amount: 9 })], 'test-key', undefined, controller.signal)
+    await vi.waitFor(() => expect(mockCreate).toHaveBeenCalled())
+    expect(mockCreate.mock.calls[0][1]).toEqual({ signal: controller.signal })
+    controller.abort()
+    await expect(run).rejects.toThrow(/cancelled/)
+    expect(mockCreate).toHaveBeenCalledTimes(1)
   })
 
   it("keeps a cached answer under the one prompt's key, as earlier Detailed runs in this tab wrote it", async () => {

@@ -194,11 +194,12 @@ export async function taxCategorize(
     // What Claude sees of each row: its stripped description, its amount, and which way the money moved
     const items = batch.map((tx) => ({ id: tx.id, description: apiDescription(tx.description), amount: tx.amount, type: tx.type }))
     const requestedIds = batch.map((tx) => tx.id)
+    // Cancel stops the request in flight, not only the batches after it
     const response = await client.messages.create({
       ...CLAUDE_REQUEST,
       system: SYSTEM_PROMPT,
       messages: [{ role: 'user', content: JSON.stringify(items) }],
-    })
+    }, { signal })
     // A reply that lands after a cancel isn't cached: a visit forgotten meanwhile cleared the cache
     if (signal?.aborted) throw new Error('Tax categorization cancelled.')
     let text: string

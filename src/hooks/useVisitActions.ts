@@ -1,6 +1,4 @@
-import { useRef } from 'react'
-import type { Transaction } from '../lib/types'
-import type { LensId, TaxResult } from '../lib/lenses/types'
+import type { LensId } from '../lib/lenses/types'
 import { fetchExample } from '../lib/demoData'
 import { notCsvMessage, splitDropped } from '../lib/droppedFiles'
 import { clearCache } from '../lib/categorizationCache'
@@ -26,16 +24,18 @@ export interface VisitActions {
   handleDroppedFiles: (files: File[]) => void
   /** Files dropped while others are read or Claude works: they aren't taken, and the user is told so */
   handleDropWhileBusy: () => void
+  /** Removes a file. With the last one gone, the tax lens's answers go too: they were for its rows */
+  handleRemove: (id: string) => void
   /** Loads the example, with its answers: it shows sorted, and its tax view needs no key */
   handleTryDemo: () => Promise<void>
   handleDismissDemo: () => void
   handleForgetVisit: () => void
   /**
-   * Shows a view. The tax view's first showing takes the example's answers, or asks Claude when
-   * there's a key; without one it waits for one (handleTaxRun). It stays shown if Claude fails
+   * Shows a view. The tax view's first showing asks Claude when there's a key and Claude isn't
+   * busy sorting; otherwise it waits (handleTaxRun). It stays shown if Claude fails
    */
   handleLensChange: (lens: LensId) => Promise<void>
-  /** Asks Claude for the tax view's answers with this key, as one just entered for it */
+  /** Asks Claude for the tax view's answers with this key, unless Claude is busy already */
   handleTaxRun: (key: string) => Promise<void>
 }
 
@@ -45,17 +45,12 @@ export const STILL_WORKING = "Still working on your files. Drop these again when
 export function useVisitActions({
   cat, tax, forgetKept, apiKey, isDemoMode, setIsDemoMode, setDemoLoading, setActiveLens, clearDateRange,
 }: VisitActionsInput): VisitActions {
-  // The example's tax answers for its rows, while it shows: taken when its tax view is first shown,
-  // since its rows are only read once it loads
-  const exampleTax = useRef<((rows: Transaction[]) => TaxResult[]) | null>(null)
-
   // Wipes the sample data and everything derived from it (date range, demo flag) so it can never
   // linger mixed into a later real import: used by a drop and by the explicit Dismiss
   function resetDemoState() {
     cat.handleClearAll()
     // The sample rows' tax answers would stand in for the user's own, and be kept with them
     tax.reset()
-    exampleTax.current = null
     setIsDemoMode(false)
     clearDateRange()
   }
@@ -76,6 +71,11 @@ export function useVisitActions({
     cat.setError(STILL_WORKING)
   }
 
+  function handleRemove(id: string) {
+    cat.handleRemove(id)
+    if (cat.files.every((f) => f.id === id || f.transactions.length === 0)) tax.reset()
+  }
+
   async function handleTryDemo() {
     setDemoLoading(true)
     cat.setError(null)
@@ -89,10 +89,11 @@ export function useVisitActions({
         }),
       ])
       const answers = example.readExampleAnswers(json)
-      await cat.handleFiles([file])
+      const rows = await cat.handleFiles([file])
       // Queued after the rows the load just queued, as Claude's answers would be
-      cat.applyAnswers((rows) => example.exampleCategorization(rows, answers))
-      exampleTax.current = (rows) => example.exampleTaxResults(rows, answers)
+      cat.applyAnswers((loaded) => example.exampleCategorization(loaded, answers))
+      // Taken now, whatever the view: the tax view may be the one showing
+      if (rows.length > 0) tax.adopt(example.exampleTaxResults(rows, answers))
       setIsDemoMode(true)
     } catch (e) {
       cat.setError(e instanceof Error ? e.message : 'Failed to load sample data')
@@ -114,7 +115,6 @@ export function useVisitActions({
     cat.handleCancel()
     cat.handleClearAll()
     tax.reset()
-    exampleTax.current = null
     clearCache()
     clearTaxCache()
     clearDateRange()
@@ -122,16 +122,19 @@ export function useVisitActions({
     forgetKept().catch(() => cat.setError("This browser couldn't forget the saved visit. Try again, or clear this site's data."))
   }
 
+  // One run of Claude's at a time: sorting's shares the abort ref and the state
   async function handleTaxRun(key: string) {
+    if (cat.appState === 'categorizing') return
     await tax.fetchTaxResults(cat.allTransactions, key, cat.abortRef, cat.setError, cat.setAppState)
   }
 
   async function handleLensChange(lens: LensId) {
     setActiveLens(lens)
-    if (lens !== 'tax-us' || tax.taxResults) return
-    if (exampleTax.current) tax.adopt(exampleTax.current(cat.allTransactions))
-    else if (apiKey) await handleTaxRun(apiKey)
+    if (lens === 'tax-us' && !tax.taxResults && apiKey) await handleTaxRun(apiKey)
   }
 
-  return { handleDroppedFiles, handleDropWhileBusy, handleTryDemo, handleDismissDemo, handleForgetVisit, handleLensChange, handleTaxRun }
+  return {
+    handleDroppedFiles, handleDropWhileBusy, handleRemove, handleTryDemo, handleDismissDemo, handleForgetVisit, handleLensChange,
+    handleTaxRun,
+  }
 }

@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'fs'
 import { resolve } from 'path'
-import { storeName, unsortedStores, unsortedSummary } from './unsorted'
+import { purchasesAndDeposits, storeName, unsortedStores, unsortedSummary } from './unsorted'
 import { buildSankeyData } from './sankey'
 import { merchantName } from './corrections'
 import { decodeCsv, parseCsvText } from './readCsv'
@@ -85,6 +85,17 @@ describe('unsortedSummary', () => {
     expect(summary.count).toBe(node?.transactionIds?.length ?? 0)
     const stores = unsortedStores(file.transactions, {})
     expect(stores.reduce((n, s) => n + s.count, 0)).toBe(summary.count)
+  })
+})
+
+describe('purchasesAndDeposits', () => {
+  it('counts rows by which way the money went, naming only what there is', () => {
+    const out = (n: number) => Array.from({ length: n }, () => tx('ZQXV KIOSK', 5))
+    const into = (n: number) => Array.from({ length: n }, () => tx('ZQXV PAYOUT', 5, { type: 'credit' }))
+    expect(purchasesAndDeposits([...out(40), ...into(11)])).toBe('40 purchases and 11 deposits')
+    expect(purchasesAndDeposits([...out(1), ...into(1)])).toBe('1 purchase and 1 deposit')
+    expect(purchasesAndDeposits(out(3))).toBe('3 purchases')
+    expect(purchasesAndDeposits(into(2))).toBe('2 deposits')
   })
 })
 

@@ -14,8 +14,8 @@ const sample: Transaction = {
 function renderCard(props: Partial<Parameters<typeof AiSetupCard>[0]> = {}) {
   const handlers = { onKey: vi.fn(), onForgetKey: vi.fn(), onRun: vi.fn(), onCancel: vi.fn() }
   render(
-    <AiSetupCard task="sort" count={51} cents={estimateClaudeCents(51)} sample={sample} hasKey={false} remembered={false}
-      progress={null} {...handlers} {...props} />,
+    <AiSetupCard task="sort" count={51} items="40 purchases and 11 deposits" cents={estimateClaudeCents(51)} sample={sample}
+      hasKey={false} remembered={false} progress={null} busy={null} {...handlers} {...props} />,
   )
   return handlers
 }
@@ -25,7 +25,7 @@ describe('AiSetupCard', () => {
     renderCard()
     expect(screen.getByRole('heading', { name: 'Optional: let AI sort these for you' })).toBeInTheDocument()
     const text = screen.getByText(/Claude, an AI from Anthropic/)
-    expect(text).toHaveTextContent('can sort the 51 transactions not sorted yet in all your files, in a few seconds.')
+    expect(text).toHaveTextContent("can sort the 40 purchases and 11 deposits the app couldn't place, in all your files, in a few seconds.")
     expect(text).toHaveTextContent("It sees only each store's name, the amount, and whether money went in or out.")
     expect(text).toHaveTextContent('It needs your own Anthropic account, and sorting these costs about 3¢.')
     expect(screen.getByText(/What it sees of one/).parentElement).toHaveTextContent('What it sees of one: ZQXV COFFEE #1234 · $7.45 · money out')
@@ -62,8 +62,15 @@ describe('AiSetupCard', () => {
     expect(onCancel).toHaveBeenCalledTimes(1)
   })
 
+  it("offers no run, nor a key, while Claude is busy with the other card's", () => {
+    renderCard({ hasKey: true, busy: 'finding tax deductions' })
+    expect(screen.getByText(/^Claude is busy/)).toHaveTextContent("Claude is busy finding tax deductions. You can start this once it's done.")
+    expect(screen.queryByRole('button', { name: /with Claude/ })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'I have a key' })).toBeNull()
+  })
+
   it('is worded for the tax view, where saving a key is what starts it', () => {
-    const { onKey } = renderCard({ task: 'tax', count: 1, cents: estimateClaudeCents(1) })
+    const { onKey } = renderCard({ task: 'tax', count: 1, items: '1 transaction', cents: estimateClaudeCents(1) })
     expect(screen.getByRole('heading', { name: 'Find tax deductions with AI' })).toBeInTheDocument()
     expect(screen.getByText(/Claude, an AI from Anthropic/)).toHaveTextContent(
       'can look through your 1 transaction for the ones that may be tax deductions, and say which form each goes on.',

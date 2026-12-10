@@ -36,10 +36,13 @@ export interface CategorizationState {
   /** Whether corrections are kept between visits: not for sample data, nor when the browser refuses storage */
   correctionsKept: boolean
   /** The rows Claude would be asked about, in every file: not sorted yet, not a transfer, not corrected */
+  forClaude: Transaction[]
+  /** How many of them there are */
   uncategorizedCount: number
   setAppState: (s: AppState) => void
   abortRef: React.MutableRefObject<AbortController | null>
-  handleFiles: (newFiles: File[]) => Promise<void>
+  /** Reads the files and adds them. Gives their rows as read: none if reading failed or a forget cleared them meanwhile */
+  handleFiles: (newFiles: File[]) => Promise<Transaction[]>
   handleRemove: (id: string) => void
   handleClearAll: () => void
   /** Correct one transaction's category, kept for that row in later visits; its original category undoes it */
@@ -147,7 +150,7 @@ export function useCategorization(apiKey: string, keepCorrections = true, saved:
     if (appState === 'done') setAppState('idle')
   }
 
-  const handleFiles = useCallback(async (newFiles: File[]) => {
+  const handleFiles = useCallback(async (newFiles: File[]): Promise<Transaction[]> => {
     setError(null)
     setAppState('loading')
     const clearsAtStart = clears.current
@@ -199,7 +202,7 @@ export function useCategorization(apiKey: string, keepCorrections = true, saved:
       }
 
       // Cleared while these were read (a visit forgotten): they go with the rest
-      if (clears.current !== clearsAtStart) return
+      if (clears.current !== clearsAtStart) return []
       setFiles((prev) => {
         // The same export dropped again is skipped, whatever name it loaded under. Another file
         // named like one already loaded ("Activity.csv" from another bank) loads under a unique
@@ -213,8 +216,10 @@ export function useCategorization(apiKey: string, keepCorrections = true, saved:
         }
         return kept.length === prev.length ? prev : classifyOffline(kept)
       })
+      return loaded.flatMap((f) => f.transactions)
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Failed to read file')
+      return []
     } finally {
       setAppState('idle')
     }
@@ -280,7 +285,8 @@ export function useCategorization(apiKey: string, keepCorrections = true, saved:
   const handleForgetAll = useCallback(() => change(() => NO_CORRECTIONS), [change])
 
   const handleCategorize = useCallback(async () => {
-    if (!apiKey || toAsk.length === 0) return
+    // One run of Claude's at a time: the tax lens's shares the abort ref and the state
+    if (!apiKey || toAsk.length === 0 || appState === 'categorizing') return
     setError(null)
     const uncategorized = toAsk
 
@@ -316,7 +322,7 @@ export function useCategorization(apiKey: string, keepCorrections = true, saved:
       setProgress(null)
       abortRef.current = null
     }
-  }, [apiKey, toAsk])
+  }, [apiKey, toAsk, appState])
 
   const handleCancel = useCallback(() => {
     abortRef.current?.abort()
@@ -341,6 +347,7 @@ export function useCategorization(apiKey: string, keepCorrections = true, saved:
     correctionInfo: info,
     correctionCount: correctionCount(corrections),
     correctionsKept: keepCorrections && storageWorks,
+    forClaude: toAsk,
     uncategorizedCount: toAsk.length,
     setAppState,
     abortRef,

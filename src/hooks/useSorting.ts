@@ -1,9 +1,8 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { Transaction } from '../lib/types'
 import type { LensId } from '../lib/lenses/types'
 import type { Store, UnsortedSummary } from '../lib/unsorted'
-import { unsortedSummary } from '../lib/unsorted'
-import { displayCategory, UNSORTED } from '../lib/classification'
+import { purchasesAndDeposits, unsortedSummary } from '../lib/unsorted'
 import { estimateClaudeCents } from '../lib/claudeRequest'
 import { isKeyRemembered, storeApiKey } from '../lib/apiKey'
 import type { AiSetupCardProps } from '../components/AiSetupCard'
@@ -50,25 +49,30 @@ export function useSorting({ cat, tax, rows, lens, apiKey, setApiKey, runTax }: 
   if (screen === 'sort' && cat.allTransactions.length === 0) setScreen('results')
   const unsorted = useMemo(() => unsortedSummary(rows, cat.overrides), [rows, cat.overrides])
   // What opened the Sort screen, for the focus to go back to on Done. The chart's node is drawn
-  // anew meanwhile, so for it the focus goes to the Sort them button, if there's still one
+  // anew meanwhile, so for it the focus goes to the Sort them button; with everything sorted
+  // there's none, and it goes to the view shown, in the row of views, which is always there
   const opener = useRef<HTMLElement | null>(null)
   const returning = useRef(false)
 
   useEffect(() => {
     if (screen !== 'results' || !returning.current) return
     returning.current = false
-    const back = opener.current?.isConnected ? opener.current : document.querySelector<HTMLElement>('.sort-line__btn')
+    const back = opener.current?.isConnected
+      ? opener.current
+      : document.querySelector<HTMLElement>('.sort-line__btn') ?? document.querySelector<HTMLElement>('.lens-switcher [aria-pressed="true"]')
     back?.focus()
   }, [screen])
 
-  const open = () => {
+  // Kept the same between renders: the chart's drawing effect depends on its onSort, and would
+  // otherwise tear the chart down and draw it again on every render of the page
+  const open = useCallback(() => {
     opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null
     setScreen('sort')
-  }
-  const close = () => {
+  }, [])
+  const close = useCallback(() => {
     returning.current = true
     setScreen('results')
-  }
+  }, [])
 
   const pick = (store: Store, category: string | null) => {
     if (category === null) cat.handleForget(store.sampleId)
@@ -89,24 +93,31 @@ export function useSorting({ cat, tax, rows, lens, apiKey, setApiKey, runTax }: 
     setApiKey(key)
   }
 
+  // One run of Claude's at a time: the two share the abort ref and the page's state, so while one
+  // runs, the other's card says so in place of its button
   const sortCard: AiSetupCardProps | null = cat.uncategorizedCount === 0 && !cat.progress ? null : {
     ...keyProps,
     task: 'sort',
     count: cat.uncategorizedCount,
+    items: purchasesAndDeposits(cat.forClaude),
     cents: estimateClaudeCents(cat.uncategorizedCount),
-    sample: rows.find((tx) => displayCategory(tx, cat.overrides) === UNSORTED),
+    sample: cat.forClaude.find((tx) => tx.type === 'debit') ?? cat.forClaude[0],
     progress: cat.progress,
+    busy: tax.taxProgress ? 'finding tax deductions' : null,
     onKey: keep,
     onRun: () => void cat.handleCategorize(),
   }
 
+  const count = cat.allTransactions.length
   const taxCard: AiSetupCardProps = {
     ...keyProps,
     task: 'tax',
-    count: cat.allTransactions.length,
-    cents: estimateClaudeCents(cat.allTransactions.length),
+    count,
+    items: `${count} ${count === 1 ? 'transaction' : 'transactions'}`,
+    cents: estimateClaudeCents(count),
     sample: cat.allTransactions.find((tx) => tx.type === 'debit'),
     progress: tax.taxProgress,
+    busy: cat.progress ? 'sorting your transactions' : null,
     // Saving a key here is asking for the answers: the card has said what it costs
     onKey: (key, remember) => {
       keep(key, remember)

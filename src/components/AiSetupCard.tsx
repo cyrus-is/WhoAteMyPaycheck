@@ -12,6 +12,8 @@ export interface AiSetupCardProps {
   task: 'sort' | 'tax'
   /** How many transactions Claude would be sent, in every file */
   count: number
+  /** The same, as the card says it: "40 purchases and 11 deposits" */
+  items: string
   /** About what that costs (estimateClaudeCents) */
   cents: number
   /** One of them, to show what Claude is sent of each */
@@ -21,6 +23,8 @@ export interface AiSetupCardProps {
   remembered: boolean
   /** How far a run has got, while one runs */
   progress: { done: number; total: number } | null
+  /** What Claude is doing for the other card, while it does: this one can't start until it's done */
+  busy: string | null
   onKey: (key: string, remember: boolean) => void
   onForgetKey: () => void
   onRun: () => void
@@ -30,7 +34,7 @@ export interface AiSetupCardProps {
 const WORDS = {
   sort: {
     title: 'Optional: let AI sort these for you',
-    does: (n: string) => `can sort the ${n} not sorted yet in all your files, in a few seconds.`,
+    does: (items: string) => `can sort the ${items} the app couldn't place, in all your files, in a few seconds.`,
     costs: 'sorting these costs',
     run: (count: number) => `Sort the ${count} with Claude`,
     save: 'Save key',
@@ -38,7 +42,7 @@ const WORDS = {
   },
   tax: {
     title: 'Find tax deductions with AI',
-    does: (n: string) => `can look through your ${n} for the ones that may be tax deductions, and say which form each goes on.`,
+    does: (items: string) => `can look through your ${items} for the ones that may be tax deductions, and say which form each goes on.`,
     costs: 'looking through them costs',
     run: () => 'Look for deductions with Claude',
     save: 'Save and look for deductions',
@@ -51,17 +55,16 @@ const WORDS = {
  * guide to setting one up, or the field for one. With a key, the button that runs it, and its progress
  */
 export function AiSetupCard({
-  task, count, cents, sample, hasKey, remembered, progress, onKey, onForgetKey, onRun, onCancel,
+  task, count, items, cents, sample, hasKey, remembered, progress, busy, onKey, onForgetKey, onRun, onCancel,
 }: AiSetupCardProps) {
   const [entering, setEntering] = useState(false)
   const words = WORDS[task]
-  const transactions = `${count} ${count === 1 ? 'transaction' : 'transactions'}`
 
   return (
     <section className="ai-card" aria-labelledby={`ai-card-${task}`}>
       <h3 className="ai-card__title" id={`ai-card-${task}`}>{words.title}</h3>
       <p className="ai-card__text">
-        Claude, an AI from Anthropic, {words.does(transactions)} It sees only each store&apos;s name,
+        Claude, an AI from Anthropic, {words.does(items)} It sees only each store&apos;s name,
         the amount, and whether money went in or out. It needs your own Anthropic account,
         and {words.costs} {costText(cents)}.
       </p>
@@ -76,6 +79,8 @@ export function AiSetupCard({
       {progress ? (
         <Progress label={words.working} done={progress.done} total={progress.total} onCancel={onCancel}
           cancelName={task === 'tax' ? 'Cancel tax categorization' : 'Cancel categorization'} tone={task === 'tax' ? 'tax' : undefined} />
+      ) : busy ? (
+        <p className="ai-card__note" role="status">Claude is busy {busy}. You can start this once it&apos;s done.</p>
       ) : hasKey ? (
         <div className="ai-card__actions">
           <button className="ai-card__run" onClick={onRun}>{words.run(count)}</button>

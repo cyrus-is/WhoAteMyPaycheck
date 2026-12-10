@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useId, useState } from 'react'
 import type { FormEvent } from 'react'
 import { isKeyRemembered } from '../lib/apiKey'
 
@@ -14,6 +14,8 @@ export function ApiKeyEntry({ onKey, submitLabel }: ApiKeyEntryProps) {
   const [input, setInput] = useState('')
   const [visible, setVisible] = useState(false)
   const [remember, setRemember] = useState(isKeyRemembered)
+  // Both cards can have the field open, on the Sort screen and in the tax view
+  const fieldId = useId()
 
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault()
@@ -25,7 +27,7 @@ export function ApiKeyEntry({ onKey, submitLabel }: ApiKeyEntryProps) {
 
   return (
     <form className="api-key-form" onSubmit={handleSubmit}>
-      <label htmlFor="api-key-input" className="api-key-form__label">
+      <label htmlFor={fieldId} className="api-key-form__label">
         Your Anthropic API key{' '}
         <span className="api-key-form__hint">
           (never sent to our servers — your browser calls Claude directly)
@@ -33,7 +35,7 @@ export function ApiKeyEntry({ onKey, submitLabel }: ApiKeyEntryProps) {
       </label>
       <div className="api-key-form__row">
         <input
-          id="api-key-input"
+          id={fieldId}
           type={visible ? 'text' : 'password'}
           value={input}
           onChange={(e) => setInput(e.target.value)}

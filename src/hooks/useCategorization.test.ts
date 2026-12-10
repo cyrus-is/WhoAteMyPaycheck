@@ -608,12 +608,13 @@ describe('useCategorization — a saved visit', () => {
 describe('useCategorization — a saved visit, forgotten or categorized again', () => {
   it("doesn't add files still being read when everything is cleared", async () => {
     const { result } = renderHook(() => useCategorization(''))
-    let reading: Promise<void> = Promise.resolve()
+    let reading: Promise<unknown> = Promise.resolve()
     act(() => {
       reading = result.current.handleFiles([debitCreditFile('savings.csv', ['03/01/2024,ZQXV KIOSK,4.00,'])])
     })
     act(() => result.current.handleClearAll())
-    await act(() => reading)
+    // Nor does it give their rows, as rows added
+    expect(await act(() => reading)).toEqual([])
     expect(result.current.files).toEqual([])
     expect(result.current.appState).toBe('idle')
   })

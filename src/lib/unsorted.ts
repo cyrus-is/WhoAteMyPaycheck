@@ -72,6 +72,20 @@ export function unsortedSummary(rows: Transaction[], overrides: Record<string, s
 }
 
 /**
+ * Rows counted by which way the money went, as a card says what Claude would be sent: "40
+ * purchases and 11 deposits", or only the one there is
+ */
+export function purchasesAndDeposits(rows: Transaction[]): string {
+  const purchases = rows.filter((tx) => tx.type === 'debit').length
+  const deposits = rows.length - purchases
+  const purchaseText = `${purchases} ${purchases === 1 ? 'purchase' : 'purchases'}`
+  const depositText = `${deposits} ${deposits === 1 ? 'deposit' : 'deposits'}`
+  if (deposits === 0) return purchaseText
+  if (purchases === 0) return depositText
+  return `${purchaseText} and ${depositText}`
+}
+
+/**
  * A store's name to show: the vendor name the chart's tooltips use, with words the bank wrote in
  * capitals in title case ("FISH MARKET SAN DIEGO" as "Fish Market San Diego"). A short word with no
  * vowel is taken for initials, and kept ("BBQ", "CVS")

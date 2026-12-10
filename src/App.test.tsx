@@ -17,6 +17,7 @@ import { DEMO_ANSWERS_PATH, DEMO_SAMPLE_PATH } from './lib/demoData'
 import { unsortedSummary } from './lib/unsorted'
 import { classifyOffline } from './lib/classifyOffline'
 import { formatMoney } from './lib/money'
+import { storeApiKey } from './lib/apiKey'
 import { StrictMode } from 'react'
 import type { VisitOnLoad } from './lib/savedVisit'
 import 'fake-indexeddb/auto'
@@ -494,6 +495,70 @@ describe('App — offline-first categorization', () => {
     expect(sessionStorage.getItem('claude_api_key')).toBeNull()
     expect(screen.getByRole('button', { name: 'I have a key' })).toBeInTheDocument()
     expect(screen.getAllByRole('combobox', { name: /^Category for / }).length).toBeGreaterThan(0)
+  })
+
+  it("doesn't draw the chart again when something else on the page changes", async () => {
+    const { container } = render(<App />)
+    await dropFile(container, loadSampleFile('bofa-credit-card.csv'))
+    const node = await screen.findByRole('button', { name: /^Sort the \d+ transactions? not sorted yet$/ })
+    const housing = container.querySelector('.sankey-wrap svg text')
+    // A search narrows the table, and nothing in the chart
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'DELTA' } })
+    expect(screen.getByRole('button', { name: node.getAttribute('aria-label')! })).toBe(node)
+    expect(container.querySelector('.sankey-wrap svg text')).toBe(housing)
+  })
+
+  it('puts the focus on the view shown after Done for now, once everything is sorted', async () => {
+    const { container } = render(<App />)
+    await dropFile(container, loadSampleFile('bofa-credit-card.csv'))
+    const sortThem = await screen.findByRole('button', { name: 'Sort them' })
+    sortThem.focus()
+    fireEvent.click(sortThem)
+    await screen.findByRole('heading', { name: "Sort what's left" })
+    for (const pick of screen.getAllByRole('combobox', { name: /^Category for / })) fireEvent.change(pick, { target: { value: 'Health' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Done for now' }))
+    expect(screen.queryByRole('button', { name: 'Sort them' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Spending' })).toHaveFocus()
+  })
+
+  it("offers no second run of Claude's while one is going, on either card", async () => {
+    storeApiKey('sk-ant-test-key', false)
+    // Claude's replies wait until the run is cancelled
+    fetchSpy.mockImplementation((_url: unknown, init?: RequestInit) => new Promise((_resolve, reject) => {
+      init?.signal?.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')))
+    }))
+    const anthropicCalls = () => fetchSpy.mock.calls.filter(([url]) => String(url).includes('api.anthropic.com')).length
+    const { container } = render(<App />)
+    await dropFile(container, loadSampleFile('bofa-credit-card.csv'))
+
+    // Sorting runs: the tax view's card says Claude is busy, and starts nothing on showing
+    fireEvent.click(await screen.findByRole('button', { name: 'Sort them' }))
+    fireEvent.click(await screen.findByRole('button', { name: /^Sort the \d+ with Claude$/ }))
+    expect(await screen.findByText(/^Sorting… 0\/\d+$/)).toBeInTheDocument()
+    await waitFor(() => expect(anthropicCalls()).toBeGreaterThan(0))
+    const sorting = anthropicCalls()
+    fireEvent.click(screen.getByRole('button', { name: 'Done for now' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Tax (US)' }))
+    expect(await screen.findByText("Claude is busy sorting your transactions. You can start this once it's done.")).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Look for deductions with Claude' })).not.toBeInTheDocument()
+    expect(anthropicCalls()).toBe(sorting)
+
+    // Cancelled, the tax view can run, and while it does, the Sort screen's card says Claude is busy
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel categorization' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Look for deductions with Claude' }))
+    expect(await screen.findByText(/^Looking for deductions… 0\/\d+$/)).toBeInTheDocument()
+    // On the Spending view, its progress stands in for the Sort them line: the chart's node opens the screen
+    fireEvent.click(screen.getByRole('button', { name: 'Spending' }))
+    expect(await screen.findByText(/^Looking for deductions… 0\/\d+$/)).toBeInTheDocument()
+    fireEvent.click(await screen.findByRole('button', { name: /^Sort the \d+ transactions? not sorted yet$/ }))
+    expect(await screen.findByText("Claude is busy finding tax deductions. You can start this once it's done.")).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /^Sort the \d+ with Claude$/ })).not.toBeInTheDocument()
+
+    // Cancel stops the tax run too, and sorting can start again
+    fireEvent.click(screen.getByRole('button', { name: 'Done for now' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel tax categorization' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Sort them' }))
+    expect(await screen.findByRole('button', { name: /^Sort the \d+ with Claude$/ })).toBeInTheDocument()
   })
 
   it('shows the tax view with no key as what Claude would do for it, and asks Claude once a key is given', async () => {
