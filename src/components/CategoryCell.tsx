@@ -14,24 +14,9 @@ interface CategoryCellProps {
   onForget: (id: string) => void
 }
 
-function buildReportUrl(tx: Transaction, originalCategory: string, correctedCategory: string): string {
-  const title = encodeURIComponent(`Misclassification: "${tx.description}" → ${correctedCategory}`)
-  const body = encodeURIComponent(
-    `**Description:** ${tx.description}\n` +
-    `**Amount:** $${tx.amount.toFixed(2)}\n` +
-    `**Type:** ${tx.type}\n` +
-    `**Classified as:** ${originalCategory}${tx.subcategory ? ` / ${tx.subcategory}` : ''}\n` +
-    `**Correct category:** ${correctedCategory}\n\n` +
-    `---\n_Reported via the in-app misclassification tool. ` +
-    `Do not include sensitive information — this becomes a public GitHub issue._`
-  )
-  return `https://github.com/cyrus-is/spending-sankey/issues/new?title=${title}&body=${body}&labels=misclassification`
-}
-
 export function CategoryCell({ tx, override, info, onOverride, onRemember, onUndo, onForget }: CategoryCellProps) {
   const category = override ?? tx.category
   const ownCorrection = info?.source === 'row'
-  const isCorrected = ownCorrection && override !== tx.category
   // A subcategory belongs to the app's category: a corrected row no longer has it
   const subcategory = override === undefined || override === tx.category ? tx.subcategory : ''
   return (
@@ -76,19 +61,6 @@ export function CategoryCell({ tx, override, info, onOverride, onRemember, onUnd
           >
             Apply to {info.others} more from {info.merchant}
           </button>
-        </span>
-      )}
-      {isCorrected && (
-        <span className="tx-report-wrap">
-          <a
-            className="tx-report-link"
-            href={buildReportUrl(tx, tx.category, category)}
-            target="_blank"
-            rel="noopener noreferrer"
-            title="Report this misclassification to help improve the classifier. Opens a public GitHub issue — don't click if the transaction details are private."
-          >
-            Report misclassification
-          </a>
         </span>
       )}
     </td>

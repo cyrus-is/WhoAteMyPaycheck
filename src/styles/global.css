@@ -716,19 +716,6 @@ body {
   margin-top: 3px;
 }
 
-.tx-report-link {
-  color: #f6ad55;
-  font-size: 0.7rem;
-  text-decoration: underline;
-  text-underline-offset: 2px;
-  opacity: 0.8;
-  transition: opacity 0.15s;
-}
-
-.tx-report-link:hover {
-  opacity: 1;
-}
-
 /* A text button beside a row's category or the table's correction count */
 .tx-correction-btn {
   background: none;
