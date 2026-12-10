@@ -113,7 +113,7 @@ export function HowItWorksModal({ open, onClose }: HowItWorksModalProps) {
                 Make one in Anthropic&apos;s console. <a className="hiw-link" href={API_KEY_GUIDE_PATH} target="_blank" rel="noopener">The step-by-step
                 guide</a> also shows how to set a spend limit and check your data isn&apos;t used for training.
               </li>
-              <li>Paste the key (it starts with <code>sk-ant-</code>) into the API key field at the top of this page.</li>
+              <li>Paste the key (it starts with <code>sk-ant-</code>) into the API key field, at the top of the page once your files are added.</li>
               <li>The key is stored only in your browser: in session memory that disappears when you close the tab, or — if you check <strong>Remember my key</strong> — in this browser's local storage until you clear it.</li>
               <li>Save it somewhere you can find it later.</li>
             </ol>
