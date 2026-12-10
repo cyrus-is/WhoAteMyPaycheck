@@ -5,6 +5,14 @@ interface BudgetComparisonTableProps {
   result: BudgetComparisonResult
 }
 
+/**
+ * A difference beside the arrow and color that say which way it went: the amount, with + when it
+ * is above zero, and no minus sign, which would say the direction a second time.
+ */
+function formatDiff(diff: number): string {
+  return formatMoney(Math.abs(diff), { cents: true, signed: diff > 0 })
+}
+
 function percentLabel(pct: number): string {
   if (!isFinite(pct)) return '—'
   return `${pct}%`
@@ -61,7 +69,7 @@ export function BudgetComparisonTable({ result }: BudgetComparisonTableProps) {
                 <td>
                   <span className={`comparison-diff ${sentiment ? sentiment.cls : ''}`}>
                     {sentiment && <span className="sentiment-arrow">{sentiment.arrow}</span>}
-                    {formatMoney(line.difference, { cents: true, signed: true })}
+                    {formatDiff(line.difference)}
                   </span>
                 </td>
                 <td>{percentLabel(line.percentUsed)}</td>
@@ -76,7 +84,7 @@ export function BudgetComparisonTable({ result }: BudgetComparisonTableProps) {
             <td><strong>{formatMoney(result.totalActualIncome, { cents: true })}</strong></td>
             {hasAvg && <td />}
             <td className={result.totalActualIncome >= result.totalBudgetedIncome ? 'sentiment--good' : 'sentiment--bad'}>
-              <strong>{formatMoney(result.totalActualIncome - result.totalBudgetedIncome, { cents: true, signed: true })}</strong>
+              <strong>{formatDiff(result.totalActualIncome - result.totalBudgetedIncome)}</strong>
             </td>
             <td />
           </tr>
@@ -110,7 +118,7 @@ export function BudgetComparisonTable({ result }: BudgetComparisonTableProps) {
                   {line.budgeted > 0 ? (
                     <span className={`comparison-diff ${sentiment ? sentiment.cls : ''}`}>
                       {sentiment && <span className="sentiment-arrow">{sentiment.arrow}</span>}
-                      {formatMoney(line.difference, { cents: true, signed: true })}
+                      {formatDiff(line.difference)}
                     </span>
                   ) : '—'}
                 </td>
@@ -126,7 +134,7 @@ export function BudgetComparisonTable({ result }: BudgetComparisonTableProps) {
             <td><strong>{formatMoney(result.totalActualExpenses, { cents: true })}</strong></td>
             {hasAvg && <td />}
             <td className={result.totalActualExpenses <= result.totalBudgetedExpenses ? 'sentiment--good' : 'sentiment--bad'}>
-              <strong>{formatMoney(result.totalBudgetedExpenses - result.totalActualExpenses, { cents: true, signed: true })}</strong>
+              <strong>{formatDiff(result.totalBudgetedExpenses - result.totalActualExpenses)}</strong>
             </td>
             <td />
           </tr>

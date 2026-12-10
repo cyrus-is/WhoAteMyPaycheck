@@ -18,8 +18,9 @@ export interface MoneyStyle {
 
 /**
  * An amount as the app shows it: $1,234.56, or $1,235 in whole dollars. A negative amount has its
- * sign before the dollar sign (−$2,818.63); one that rounds to zero has no sign. For the screen
- * only: a file the app writes keeps plain numbers.
+ * sign before the dollar sign (−$2,818.63); one that rounds to zero has no sign. For text people
+ * read, a notes column included. A number column in a file, and any value the app reads back,
+ * stays a plain number.
  */
 export function formatMoney(amount: number, { cents, signed = false }: MoneyStyle): string {
   const text = (cents ? WITH_CENTS : WHOLE_DOLLARS).format(Math.abs(amount))

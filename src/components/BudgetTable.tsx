@@ -143,7 +143,8 @@ export function BudgetTable({ budget, onUpdate }: BudgetTableProps) {
   const totalExpenses = budget.expenses
     .filter((l) => l.type !== 'one-time')
     .reduce((s, l) => s + l.amount, 0)
-  const surplus = totalIncome - totalExpenses
+  // To the cent, so float noise can't make a balanced budget a deficit of $0.00
+  const surplus = Math.round((totalIncome - totalExpenses) * 100) / 100
 
   return (
     <div className="budget-table-wrap">

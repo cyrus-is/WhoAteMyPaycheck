@@ -30,4 +30,18 @@ describe('BudgetTable', () => {
     expect(screen.getByText('Monthly Deficit')).toBeInTheDocument()
     expect(screen.getByText('−$2,818.63')).toBeInTheDocument()
   })
+
+  it('calls a budget that balances to the cent a surplus, whatever float noise its sum carries', () => {
+    // 0.1 + 0.2 adds up to a hair over 0.3, which left a "deficit" of $0.00
+    const balanced: Budget = {
+      ...budget(0.3, 0.1),
+      expenses: [
+        { category: 'Dining', type: 'variable-discretionary', amount: 0.1, notes: '' },
+        { category: 'Groceries', type: 'variable-discretionary', amount: 0.2, notes: '' },
+      ],
+    }
+    render(<BudgetTable budget={balanced} onUpdate={vi.fn()} />)
+    expect(screen.getByText('Monthly Surplus')).toBeInTheDocument()
+    expect(screen.queryByText('Monthly Deficit')).toBeNull()
+  })
 })

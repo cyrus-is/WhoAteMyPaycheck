@@ -18,13 +18,15 @@ const result: BudgetComparisonResult = {
 }
 
 describe('BudgetComparisonTable', () => {
-  it('shows amounts with thousands separators, and an over-budget difference with a minus sign', () => {
-    render(<BudgetComparisonTable result={result} />)
+  it('shows amounts with thousands separators, and leaves the direction of a difference to its arrow and color', () => {
+    const { container } = render(<BudgetComparisonTable result={result} />)
     expect(screen.getAllByText('$5,250.50')).toHaveLength(2)
     expect(screen.getAllByText('+$250.50')).toHaveLength(2)
     expect(screen.getAllByText('$1,450.25')).toHaveLength(2)
-    // Over budget: the row and the total both show it as a negative difference
-    expect(screen.getAllByText('−$1,050.25')).toHaveLength(2)
+    // Over budget: the row (beside its arrow) and the total (in its color) show the amount, no minus sign
+    expect(screen.getAllByText('$1,050.25')).toHaveLength(2)
+    expect(screen.getAllByText('$1,050.25')[0]).toHaveTextContent(/^↑\$1,050\.25$/)
+    expect(container.textContent).not.toContain('−')
     // The monthly averages, in whole dollars
     expect(screen.getByText('$5,100')).toBeInTheDocument()
     expect(screen.getByText('$1,235')).toBeInTheDocument()

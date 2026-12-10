@@ -291,6 +291,9 @@ export function SankeyChart({ data, mergeThreshold, onMergeThresholdChange, onSe
 
   if (data.nodes.length === 0) return null
 
+  // To the cent, so float noise can't color an even month as a loss
+  const net = Math.round((data.totalIncome - data.totalExpenses) * 100) / 100
+
   return (
     <div className="sankey-wrap">
       <div className="sankey-summary">
@@ -324,11 +327,11 @@ export function SankeyChart({ data, mergeThreshold, onMergeThresholdChange, onSe
               </span>
             </div>
             <div
-              className={`sankey-summary__item ${data.totalIncome >= data.totalExpenses ? 'sankey-summary__item--positive' : 'sankey-summary__item--negative'}`}
+              className={`sankey-summary__item ${net >= 0 ? 'sankey-summary__item--positive' : 'sankey-summary__item--negative'}`}
             >
               <span className="sankey-summary__label">Net</span>
               <span className="sankey-summary__value">
-                {formatMoney(data.totalIncome - data.totalExpenses, { cents: true, signed: true })}
+                {formatMoney(net, { cents: true, signed: true })}
               </span>
             </div>
           </>
