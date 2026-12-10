@@ -2,6 +2,7 @@ import { useRef } from 'react'
 import type { ChangeEvent, ReactNode, RefObject } from 'react'
 import { BANK_FILES_GUIDE_PATH } from '../lib/pages'
 import { WelcomeSteps } from './WelcomeSteps'
+import { DeleteData } from './DeleteData'
 
 interface WelcomeProps {
   /** The files chosen, all of them: the page sorts out which load, as it does for a drop (lib/droppedFiles.ts) */
@@ -20,6 +21,9 @@ interface WelcomeProps {
   chooseRef: RefObject<HTMLButtonElement | null>
   /** What came of the files added, under the box: a message, or a file that couldn't be read */
   children?: ReactNode
+  /** Delete my data, offered while this browser keeps something from an earlier visit (a forgotten
+   *  visit's corrections, budget, hidden categories or key): false if nothing could be deleted */
+  onDelete?: () => Promise<boolean>
 }
 
 /**
@@ -30,7 +34,7 @@ interface WelcomeProps {
  * computer's words
  */
 export function Welcome({
-  onFiles, onExample, offerExample, exampleLoading, dragging, busy, onHowItWorks, chooseRef, children,
+  onFiles, onExample, offerExample, exampleLoading, dragging, busy, onHowItWorks, chooseRef, children, onDelete,
 }: WelcomeProps) {
   const inputRef = useRef<HTMLInputElement>(null)
   const choose = () => inputRef.current?.click()
@@ -105,21 +109,24 @@ export function Welcome({
             <rect x="4" y="11" width="16" height="10" rx="2" />
             <path d="M8 11V7a4 4 0 0 1 8 0v4" />
           </svg>
-          {/* True to what lib/categorize.ts and lib/lenses/tax-us.ts send Claude, and only when asked */}
-          <p>
-            <strong>
-              Your files stay on this <span className="welcome__computer">computer</span><span className="welcome__phone">phone</span>.
-            </strong>{' '}
-            <span className="welcome__wide">
-              WhoAteMyPaycheck runs entirely in your browser. There&apos;s no account and no tracking, and your files are never uploaded.{' '}
-            </span>
-            <span className="welcome__narrow">No account and no tracking. </span>
-            If you ask Claude to sort your spending, it sees only each store&apos;s name, the amount, and whether
-            money went in or out. The code is public, so anyone can check.
-            <span className="welcome__wide">
-              {' '}<button className="welcome__link" onClick={onHowItWorks}>How it works</button>
-            </span>
-          </p>
+          <div className="welcome__privacy-text">
+            {/* True to what lib/categorize.ts and lib/lenses/tax-us.ts send Claude, and only when asked */}
+            <p>
+              <strong>
+                Your files stay on this <span className="welcome__computer">computer</span><span className="welcome__phone">phone</span>.
+              </strong>{' '}
+              <span className="welcome__wide">
+                WhoAteMyPaycheck runs entirely in your browser. There&apos;s no account and no tracking, and your files are never uploaded.{' '}
+              </span>
+              <span className="welcome__narrow">No account and no tracking. </span>
+              If you ask Claude to sort your spending, it sees only each store&apos;s name, the amount, and whether
+              money went in or out. The code is public, so anyone can check.
+              <span className="welcome__wide">
+                {' '}<button className="welcome__link" onClick={onHowItWorks}>How it works</button>
+              </span>
+            </p>
+            {onDelete && <DeleteData onDelete={onDelete} buttonClass="welcome__link welcome__delete" />}
+          </div>
         </div>
       </main>
     </>

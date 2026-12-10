@@ -6,6 +6,7 @@ import { purchasesAndDeposits, unsortedSummary } from '../lib/unsorted'
 import { estimateClaudeCents } from '../lib/claudeRequest'
 import { isKeyRemembered, storeApiKey } from '../lib/apiKey'
 import type { AiSetupCardProps } from '../components/AiSetupCard'
+import type { KeptKey } from '../components/ForgetKey'
 import type { ProgressProps } from '../components/Progress'
 import type { CategorizationState } from './useCategorization'
 import type { TaxLensState } from './useTaxLens'
@@ -37,11 +38,13 @@ export interface Sorting {
   taxCard: AiSetupCardProps
   /** A run of Claude's under way that the results show, as its own card isn't in view */
   running: ProgressProps | null
+  /** The key kept in this browser, for the files menu to forget too. Null with none */
+  key: KeptKey | null
 }
 
 /**
  * The Sort screen, and Claude's two optional runs: sorting what's left, and the tax view. The key
- * they need is entered on their cards, and forgotten there.
+ * they need is entered on their cards, and forgotten there or in the files menu.
  */
 export function useSorting({ cat, tax, rows, lens, apiKey, setApiKey, runTax }: SortingInput): Sorting {
   const [screen, setScreen] = useState<'results' | 'sort'>('results')
@@ -79,13 +82,14 @@ export function useSorting({ cat, tax, rows, lens, apiKey, setApiKey, runTax }: 
     else cat.handleSortStore(store.sampleId, category)
   }
 
+  const forgetKey = () => {
+    storeApiKey('', false)
+    setApiKey('')
+  }
   const keyProps = {
     hasKey: apiKey !== '',
     remembered: apiKey !== '' && isKeyRemembered(),
-    onForgetKey: () => {
-      storeApiKey('', false)
-      setApiKey('')
-    },
+    onForgetKey: forgetKey,
     onCancel: cat.handleCancel,
   }
   const keep = (key: string, remember: boolean) => {
@@ -134,5 +138,7 @@ export function useSorting({ cat, tax, rows, lens, apiKey, setApiKey, runTax }: 
         ? { label: 'Looking for deductions', ...tax.taxProgress, onCancel: cat.handleCancel, cancelName: 'Cancel tax categorization', tone: 'tax' }
         : null
 
-  return { screen, open, close, unsorted, pick, sortCard, taxCard, running }
+  const key = keyProps.hasKey ? { remembered: keyProps.remembered, forget: forgetKey } : null
+
+  return { screen, open, close, unsorted, pick, sortCard, taxCard, running, key }
 }

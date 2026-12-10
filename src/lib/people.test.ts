@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import type { Transaction } from './types'
-import { hasUnnamed, holdersNamed, holdersOf, nameOf, peopleIn, withName } from './people'
+import { choiceFor, hasUnnamed, holdersNamed, holdersOf, holdersOfFile, nameOf, peopleIn, whoseChoices, withName } from './people'
 
 function tx(id: string, sourceFile: string, extra: Partial<Transaction> = {}): Transaction {
   return {
@@ -63,5 +63,27 @@ describe('people', () => {
     expect(hasUnnamed(holdersOf(rows), names)).toBe(false)
     expect(hasUnnamed(holdersOf(rows), {})).toBe(true)
     expect(holdersNamed(holdersOf(rows), {}, '').map((h) => h.account)).toEqual(['checking.csv'])
+  })
+
+  it("gives each export its account's cards, and a later export of an account the earliest one's name", () => {
+    const holders = holdersOf(rows)
+    // A file with several cards: one entry per card
+    expect(holdersOfFile(holders, 'card.csv')).toEqual({ holders: [holders[0], holders[1]] })
+    // Two exports of one account: the earliest names it, and the other is the same account
+    expect(holdersOfFile(holders, 'checking.csv')).toEqual({ holders: [holders[2]] })
+    expect(holdersOfFile(holders, 'checking-2.csv')).toEqual({ holders: [holders[2]], sameAccountAs: 'checking.csv' })
+    // A file with no rows read has none
+    expect(holdersOfFile(holders, 'notes.csv')).toEqual({ holders: [] })
+  })
+
+  it('offers the names used, then Shared once, and finds the one a name is', () => {
+    expect(whoseChoices([])).toEqual(['Shared'])
+    expect(whoseChoices(['Jane', 'John'])).toEqual(['Jane', 'John', 'Shared'])
+    // Shared typed for an account is the same choice, as it was spelled
+    expect(whoseChoices(['shared', 'Jane'])).toEqual(['Jane', 'shared'])
+    const choices = whoseChoices(['JANE DOE', 'Alex'])
+    expect(choiceFor(choices, '  jane   doe ')).toBe('JANE DOE')
+    expect(choiceFor(choices, 'SHARED')).toBe('Shared')
+    expect(choiceFor(choices, '  ')).toBeUndefined()
   })
 })

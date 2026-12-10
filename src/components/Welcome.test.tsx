@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from 'vitest'
 import { createRef } from 'react'
-import { fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen } from '@testing-library/react'
 import '@testing-library/jest-dom/vitest'
 import { Welcome } from './Welcome'
 
@@ -13,6 +13,7 @@ interface Options {
   offerExample?: boolean
   exampleLoading?: boolean
   notice?: string
+  onDelete?: () => Promise<boolean>
 }
 
 function renderWelcome(props: Options = {}) {
@@ -26,6 +27,7 @@ function renderWelcome(props: Options = {}) {
       busy={props.busy ?? false}
       exampleLoading={props.exampleLoading ?? false}
       chooseRef={chooseRef}
+      onDelete={props.onDelete}
     >
       {props.notice && <p>{props.notice}</p>}
     </Welcome>,
@@ -171,5 +173,21 @@ describe('Welcome', () => {
     const { container } = renderWelcome()
     // The one field is the file picker's
     expect([...container.querySelectorAll('input')].map((input) => input.type)).toEqual(['file'])
+  })
+
+  it('offers Delete my data under the privacy line only while something of an earlier visit is kept', async () => {
+    renderWelcome()
+    expect(screen.queryByRole('button', { name: 'Delete my data' })).not.toBeInTheDocument()
+
+    const onDelete = vi.fn(() => Promise.resolve(true))
+    renderWelcome({ onDelete })
+    fireEvent.click(screen.getByRole('button', { name: 'Delete my data' }))
+    // The same question as the files menu's, with everything it deletes
+    expect(screen.getByRole('heading', { name: 'Delete my data?' })).toHaveFocus()
+    expect(screen.getByText('your Claude API key, whether remembered or for this tab only')).toBeInTheDocument()
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Delete everything' }))
+    })
+    expect(onDelete).toHaveBeenCalledTimes(1)
   })
 })

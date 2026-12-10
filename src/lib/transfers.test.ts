@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { detectTransfers, isPeerReturned } from './transfers'
+import { detectTransfers, isCardStatementLine, isPeerReturned, issuerIn } from './transfers'
 import type { Transaction } from './types'
 
 function makeTx(overrides: Partial<Transaction>): Transaction {
@@ -1403,5 +1403,54 @@ describe('detectTransfers — peer payments', () => {
       makeTx({ id: 'in', type: 'credit', amount: 300, sourceFile: 'b.csv', date: new Date('2024-02-02'), description: 'TFR FROM ...5678' }),
     ]
     expect([...detectTransfers(own)].sort()).toEqual(['in', 'out'])
+  })
+})
+
+describe('isCardStatementLine', () => {
+  it.each([
+    ['PAYMENT THANK YOU', 'credit'],
+    ['AUTOPAY PAYMENT - THANK YOU', 'credit'],
+    ['Payment Received', 'credit'],
+    ['MOBILE PYMT 1234', 'credit'],
+    // A card file's sign can be misread: the bare line counts either way
+    ['PAYMENT THANK YOU', 'debit'],
+  ] as const)('reads %j (%s) as a card statement taking a payment', (description, type) => {
+    expect(isCardStatementLine(makeTx({ description, type }))).toBe(true)
+  })
+
+  it.each([
+    ['AMEX EPAYMENT ACH PMT', 'debit'],
+    ['PAYMENT REVERSAL', 'credit'],
+    ['ONLINE PAYMENT NORTHWIND CLIENT', 'credit'],
+    ['PAYROLL DIRECT DEPOSIT ACME CORP', 'credit'],
+    ['Payment Received', 'debit'],
+  ] as const)('not %j (%s)', (description, type) => {
+    expect(isCardStatementLine(makeTx({ description, type }))).toBe(false)
+  })
+})
+
+describe('issuerIn', () => {
+  it.each([
+    ['AMEX EPAYMENT ACH PMT', 'American Express'],
+    ['AMERICAN EXPRESS ACH PMT', 'American Express'],
+    ['CHASE CREDIT CRD AUTOPAY', 'Chase'],
+    ['BK OF AMER VISA ONLINE PMT', 'Bank of America'],
+    ['DISCOVER E-PAYMENT 1234', 'Discover'],
+    ['CITI AUTOPAY PAYMENT', 'Citi'],
+    ['CITIBANK ONLINE PAYMENT', 'Citi'],
+    ['CITICARD AUTOPAY', 'Citi'],
+    ['U.S. BANK CARD PAYMENT', 'U.S. Bank'],
+    ['US BANK AUTOPAY', 'U.S. Bank'],
+    ['USBANK EPAY', 'U.S. Bank'],
+    ['BOFA CREDIT CARD PMT', 'Bank of America'],
+    ['CITIZENS BANK CARD PMT', 'Citizens Bank'],
+    ['APPLECARD GSBANK PAYMENT', 'Apple'],
+    ['CAPITAL ONE ONLINE PMT', 'Capital One'],
+  ])('names the issuer %j pays: %s', (description, issuer) => {
+    expect(issuerIn(description)).toBe(issuer)
+  })
+
+  it.each(['Online Banking payment to CRD 1234', 'CREDIT CARD PAYMENT', 'CITI BIKE MEMBERSHIP PMT', 'CITIBIKE PMT', 'CITIFIELD TICKETS', 'PLUS BANK PMT'])('names none in %j', (description) => {
+    expect(issuerIn(description)).toBeUndefined()
   })
 })

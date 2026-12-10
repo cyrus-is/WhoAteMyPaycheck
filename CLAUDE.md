@@ -112,11 +112,12 @@ What lives where:
 - Budget → `localStorage` (survives page refresh)
 - Categorization cache → `sessionStorage` (keyed by the prompt, type and description)
 - Tax cache → `sessionStorage` (keyed by description+amount+type)
-- API key → `sessionStorage` by default; `localStorage` when "Remember my key" is checked
+- API key → `sessionStorage` by default; `localStorage` when "Remember my key" is checked. Forgotten on Claude's cards or with the files menu's **Forget my key** (`components/ForgetKey.tsx`, given the key by `useSorting`)
 - Hidden categories → `localStorage`
 - Category corrections → `localStorage` (`lib/corrections.ts`): by row and by merchant, under hashed keys so no bank data is stored readable; transactions themselves are kept only with the visit (below)
-- Names of accounts and cards (whose spending) → kept with the visit
+- Names of accounts and cards (whose spending, set in the files menu's Whose) → kept with the visit
 - The visit → IndexedDB database `whoatemypaycheck`, one record (`lib/savedVisit.ts`): the files read, with their parsed rows and classifications; the names; the tax lens's answers and picks. Dates kept as calendar days. Each record names the write that made it, and a tab saves only over the write it last read or made, so it never overwrites another tab's save or brings back a forgotten visit. Never raw CSV rows, files that couldn't be read, or the sample data. Each record still writes the Simple/Detailed mode fields older versions read, as Detailed, and a record with or without them opens. **Forget this visit** clears it, and this tab's categorization and tax caches
+- **Delete my data** (files menu, and the welcome screen while anything is kept; `hooks/useDeleteData.ts`, `lib/deleteData.ts`) → deletes all of the above, in order. First the visit, through `useSaveVisit`'s `end`: this page saves nothing more, and the delete is waited on even when the page couldn't read the store. Then all of `localStorage` and this tab's `sessionStorage`, cleared whole, and the page reloads, so nothing held in memory is written back. If the browser refuses to delete the visit, nothing is cleared, the page says so, and it keeps saving. Clearing `localStorage` fires a `storage` event with no key in the app's other tabs: each ends its own saves, deletes the visit again (a save it made just before it heard), clears its `sessionStorage` and reloads
 
 ### Lenses
 
@@ -174,6 +175,7 @@ Lenses live in `src/lib/lenses/`. Each lens remaps category strings for the Sank
 - Budget: `lib/budget.ts` (generation) + `lib/budget-csv.ts` (export/import) + `lib/budgetStorage.ts` (persistence)
 - Sankey: `lib/sankey.ts`
 - Normalization: `lib/normalize.ts` (shared between sankey, budget, recurring detection)
+- The files menu: `lib/fileSummary.ts` (each file's rows, days and notes) + `lib/fileCoverage.ts` (months an account misses, cards paid whose files aren't loaded) + `lib/people.ts` (whose)
 
 ### Testing
 - Unit tests required for all `lib/` modules
