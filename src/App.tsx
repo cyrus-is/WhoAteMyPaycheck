@@ -27,7 +27,6 @@ import { useFocusOnArrival } from './hooks/useFocusOnArrival'
 import { useDeleteData } from './hooks/useDeleteData'
 import { hasKeptData } from './lib/deleteData'
 import type { SavedVisit, VisitOnLoad } from './lib/savedVisit'
-import { PeoplePanel } from './components/PeoplePanel'
 import { RecurringPanel } from './components/RecurringPanel'
 import { ErrorBoundary } from './components/ErrorBoundary'
 import { Welcome } from './components/Welcome'
@@ -198,10 +197,9 @@ export function App({ saved = NOTHING_KEPT }: AppProps) {
           view={activeLens}
           onView={actions.handleLensChange}
           period={minDate ? { range: dateRange, minDate, maxDate, onChange: setDateRange } : null}
+          person={{ people: people.people, unnamed: people.unnamed, person: people.person, onChoose: people.choose }}
           categories={{ categories: spendingCategories, hidden: hiddenCategories, onChange: setHiddenCategories }}
         />
-
-        <PeoplePanel people={people.people} unnamed={people.unnamed} person={people.person} onChoose={people.choose} />
 
         {/* Where it's at: a run of Claude's, or what's left to sort */}
         {sorting.running ? <Progress {...sorting.running} />

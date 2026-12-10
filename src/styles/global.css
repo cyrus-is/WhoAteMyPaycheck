@@ -1101,6 +1101,8 @@ body {
 }
 
 .controls__select select {
+  /* The whole of the button, however tall it is */
+  align-self: stretch;
   width: 100%;
   min-height: 38px;
   padding: 8px 34px 8px 36px;
@@ -2154,18 +2156,7 @@ body {
   white-space: nowrap;
 }
 
-/* DateFilter */
-.date-filter {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 16px;
-  background: var(--gray-900);
-  border: 1px solid var(--gray-800);
-  border-radius: 8px;
-  padding: 12px 16px;
-}
-
+/* Labels, fields and buttons of the period picker and the table's filters */
 .date-filter__label {
   font-size: 0.75rem;
   color: var(--gray-600);
@@ -3629,7 +3620,6 @@ a.app-header__hiw-btn {
   .ai-card__quiet,
   .view-switch__btn,
   .controls__btn,
-  .controls__select select,
   .period-picker__preset,
   .period-picker__days .date-filter__input,
   .cat-visibility__item,
