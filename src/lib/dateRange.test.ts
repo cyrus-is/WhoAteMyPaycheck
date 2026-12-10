@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, it, expect, vi } from 'vitest'
 import { IDBFactory } from 'fake-indexeddb'
 import type { LoadedFile, Transaction } from './types'
-import { NO_RANGE, dataBounds, followAllTime, inRange } from './dateRange'
+import { NO_RANGE, dataBounds, followAllTime, inRange, rangeLabel } from './dateRange'
 import { detectFormat, parseTransactions } from './parser'
 import { parseCsvText } from './readCsv'
 import { visitStore } from './savedVisit'
@@ -17,6 +17,24 @@ describe('dataBounds', () => {
     const rows = [tx('b', new Date(2024, 5, 15)), tx('a', new Date(2024, 0, 2)), tx('c', new Date(2024, 11, 31))]
     expect(dataBounds(rows)).toEqual({ minDate: '2024-01-02', maxDate: '2024-12-31' })
     expect(dataBounds([])).toEqual({ minDate: '', maxDate: '' })
+  })
+})
+
+describe('rangeLabel', () => {
+  it('names the year once for days within it, and at both ends for days across two', () => {
+    expect(rangeLabel('2026-01-01', '2026-03-31')).toBe('Jan 1 to Mar 31, 2026')
+    expect(rangeLabel('2025-12-01', '2026-03-31')).toBe('Dec 1, 2025 to Mar 31, 2026')
+  })
+
+  it('names one day once', () => {
+    expect(rangeLabel('2026-03-31', '2026-03-31')).toBe('Mar 31, 2026')
+    expect(rangeLabel('2026-03-31', '2026-03-31', '2026')).toBe('Mar 31')
+  })
+
+  it('leaves out the year the reader already has, and only that one', () => {
+    expect(rangeLabel('2026-02-03', '2026-03-31', '2026')).toBe('Feb 3 to Mar 31')
+    expect(rangeLabel('2024-02-03', '2024-03-31', '2026')).toBe('Feb 3 to Mar 31, 2024')
+    expect(rangeLabel('2025-12-01', '2026-03-31', '2026')).toBe('Dec 1, 2025 to Mar 31, 2026')
   })
 })
 
